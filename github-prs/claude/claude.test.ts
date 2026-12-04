@@ -108,7 +108,7 @@ describe("a PR title in the review prompt", () => {
   });
 
   it("cannot end the paste, press keys or carry hidden text", () => {
-    const hidden = "‮​\u{E0041}\u{FE0F}";
+    const hidden = "\u202e\u200b\u{E0041}\u{FE0F}";
     expect(quoted(`Add\u001b[201~\r retries${hidden}`)).toEqual(["> Add [201~ retries"]);
   });
 });
