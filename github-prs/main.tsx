@@ -1,24 +1,27 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { createCliRenderer } from "@opentui/core";
-import { settingsFile } from "./settings.js";
-import { start } from "./start.js";
+import { settingsFile } from "./settings.ts";
+import { start } from "./start.tsx";
 
 const home = homedir();
 const inRex = Boolean(process.env.REX_BLOCK);
 const path = `${home}/.config/github-prs/settings.json`;
-const settings = settingsFile(path, home);
-const { ok, error } = settings.load();
-if (!ok) {
-  console.error(`${path} is not valid: ${error}`);
+const file = settingsFile(path, home);
+const loaded = file.load();
+if (!loaded.ok) {
+  console.error(`${path} is not valid: ${loaded.error}`);
   process.exit(1);
 }
 
 const renderer = await createCliRenderer({ exitOnCtrlC: true });
-start({
-  renderer, settings, home,
+await start({
+  renderer,
+  settings: loaded.settings,
+  saveHost: file.saveHost,
+  home,
   claude: Bun.which("claude"),
-  addable: inRex && basename(process.execPath) === "github-prs", // not when run as `bun main.js`
+  addable: inRex && basename(process.execPath) === "github-prs", // not when run as `bun main.tsx`
   report: (status) => renderer.setProgramStatus(status),
 });
 

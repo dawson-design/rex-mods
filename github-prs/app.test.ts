@@ -1,100 +1,234 @@
 // Runs the whole list with a pretend gh, git and rex, and uses it through the mouse and keyboard.
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
-import { marksFile } from "./marks.js";
-import { settingsFile } from "./settings.js";
-import { start } from "./start.js";
+import type { Run } from "./program.ts";
+import { marksFile } from "./pulls/marks.ts";
+import { Instant } from "./pulls/pull.ts";
+import type { Follow } from "./rex/command.ts";
+import type { Report } from "./rex/news.ts";
+import { settingsFile } from "./settings.ts";
+import { start } from "./start.tsx";
 
 const HOST = "ghe.example.com";
-const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+const minutesAgo = (n: number) =>
+  Instant.parse(new Date(Date.now() - n * 60_000).toISOString().replace(/\.\d+Z$/, "Z"));
 
-const pr = (repo, number, title, overrides = {}) => ({
-  number, title, url: `https://${HOST}/acme/${repo}/pull/${number}`, updatedAt: minutesAgo(number), repository: { nameWithOwner: `acme/${repo}` },
-  author: { login: "sam" }, labels: { nodes: [] }, isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: "REVIEW_REQUIRED",
-  reviewRequests: { nodes: [] }, latestReviews: { nodes: [] }, comments: { nodes: [] }, commits: { nodes: [] }, ...overrides,
+const pr = (repo: string, number: number, title: string, overrides = {}) => ({
+  number,
+  title,
+  url: `https://${HOST}/acme/${repo}/pull/${number}`,
+  updatedAt: minutesAgo(number),
+  repository: { nameWithOwner: `acme/${repo}` },
+  author: { login: "sam" },
+  labels: { nodes: [] },
+  isDraft: false,
+  mergeable: "MERGEABLE",
+  mergeStateStatus: "CLEAN",
+  reviewDecision: "REVIEW_REQUIRED",
+  reviewRequests: { nodes: [] },
+  latestReviews: { nodes: [] },
+  comments: { nodes: [] },
+  commits: { nodes: [] },
+  ...overrides,
 });
-const openedPr = (...args) => ({ ...pr(...args), mergeable: undefined, mergeStateStatus: undefined, reviewDecision: undefined });
-const CHANGES = { nodes: [{ state: "CHANGES_REQUESTED", submittedAt: minutesAgo(5), author: { login: "maya" } }] };
+const openedPr = (...args: Parameters<typeof pr>) => ({
+  ...pr(...args),
+  mergeable: undefined,
+  mergeStateStatus: undefined,
+  reviewDecision: undefined,
+});
+const CHANGES = {
+  nodes: [{ state: "CHANGES_REQUESTED", submittedAt: minutesAgo(5), author: { login: "maya" } }],
+};
 
-let github, rex, tabs, calls, statuses, folder, screen, emit;
+type PullFixture = ReturnType<typeof pr>;
+type AccountFixture = { login: string; active: boolean; state: string };
+type TabFixture = {
+  window_id: string;
+  label: string;
+  layers: { blocks: { block_id: string }[] }[];
+};
 
-async function run(argv) {
+type ProgramStatus = Parameters<Report>[0];
+
+let webhooks: PullFixture;
+let cards: PullFixture;
+let github: {
+  review: PullFixture[];
+  opened: ReturnType<typeof openedPr>[];
+  accounts: Record<string, AccountFixture[]>;
+  error?: string | null;
+};
+let rex: {
+  init: string;
+  refuses?: boolean;
+  error?: string;
+  claude?: string;
+  signInTab?: PromiseWithResolvers<void>;
+};
+let tabs: TabFixture[];
+let calls: (readonly string[])[];
+let statuses: ProgramStatus[];
+let folder: string;
+let screen: Awaited<ReturnType<typeof createTestRenderer>>;
+let emit: (event: object) => void;
+
+const run: Run = async (argv) => {
   calls.push(argv);
   const command = argv.join(" ");
-  const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
+  const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
   if (github.error && argv[1] === "api") return { code: 1, stdout: "", stderr: github.error };
-  if (command.includes("opened: search")) return ok(JSON.stringify({ data: { viewer: { login: "alex" }, opened: { nodes: github.opened } } }));
-  if (command.includes("review: search")) return ok(JSON.stringify({ data: { viewer: { login: "alex" }, review: { nodes: github.review } } }));
-  if (command.startsWith("gh pr view")) return ok(JSON.stringify({ baseRefName: "main", headRefName: "retries" }));
-  if (command.includes("remote get-url origin")) return ok(`git@${HOST}:acme/${argv[2].split("/").pop()}.git\n`);
+  if (command.includes("opened: search"))
+    return ok(
+      JSON.stringify({ data: { viewer: { login: "alex" }, opened: { nodes: github.opened } } }),
+    );
+  if (command.includes("review: search"))
+    return ok(
+      JSON.stringify({ data: { viewer: { login: "alex" }, review: { nodes: github.review } } }),
+    );
+  if (command.startsWith("gh pr view"))
+    return ok(JSON.stringify({ baseRefName: "main", headRefName: "retries" }));
+  if (command.includes("remote get-url origin"))
+    return ok(`git@${HOST}:acme/${argv[2]?.split("/").pop()}.git\n`);
   if (command.startsWith("gh auth status")) return ok(JSON.stringify({ hosts: github.accounts }));
   if (command.startsWith("rex config check --json")) return ok(JSON.stringify({ path: rex.init }));
-  if (command.startsWith("rex open") && rex.refuses) return { code: 1, stdout: "", stderr: "Rex.app is not accepting actions." };
-  if (command.startsWith("rex config reload") && rex.error) return { code: 1, stdout: "", stderr: rex.error };
-  if (command.startsWith("rex window new Sign in")) return ok(JSON.stringify({ window_id: "window:9" }));
-  if (command === "rex wait window:9") await rex.signInTab.promise;
-  if (command.endsWith("program_status")) return ok(JSON.stringify({ records: rex.claude ? [{ state: rex.claude, effective_app: "claude-code" }] : [] }));
+  if (command.startsWith("rex open") && rex.refuses)
+    return { code: 1, stdout: "", stderr: "Rex.app is not accepting actions." };
+  if (command.startsWith("rex config reload") && rex.error)
+    return { code: 1, stdout: "", stderr: rex.error };
+  if (command.startsWith("rex window new Sign in"))
+    return ok(JSON.stringify({ window_id: "window:9" }));
+  if (command === "rex wait window:9") await rex.signInTab?.promise;
+  if (command.endsWith("program_status"))
+    return ok(
+      JSON.stringify({
+        records: rex.claude ? [{ state: rex.claude, effective_app: "claude-code" }] : [],
+      }),
+    );
   if (command.startsWith("rex window ls")) return ok(JSON.stringify({ windows: tabs }));
   return ok("");
-}
+};
 
-const follow = (onLine) => { emit = (event) => onLine(JSON.stringify({ type: "session_event", payload: { event } })); return () => {}; };
-const reviewTab = { window_id: "window:7", label: "Review api#12", layers: [{ blocks: [{ block_id: "block:7" }] }] };
+const follow: Follow = (onLine) => {
+  emit = (event) => onLine(JSON.stringify({ type: "session_event", payload: { event } }));
+  return () => {};
+};
+const reviewTab = {
+  window_id: "window:7",
+  label: "Review api#12",
+  layers: [{ blocks: [{ block_id: "block:7" }] }],
+};
 
-const write = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); };
-const inHome = (path) => join(folder, path);
-const marksPath = (host) => inHome(`.local/state/github-prs/${host}.json`);
+const write = (path: string, text: string) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+};
+const inHome = (path: string) => join(folder, path);
+const marksPath = (host: string) => inHome(`.local/state/github-prs/${host}.json`);
 
-// Resolves once the PRs have loaded, so a test that expects a question doesn't wait for it.
 async function open({ addable = false } = {}) {
   screen = await createTestRenderer({ width: 124, height: 30 });
-  const settings = settingsFile(inHome(".config/github-prs/settings.json"), folder);
-  return { loaded: start({ renderer: screen.renderer, settings, home: folder, claude: "/bin/claude", addable, run, follow, report: (status) => statuses.push(status) }) };
+  const file = settingsFile(inHome(".config/github-prs/settings.json"), folder);
+  const loaded = file.load();
+  if (!loaded.ok) throw new Error(loaded.error);
+  const report: Report = (status) => {
+    statuses.push(status);
+  };
+  await start({
+    renderer: screen.renderer,
+    settings: loaded.settings,
+    saveHost: file.saveHost,
+    home: folder,
+    claude: "/bin/claude",
+    addable,
+    run,
+    follow,
+    report,
+  });
+  await settle();
 }
-async function reopen(options) { screen.renderer.destroy(); return open(options); }
-async function restart(options) { await (await reopen(options)).loaded; }
+async function reopen(options?: { addable: boolean }) {
+  screen.renderer.destroy();
+  await open(options);
+}
 
 beforeEach(async () => {
+  webhooks = pr("api", 12, "Retry webhooks", {
+    reviewRequests: { nodes: [{ requestedReviewer: { login: "alex" } }] },
+  });
+  cards = pr("web", 59, "Show saved cards");
   github = {
+    accounts: { [HOST]: account("alex") },
     review: [
-      pr("api", 12, "Retry webhooks", { reviewRequests: { nodes: [{ requestedReviewer: { login: "alex" } }] } }),
-      pr("web", 59, "Show saved cards"),
+      webhooks,
+      cards,
       pr("infra", 70, "Bump the provider", { author: { login: "dependabot" } }),
     ],
-    opened: [openedPr("api", 20, "Split the worker", { latestReviews: CHANGES }), openedPr("docs", 30, "Add a runbook")],
+    opened: [
+      openedPr("api", 20, "Split the worker", { latestReviews: CHANGES }),
+      openedPr("docs", 30, "Add a runbook"),
+    ],
   };
-  github.accounts = { [HOST]: [{ login: "alex", active: true, state: "success" }] };
   [tabs, calls, statuses] = [[], [], []];
   folder = mkdtempSync(join(tmpdir(), "github-prs-"));
   rex = { init: inHome("rex/init.lua") };
-  write(inHome(".config/github-prs/settings.json"), JSON.stringify({ host: HOST, checkouts: ["/src"] }));
+  write(
+    inHome(".config/github-prs/settings.json"),
+    JSON.stringify({ host: HOST, checkouts: ["/src"] }),
+  );
   write(marksPath(HOST), "{}");
-  await (await open()).loaded;
+  await open();
 });
-afterEach(() => { screen.renderer.destroy(); rmSync(folder, { recursive: true }); });
+afterEach(() => {
+  screen.renderer.destroy();
+  rmSync(folder, { recursive: true });
+});
 
+const account = (login: string) => [{ login, active: true, state: "success" }];
 const settle = () => Bun.sleep(5); // lets the pretend programs' answers arrive
-const frame = async () => { await settle(); await screen.flush(); return screen.captureCharFrame(); };
+const frame = async () => {
+  await settle();
+  await screen.flush();
+  return screen.captureCharFrame();
+};
 
-async function find(text) {
+async function find(text: string): Promise<[number, number]> {
   const lines = (await frame()).split("\n");
   const y = lines.findIndex((line) => line.includes(text));
   if (y < 0) throw new Error(`"${text}" isn't on screen:\n${lines.join("\n")}`);
-  return [lines[y].indexOf(text), y];
+  return [lines[y]?.indexOf(text) ?? -1, y];
 }
-const point = async (text) => screen.mockMouse.moveTo(...(await find(text)));
-const click = async (text) => screen.mockMouse.click(...(await find(text)));
+const point = async (text: string) => screen.mockMouse.moveTo(...(await find(text)));
+const click = async (text: string) => screen.mockMouse.click(...(await find(text)));
 // Clicks the row itself, away from its links and buttons.
-const clickRow = async (text) => { const [, y] = await find(text); await screen.mockMouse.click(60, y - 1); };
-const press = async (key) => { await frame(); screen.mockInput.pressKey(key); };
-const rexCall = (verb) => calls.find(([program, , name]) => program === "rex" && name === verb);
+const clickRow = async (text: string) => {
+  const [, y] = await find(text);
+  await screen.mockMouse.click(60, y - 1);
+};
+const press = async (key: Parameters<typeof screen.mockInput.pressKey>[0]) => {
+  await frame();
+  screen.mockInput.pressKey(key);
+};
+const rexCall = (verb: string) =>
+  calls.find(([program, , name]) => program === "rex" && name === verb);
 
 const ROW_HIGHLIGHT = "19,35,58";
-const highlighted = (y) => screen.captureSpans().lines[y].spans.some((span) => span.bg.toInts().slice(0, 3).join() === ROW_HIGHLIGHT);
+const highlighted = (y: number) =>
+  screen
+    .captureSpans()
+    .lines[y]?.spans.some((span) => span.bg.toInts().slice(0, 3).join() === ROW_HIGHLIGHT);
 
 describe("the lists", () => {
   it("show the PRs waiting for your review, the ones that name you, and the ones you opened", async () => {
@@ -120,7 +254,11 @@ describe("the lists", () => {
   });
 
   it("fit a narrow pane", async () => {
-    github.review = [pr("a-repo-whose-name-is-much-too-long-for-a-narrow-pane", 1339, "Remove the old job", { isDraft: true })];
+    github.review = [
+      pr("a-repo-whose-name-is-much-too-long-for-a-narrow-pane", 1339, "Remove the old job", {
+        isDraft: true,
+      }),
+    ];
     await click("Refresh");
     screen.resize(80, 30);
     expect(await frame()).toMatch(/ #1339 .*Draft/);
@@ -149,12 +287,20 @@ describe("pointing at a PR", () => {
 
   it("pads it, and the lines between PRs stay where they are", async () => {
     const [, y] = await find("web #59");
-    const dividers = async () => (await frame()).split("\n").flatMap((line, at) => (line.includes("▁▁▁") ? [at] : []));
+    const dividers = async () =>
+      (await frame()).split("\n").flatMap((line, at) => (line.includes("▁▁▁") ? [at] : []));
     const before = await dividers();
     expect(before).toEqual(expect.arrayContaining([y - 2, y + 2]));
     await point("web #59");
     expect(await dividers()).toEqual(before);
-    expect([y - 2, y - 1, y, y + 1, y + 2, y + 3].map(highlighted)).toEqual([false, true, true, true, true, false]);
+    expect([y - 2, y - 1, y, y + 1, y + 2, y + 3].map(highlighted)).toEqual([
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+    ]);
   });
 });
 
@@ -163,7 +309,7 @@ describe("marks", () => {
     expect(await frame()).toContain("● api #12");
     await clickRow("api #12");
     expect(await frame()).not.toContain("● api #12");
-    await restart();
+    await reopen();
     expect(await frame()).not.toContain("● api #12");
   });
 
@@ -171,9 +317,9 @@ describe("marks", () => {
     await point("api #12");
     await click("Ack ");
     expect(await frame()).not.toContain("Retry webhooks");
-    await restart();
+    await reopen();
     expect(await frame()).not.toContain("Retry webhooks");
-    github.review[0].updatedAt = minutesAgo(1);
+    webhooks.updatedAt = minutesAgo(1);
     await click("Refresh");
     expect(await frame()).toContain("Retry webhooks");
   });
@@ -189,9 +335,12 @@ describe("marks", () => {
   });
 
   it("from two open lists don't undo each other", async () => {
-    marksFile(marksPath(HOST)).update((marks) => ({ ...marks, "acme/web#59": { at: github.review[1].updatedAt, state: "done" } }));
+    marksFile(marksPath(HOST)).update((marks) => ({
+      ...marks,
+      "acme/web#59": { at: cards.updatedAt, state: "done" },
+    }));
     await clickRow("api #12");
-    await restart();
+    await reopen();
     expect(await frame()).not.toContain("Show saved cards");
     expect(await frame()).not.toContain("● api #12");
   });
@@ -199,24 +348,39 @@ describe("marks", () => {
 
 describe("Claude", () => {
   it("reviews a PR in a new Rex tab, started without a shell", async () => {
-    github.review[0].title = "Retry $(touch /tmp/owned) webhooks";
+    webhooks.title = "Retry $(touch /tmp/owned) webhooks";
     await click("Refresh");
     await point("api #12");
     await click("Review  ");
     await frame();
-    const call = rexCall("new");
-    expect(call.slice(0, 11)).toEqual(["rex", "window", "new", "Review api#12", "--cwd", "/src/api", "--shell=none", "--env", "PATH", "--", "/bin/claude"]);
+    const call = rexCall("new") ?? [];
+    expect(call.slice(0, 11)).toEqual([
+      "rex",
+      "window",
+      "new",
+      "Review api#12",
+      "--cwd",
+      "/src/api",
+      "--shell=none",
+      "--env",
+      "PATH",
+      "--",
+      "/bin/claude",
+    ]);
     expect(call).toHaveLength(12);
     expect(call[11]).toContain("> Retry $(touch /tmp/owned) webhooks");
     expect(await frame()).toContain("● api #12"); // reviewing doesn't mark it seen
   });
 
-  it.each([["top", -1], ["bottom", 1]])("also starts from the %s edge of the button", async (_edge, offset) => {
+  it.each([
+    ["top", -1],
+    ["bottom", 1],
+  ])("also starts from the %s edge of the button", async (_edge, offset) => {
     await point("api #12");
     const [x, y] = await find("Review  ");
     await screen.mockMouse.click(x, y + offset);
     await frame();
-    expect(rexCall("new")[3]).toBe("Review api#12");
+    expect(rexCall("new")?.[3]).toBe("Review api#12");
   });
 
   it("is returned to when its tab is already open", async () => {
@@ -231,12 +395,21 @@ describe("Claude", () => {
   });
 
   describe("in its tab", () => {
-    const step = async (state) => {
+    const step = async (state: string) => {
       rex.claude = state;
-      emit({ type: "block_event", payload: { block_id: "block:7", name: "program_status_changed", payload: { id: "", record: { state } } } });
+      emit({
+        type: "block_event",
+        payload: {
+          block_id: "block:7",
+          name: "program_status_changed",
+          payload: { id: "", record: { state } },
+        },
+      });
       return frame();
     };
-    beforeEach(() => { tabs = [reviewTab]; });
+    beforeEach(() => {
+      tabs = [reviewTab];
+    });
 
     it("shows on the PR what it's doing, as that changes", async () => {
       expect(await step("working")).toContain("Claude's working");
@@ -261,8 +434,8 @@ describe("Claude", () => {
     await point("api #20");
     await click("Revise  ");
     await frame();
-    expect(rexCall("new").slice(3, 6)).toEqual(["Revise api#20", "--cwd", "/src/api"]);
-    expect(rexCall("new").at(-1)).toContain("the PR's branch, retries,");
+    expect(rexCall("new")?.slice(3, 6)).toEqual(["Revise api#20", "--cwd", "/src/api"]);
+    expect(rexCall("new")?.at(-1)).toContain("the PR's branch, retries,");
     expect(calls.filter((argv) => argv[0] === "git" && argv.includes("worktree"))).toEqual([]);
   });
 });
@@ -279,7 +452,7 @@ describe("the keyboard", () => {
     expect(await frame()).not.toContain("Show saved cards");
     await press("c");
     await frame();
-    expect(rexCall("new")[3]).toBe("Review infra#70");
+    expect(rexCall("new")?.[3]).toBe("Review infra#70");
     await press("ARROW_RIGHT");
     await press("ARROW_RIGHT");
     expect(await frame()).toContain("Split the worker");
@@ -310,7 +483,7 @@ describe("GitHub", () => {
 
   it("says why when the first load fails, and recovers when you refresh", async () => {
     github.error = "HTTP 401";
-    await restart();
+    await reopen();
     expect(await frame()).toContain("gh is not signed in to ghe.example.com");
     github.error = null;
     await click("Refresh");
@@ -319,9 +492,13 @@ describe("GitHub", () => {
 });
 
 describe("the list's tab", () => {
-  const UNMARKED = { state: "idle", app: "github" }; // Rex gives the tab GitHub's icon
-  const marked = (message) => ({ state: "done", app: "github", message });
-  async function arrive(...prs) { github.review.push(...prs); await click("Refresh"); await frame(); }
+  const UNMARKED: ProgramStatus = { state: "idle", app: "github" }; // Rex gives the tab GitHub's icon
+  const marked = (message: string): ProgramStatus => ({ state: "done", app: "github", message });
+  async function arrive(...prs: PullFixture[]) {
+    github.review.push(...prs);
+    await click("Refresh");
+    await frame();
+  }
 
   it("is marked when a PR arrives, but not for the ones already there at the start", async () => {
     expect(statuses).toEqual([UNMARKED]);
@@ -343,10 +520,17 @@ describe("the list's tab", () => {
 
   it.each([
     ["you've seen the new PRs", () => clickRow("api #1 "), UNMARKED],
-    ["the new PRs leave the list", () => { github.review.pop(); return click("Refresh"); }, UNMARKED],
+    [
+      "the new PRs leave the list",
+      () => {
+        github.review.pop();
+        return click("Refresh");
+      },
+      UNMARKED,
+    ],
     ["you switch account", () => click(HOST), UNMARKED],
     ["you close the list", () => screen.renderer.destroy(), { state: "clear" }],
-  ])("is no longer marked once %s", async (_when, act, status) => {
+  ] as const)("is no longer marked once %s", async (_when, act, status) => {
     await arrive(pr("api", 1, "Fix the build"));
     await act();
     await settle();
@@ -355,35 +539,43 @@ describe("the list's tab", () => {
 });
 
 describe("the first run", () => {
-  const account = (login) => [{ login, active: true, state: "success" }];
-  const asNewUser = () => { rmSync(inHome(".config"), { recursive: true }); rmSync(inHome(".local"), { recursive: true }); };
+  const asNewUser = () => {
+    rmSync(inHome(".config"), { recursive: true });
+    rmSync(inHome(".local"), { recursive: true });
+  };
 
   it("goes straight to your PRs when gh has one account", async () => {
     asNewUser();
-    await restart();
+    await reopen();
     expect(await frame()).toContain("Retry webhooks");
     expect(await frame()).not.toContain("s Account");
   });
 
   it("starts with nothing marked as new, until a PR has new activity", async () => {
     asNewUser();
-    await restart();
+    await reopen();
     expect(await frame()).not.toContain("●");
-    github.review[0].updatedAt = minutesAgo(1);
+    webhooks.updatedAt = minutesAgo(1);
     await click("Refresh");
     expect(await frame()).toContain("● api #12");
   });
 
-  it.each([["click", () => click(`${HOST} (alex)`)], ["key", () => press("2")]])("asks which account when there are several, and remembers your answer: %s", async (_how, answer) => {
-    asNewUser();
-    github.accounts = { "github.com": account("alex-home"), [HOST]: account("alex") };
-    await reopen();
-    expect(await frame()).toContain("Which GitHub account");
-    await answer();
-    expect(await frame()).toContain("Retry webhooks");
-    await restart();
-    expect(await frame()).toContain("Retry webhooks");
-  });
+  it.each([
+    ["click", () => click(`${HOST} (alex)`)],
+    ["key", () => press("2")],
+  ])(
+    "asks which account when there are several, and remembers your answer: %s",
+    async (_how, answer) => {
+      asNewUser();
+      github.accounts = { "github.com": account("alex-home"), [HOST]: account("alex") };
+      await reopen();
+      expect(await frame()).toContain("Which GitHub account");
+      await answer();
+      expect(await frame()).toContain("Retry webhooks");
+      await reopen();
+      expect(await frame()).toContain("Retry webhooks");
+    },
+  );
 
   it("lets you switch account later", async () => {
     github.accounts = { "github.com": account("alex-home"), [HOST]: account("alex") };
@@ -397,14 +589,25 @@ describe("the first run", () => {
   it("offers to sign in when gh has no account, and carries on once you have", async () => {
     asNewUser();
     github.accounts = {};
-    rex.signInTab = Promise.withResolvers();
+    rex.signInTab = Promise.withResolvers<void>();
     await reopen();
     await click("Sign in enter");
     expect(await frame()).toContain("Finish signing in");
     github.accounts = { [HOST]: account("alex") };
     rex.signInTab.resolve();
     expect(await frame()).toContain("Retry webhooks");
-    expect(calls).toContainEqual(["rex", "window", "new", "Sign in to GitHub", "--interactive", "--json", "--", "gh", "auth", "login"]);
+    expect(calls).toContainEqual([
+      "rex",
+      "window",
+      "new",
+      "Sign in to GitHub",
+      "--interactive",
+      "--json",
+      "--",
+      "gh",
+      "auth",
+      "login",
+    ]);
   });
 });
 
@@ -412,37 +615,41 @@ describe("adding the list to Rex", () => {
   const QUESTION = "Add this list to Rex";
   const initLua = () => (existsSync(rex.init) ? readFileSync(rex.init, "utf8") : null);
 
-  it.each([["click", () => click("Add y")], ["key", () => press("y")]])("loads it from your config, which keeps the rest of its lines: %s", async (_how, add) => {
+  it.each([
+    ["click", () => click("Add y")],
+    ["key", () => press("y")],
+  ])("loads it from your config, which keeps the rest of its lines: %s", async (_how, add) => {
     write(rex.init, `rex.bind("cmd+d", "pane.split")\n`);
-    await restart({ addable: true });
+    await reopen({ addable: true });
     expect(await frame()).toContain(QUESTION);
     await add();
     expect(await frame()).toContain("Added.");
     expect(initLua()).toBe(`require("github-prs")\nrex.bind("cmd+d", "pane.split")\n`);
     expect(readFileSync(inHome("rex/github-prs.lua"), "utf8")).toContain("rex.action");
     expect(calls).toContainEqual(["rex", "config", "reload"]);
-    await restart({ addable: true });
+    await reopen({ addable: true });
     expect(await frame()).not.toContain(QUESTION);
   });
 
   it("asks again next time when you choose Not now", async () => {
-    await restart({ addable: true });
+    await reopen({ addable: true });
     await click("Not now");
     expect(await frame()).not.toContain(QUESTION);
     expect(initLua()).toBeNull();
-    await restart({ addable: true });
+    await reopen({ addable: true });
     expect(await frame()).toContain(QUESTION);
   });
 
   it("isn't offered when the list can't be added", async () => {
-    await restart({ addable: false });
+    await reopen({ addable: false });
     expect(await frame()).not.toContain(QUESTION);
   });
 
   it("leaves your config alone when Rex can't load the change, and says why", async () => {
     write(rex.init, "-- mine\n");
-    rex.error = "error init.lua:4: unexpected symbol, in a message that's too long for one line of a narrow pane";
-    await restart({ addable: true });
+    rex.error =
+      "error init.lua:4: unexpected symbol, in a message that's too long for one line of a narrow pane";
+    await reopen({ addable: true });
     screen.resize(80, 30);
     await click("Add y");
     expect(await frame()).toContain("This list wasn't added. Rex: error init.lua:4");
@@ -453,7 +660,7 @@ describe("adding the list to Rex", () => {
   it("leaves your config alone when it's read-only, and says so", async () => {
     write(rex.init, "-- mine\n");
     chmodSync(rex.init, 0o444);
-    await restart({ addable: true });
+    await reopen({ addable: true });
     await click("Add y");
     expect(await frame()).toContain("can't be changed");
     expect(initLua()).toBe("-- mine\n");

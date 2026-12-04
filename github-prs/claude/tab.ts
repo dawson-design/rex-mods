@@ -1,0 +1,67 @@
+// Claude's tabs in Rex: one for each PR it reviews or revises.
+
+import type { Badge } from "../pulls/list.ts";
+import { type Opened, type Pull, type PullId, shortRepo, type ToReview } from "../pulls/pull.ts";
+
+// What Claude says it's doing, in Rex's own words for it.
+export const CLAUDE_STATES = ["idle", "working", "blocked", "done", "error"] as const;
+export type ClaudeState = (typeof CLAUDE_STATES)[number];
+export type Tab = Readonly<{ id: string; label: string; claude: ClaudeState | null }>;
+
+// What the list can do with Claude for a PR. waiting: another PR is being set up.
+export type ClaudeAction = "start" | "resume" | "starting" | "waiting";
+
+type Named = Pick<Pull, "reason" | "repo" | "number">;
+
+// Claude reviews other people's PRs, and revises the person's own once they have feedback.
+export const verb = ({ reason }: Named) => (reason === "opened" ? "Revise" : "Review");
+export const canStart = (item: Pick<ToReview, "reason"> | Pick<Opened, "reason" | "feedback">) =>
+  item.reason === "review" || item.feedback;
+
+// Claude's tab is found again by its name, so nothing about it has to be saved.
+export const tabName = (item: Named) => `${verb(item)} ${shortRepo(item.repo)}#${item.number}`;
+export const isClaudeTab = (label: string) => /^(Review|Revise) .+#\d+$/.test(label);
+export const findTab = (tabs: readonly Tab[], item: Named) =>
+  tabs.find(({ label }) => label === tabName(item));
+
+// null for a PR you opened that has no feedback.
+export function claudeAction(
+  item: Pull,
+  tabs: readonly Tab[],
+  preparing: PullId | null,
+): ClaudeAction | null {
+  if (!canStart(item)) return null;
+  if (findTab(tabs, item)) return "resume";
+  if (preparing === item.id) return "starting";
+  return preparing ? "waiting" : "start";
+}
+
+export function actionLabel(item: Pull, action: ClaudeAction) {
+  if (action === "resume") return "Resume";
+  return action === "starting" ? "Starting" : verb(item);
+}
+
+const DOING: Readonly<Partial<Record<ClaudeState, Badge>>> = {
+  working: { text: "Claude's working", tone: "claude" },
+  blocked: { text: "Claude needs you", tone: "warn" },
+  done: { text: "Claude's done", tone: "claude" },
+  error: { text: "Claude failed", tone: "bad" },
+};
+
+// What Claude says it's doing. Otherwise Revise, and anything under way, so they can be found
+// without pointing at the row, which shows the button.
+export function claudeBadge(
+  item: Pull,
+  tabs: readonly Tab[],
+  action: ClaudeAction | null,
+  pointedAt: boolean,
+): Badge | null {
+  const state = findTab(tabs, item)?.claude;
+  const doing = state && DOING[state];
+  if (doing) return doing;
+  if (!action || pointedAt) return null;
+  const underWay = action === "resume" || action === "starting";
+  return item.reason === "opened" || underWay
+    ? { text: actionLabel(item, action), tone: "claude" }
+    : null;
+}
