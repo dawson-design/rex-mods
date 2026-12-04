@@ -1,0 +1,38 @@
+// Rex's command line.
+
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { Failure, firstLine, type Run } from "../program.ts";
+
+export const rexWith =
+  (run: Run) =>
+  async (...args: string[]) => {
+    const result = await run(["rex", ...args]);
+    if (result.code === 127) throw new Failure("This only works in a Rex terminal.");
+    if (result.code !== 0) throw new Failure(`Rex: ${firstLine(result.stderr || result.stdout)}`);
+    return result.stdout;
+  };
+
+// Passes on lines until the function it returns is called.
+export type Follow = (onLine: (line: string) => void) => () => void;
+
+// Each event in this list's Rex session, as a line of JSON. Outside Rex there are none.
+export const followRex: Follow = (onLine) => {
+  const session = process.env.REX_BLOCK; // a block's ID also names its session
+  if (!session) return () => {};
+  const child = spawn("rex", ["events", "-s", session, "--json"], {
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  child.on("error", () => {}); // without rex, the list still refreshes
+  createInterface({ input: child.stdout }).on("line", onLine);
+  return () => child.kill();
+};
+
+// Rex opens a link on the computer you're at, but only when its Remote Control setting is on.
+export async function openUrl(run: Run, url: string) {
+  try {
+    await rexWith(run)("open", url);
+  } catch (e) {
+    if ((await run(["open", url])).code !== 0) throw e;
+  }
+}
