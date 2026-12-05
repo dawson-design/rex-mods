@@ -1,0 +1,25 @@
+{
+  "name": "rex-bots",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "start": "bun main.tsx",
+    "test": "bun test",
+    "typecheck": "tsc",
+    "lint": "biome check . ../shared",
+    "format": "biome check --write . ../shared",
+    "build": "bun ../shared/build.ts"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.13",
+    "@opentui/solid": "0.9.13",
+    "solid-js": "1.9.20",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}
