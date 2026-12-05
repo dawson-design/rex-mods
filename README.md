@@ -1,27 +1,18 @@
 # Rex mods
 
-Small programs that add to [Rex](https://www.superlogical.com/rex), each in its own folder.
+Small programs that add to [Rex](https://www.superlogical.com/rex), each in its own folder. Install the ones you want with [Homebrew](https://brew.sh).
 
-| Mod | What it does |
-|---|---|
-| [`github-prs`](github-prs) | Lists the PRs waiting for your review and the ones you opened, and starts Claude on them in their own tabs |
+| Mod | What it does | Install |
+|---|---|---|
+| [`github-prs`](github-prs) | Lists the PRs waiting for your review and the ones you opened, and starts Claude on them in their own tabs | `brew install dawson-design/tap/github-prs` |
 
-## Try one
-
-There's no release yet, so you build a mod from its folder. You need [Bun](https://bun.sh), and `github-prs` also needs the [GitHub CLI](https://cli.github.com):
-
-```sh
-cd github-prs
-bun install
-bun run build
-./dist/github-prs
-```
-
-Run the last line in a Rex terminal.
+Then run `github-prs` in a Rex terminal.
 
 ## Change one
 
-Run `bun run lint`, `bun run typecheck` and `bun test` in the mod's folder before you open a PR.
+You need [Bun](https://bun.sh). In the mod's folder, run `bun install` and then `bun run start`. Run `bun run lint`, `bun run typecheck` and `bun test` before you open a PR.
+
+To release a version, push a tag with the mod's name, such as `github-prs-v0.1.0`. Homebrew gets it once the build passes.
 
 ## License
 
