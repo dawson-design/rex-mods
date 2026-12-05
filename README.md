@@ -16,6 +16,8 @@ brew install dawson-design/tap/github-prs
 
 Then run `github-prs` in a Rex terminal. The first time, it helps you sign in to GitHub and offers to add itself to Rex's command palette.
 
+To reopen it after closing it, choose **GitHub PRs** in the command palette or run `github-prs` again.
+
 ## Contributing
 
 Each mod has its own folder, and you need [Bun](https://bun.sh) to work on one. In that folder, run `bun install`, then `bun run start`. Before you open a PR, run `bun run lint`, `bun run typecheck` and `bun test`.
