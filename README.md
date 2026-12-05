@@ -5,6 +5,7 @@ Small programs that run in [Rex](https://www.superlogical.com/rex) tabs and can 
 | Mod | What it does |
 |---|---|
 | [`github-prs`](github-prs) | Lists your GitHub PRs and the ones waiting for your review. Claude can review other people's PRs and work on the feedback on yours. |
+| [`rex-bots`](rex-bots) | Starts Claude on a schedule, such as to check GitHub every morning. You make and change bots by talking to your agent. |
 
 ## Install
 

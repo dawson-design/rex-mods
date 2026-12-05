@@ -1,21 +1,25 @@
 // The list of bots.
 
-import type { ParentProps } from "solid-js";
-import { For, Show } from "solid-js";
+import { For, type ParentProps, Show } from "solid-js";
+import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
 import type { BotFile } from "../bot.ts";
 import type { Checked } from "../check.ts";
+import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
 import { scheduleInWords, when } from "../words.ts";
 
-type PageProps = { checked: Checked | null; error: string | null };
-
-export function BotsPage(props: PageProps) {
+export function BotsPage(props: { list: List }) {
+  const { list } = props;
+  const files = () => list.checked()?.files ?? [];
   return (
     <box width="100%" height="100%" alignItems="center" backgroundColor={COLOR.background}>
       <box width="100%" maxWidth={124} flexGrow={1} padding={1}>
-        <Show when={props.error}>
-          <Label content={props.error ?? ""} fg={COLOR.bad} wrapMode="word" paddingX={2} />
+        <Show when={list.offering()} fallback={<Header list={list} />}>
+          <Offer list={list} />
+        </Show>
+        <Show when={list.error()}>
+          <Label content={list.error() ?? ""} fg={COLOR.bad} wrapMode="word" paddingX={2} />
         </Show>
         <scrollbox
           flexGrow={1}
@@ -24,15 +28,22 @@ export function BotsPage(props: PageProps) {
             trackOptions: { backgroundColor: COLOR.background, foregroundColor: COLOR.line },
           }}
         >
-          <For each={props.checked?.files}>
+          <For each={files()}>
             {(file) => (
-              <Row>
-                {file.ok ? <Bot {...file} checked={props.checked} /> : <Broken {...file} />}
+              <Row action="Edit" press={() => list.edit(file.file)} ready={!list.offering()}>
+                {file.ok ? <Bot {...file} checked={list.checked()} /> : <Broken {...file} />}
               </Row>
             )}
           </For>
-          <Show when={props.checked?.files.length === 0}>
-            <Label content="No bots yet." paddingX={2} />
+          <Show when={list.checked() && files().length === 0 && !list.offering()}>
+            <Row action="Add" press={list.addExample} ready>
+              <Label content="No bots yet. Here's one to start with:" />
+              <Label content="Check GitHub" fg={COLOR.text} />
+              <Label
+                content="Lists what's waiting for you on GitHub, weekdays at 09:00 and 13:00"
+                wrapMode="word"
+              />
+            </Row>
           </Show>
         </scrollbox>
       </box>
@@ -40,8 +51,30 @@ export function BotsPage(props: PageProps) {
   );
 }
 
-const Row = (props: ParentProps) => (
+const Header = (props: { list: List }) => (
+  <Across justifyContent="space-between" alignItems="center" paddingX={2}>
+    <Label content="Bots start while this list and the Rex app are open." />
+    <Button text="New bot" look="strong" press={props.list.newBot} />
+  </Across>
+);
+
+function Offer(props: { list: List }) {
+  const text =
+    "Add bots to Rex? This list will be in the command palette and come back after a restart, and your agents will learn to make bots.";
+  return (
+    <Across alignItems="center" gap={1} paddingX={2}>
+      <Label content={text} fg={COLOR.text} wrapMode="word" flexShrink={1} flexGrow={1} />
+      <Button text="Add to Rex" look="strong" press={props.list.add} />
+    </Across>
+  );
+}
+
+type RowProps = ParentProps<{ action: string; press: () => void; ready: boolean }>;
+
+const Row = (props: RowProps) => (
   <box
+    flexDirection="row"
+    gap={2}
     flexShrink={0}
     paddingX={2}
     paddingTop={1}
@@ -49,7 +82,10 @@ const Row = (props: ParentProps) => (
     customBorderChars={BOTTOM_LINE}
     borderColor={COLOR.line}
   >
-    {props.children}
+    <box flexGrow={1} flexShrink={1}>
+      {props.children}
+    </box>
+    <Button text={props.action} visible={props.ready} press={props.press} />
   </box>
 );
 

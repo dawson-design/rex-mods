@@ -2,18 +2,13 @@
 
 import { z } from "zod";
 import { readTabs } from "../shared/claude/tabs.ts";
-import { explain, Failure, type Run, readJson } from "../shared/program.ts";
-import { rexWith } from "../shared/rex/command.ts";
+import { explain, type Run, readJson } from "../shared/program.ts";
 import type { Bot, BotFile } from "./bot.ts";
+import { type Launcher, startBot } from "./claude.ts";
 import { readBots, readRuns, saveRuns } from "./files.ts";
 import { dueBot, type Runs, recordRun, trackRuns } from "./schedule.ts";
 
-export type Computer = Readonly<{
-  run: Run;
-  home: string;
-  claude: string | null; // where the claude program is
-  now: () => Date;
-}>;
+export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
 
 // started: the bot this check started, and the reason if it couldn't.
 export type Checked = Readonly<{
@@ -61,12 +56,9 @@ async function busyBots(run: Run, files: readonly BotFile[]) {
     .map(({ label }) => label);
 }
 
-// --shell=none keeps every shell away from the prompt.
-async function start({ run, claude }: Computer, { name, folder, prompt }: Bot) {
+async function start(computer: Computer, bot: Bot) {
   try {
-    if (!claude) throw new Failure("claude is not on PATH.");
-    const tab = [name, "--cwd", folder, "--shell=none", "--env", "PATH", "--focus=false"];
-    await rexWith(run)("window", "new", ...tab, "--", claude, "--", prompt);
+    await startBot(computer, bot);
     return null;
   } catch (e) {
     return explain(e);
