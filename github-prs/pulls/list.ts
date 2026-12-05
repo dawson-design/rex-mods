@@ -35,7 +35,7 @@ export function listed(items: readonly Pull[], view: View, query: string) {
   return items.filter((item) => VIEWS[view].has(item) && matches(item, words));
 }
 
-export type Badge = Readonly<{ text: string; tone: "bad" | "warn" | "good" | "quiet" | "claude" }>;
+export type Badge = Readonly<{ text: string; tone: "bad" | "warn" | "good" | "quiet" | "agent" }>;
 
 // Only what sets a PR apart gets a badge, so the usual one, checks passed and waiting for a
 // review, has none.

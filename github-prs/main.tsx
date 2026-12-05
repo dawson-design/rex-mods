@@ -18,9 +18,9 @@ const renderer = await createCliRenderer({ exitOnCtrlC: true });
 await start({
   renderer,
   settings: loaded.settings,
-  saveHost: file.saveHost,
+  save: file.save,
   home,
-  claude: Bun.which("claude"),
+  which: (program) => Bun.which(program),
   addable: inRex && basename(process.execPath) === "github-prs", // not when run as `bun main.tsx`
   report: (status) => renderer.setProgramStatus(status),
 });

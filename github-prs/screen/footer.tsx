@@ -8,9 +8,10 @@ const KEYS = [
   ["enter", "Open"],
   ["space", "Seen"],
   ["a", "Ack"],
-  ["c", "Claude"],
+  ["c", "Agent"],
   ["/", "Search"],
   ["r", "Refresh"],
+  [",", "Settings"],
 ] as const;
 const SWITCH_KEY = ["s", "Account"] as const;
 

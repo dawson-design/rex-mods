@@ -4,7 +4,7 @@ Small programs that run in [Rex](https://www.superlogical.com/rex) tabs and can 
 
 | Mod | What it does |
 |---|---|
-| [`github-prs`](github-prs) | Lists your GitHub PRs and the ones waiting for your review. Claude can review other people's PRs and work on the feedback on yours. |
+| [`github-prs`](github-prs) | Lists your GitHub PRs and the ones waiting for your review. Your coding agent can review other people's PRs and work on the feedback on yours. |
 
 ## Install
 

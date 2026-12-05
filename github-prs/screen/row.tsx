@@ -1,7 +1,7 @@
 // One PR in the list.
 
 import { For } from "solid-js";
-import { actionLabel, claudeAction, claudeBadge } from "../claude/tab.ts";
+import { actionLabel, agentAction, agentBadge } from "../agent/tab.ts";
 import type { List } from "../list.ts";
 import { ago, badges, byDependabot } from "../pulls/list.ts";
 import { isNew } from "../pulls/marks.ts";
@@ -46,12 +46,12 @@ type LineProps = RowProps & { current: boolean };
 const fresh = (props: RowProps) => isNew(props.item, props.list.state.marks);
 const ink = (props: RowProps) => (fresh(props) ? COLOR.text : COLOR.seen);
 const action = ({ item, list }: RowProps) =>
-  claudeAction(item, list.state.tabs, list.state.preparing);
+  agentAction(item, list.state.tabs, list.state.preparing);
 
 function NameLine(props: LineProps) {
   const name = () => `${shortRepo(props.item.repo)} #${props.item.number}`;
-  const claude = () => claudeBadge(props.item, props.list.state.tabs, action(props), props.current);
-  const shown = () => [...badges(props.item), ...[claude() ?? []].flat()];
+  const agent = () => agentBadge(props.item, props.list.state.tabs, action(props), props.current);
+  const shown = () => [...badges(props.item), ...[agent() ?? []].flat()];
   return (
     <Across justifyContent="space-between" gap={2} height={1}>
       <Across flexShrink={1} flexGrow={1}>
@@ -111,16 +111,16 @@ function TitleLine(props: LineProps) {
 }
 
 function Buttons(props: LineProps) {
-  const claude = () => action(props);
-  const busy = () => claude() === "starting" || claude() === "waiting";
+  const agent = () => action(props);
+  const busy = () => agent() === "starting" || agent() === "waiting";
   return (
     <Across position="absolute" top={0} right={2} gap={1} visible={props.current}>
       <Button text="Ack" look="strong" press={() => props.list.ack(props.item)} />
       <Button
-        text={actionLabel(props.item, claude() ?? "start")}
+        text={actionLabel(props.item, agent() ?? "start")}
         look={busy() ? "waiting" : "strong"}
-        visible={claude() !== null}
-        press={() => props.list.claude(props.item)}
+        visible={agent() !== null}
+        press={() => props.list.handOff(props.item)}
       />
     </Across>
   );

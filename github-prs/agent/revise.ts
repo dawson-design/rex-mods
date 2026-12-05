@@ -1,5 +1,5 @@
-// What a revision needs: Claude works on the feedback on a PR the person opened, in a
-// worktree that Claude makes. Unlike a review, this checks the branch out, because the
+// What a revision needs: an agent works on the feedback on a PR the person opened, in a
+// worktree that the agent makes. Unlike a review, this checks the branch out, because the
 // person wrote it.
 
 import type { Pull } from "../pulls/pull.ts";
