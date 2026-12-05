@@ -1,12 +1,20 @@
 # Rex mods
 
-Small programs that add to [Rex](https://www.superlogical.com/rex), each in its own folder. Install the ones you want with [Homebrew](https://brew.sh).
+Small programs that add to [Rex](https://www.superlogical.com/rex), each in its own folder.
 
-| Mod | What it does | Install |
-|---|---|---|
-| [`github-prs`](github-prs) | Lists the PRs waiting for your review and the ones you opened, and starts Claude on them in their own tabs | `brew install dawson-design/tap/github-prs` |
+| Mod | What it does |
+|---|---|
+| [`github-prs`](github-prs) | Lists the PRs waiting for your review and the ones you opened, and starts Claude on them in their own tabs |
 
-Then run `github-prs` in a Rex terminal.
+## Install
+
+Install the mods you want with [Homebrew](https://brew.sh):
+
+```sh
+brew install dawson-design/tap/github-prs
+```
+
+Then run `github-prs` in a Rex terminal. It helps you sign in to GitHub, and offers to add itself to Rex's command palette.
 
 ## Change one
 
