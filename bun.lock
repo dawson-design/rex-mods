@@ -19,6 +19,20 @@
         "typescript": "7.0.2",
       },
     },
+    "rex-bots": {
+      "name": "rex-bots",
+      "dependencies": {
+        "@opentui/core": "0.9.13",
+        "@opentui/solid": "0.9.13",
+        "solid-js": "1.9.20",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@biomejs/biome": "2.6.10",
+        "@types/bun": "1.4.5",
+        "typescript": "7.0.2",
+      },
+    },
     "shared": {
       "name": "shared",
       "dependencies": {
@@ -237,6 +251,8 @@
     "parse5": ["parse5@7.3.0", "", { "dependencies": { "entities": "^6.0.0" } }, "sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw=="],
 
     "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
+
+    "rex-bots": ["rex-bots@workspace:rex-bots"],
 
     "s-js": ["s-js@0.4.9", "", {}, "sha512-RtpOm+cM6O0sHg6IA70wH+UC3FZcND+rccBZpBAHzlUgNO2Bm5BN+FnM8+OBxzXdwpKWFwX11JGF0MFRkhSoIQ=="],
 
