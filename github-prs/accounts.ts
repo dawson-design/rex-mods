@@ -1,9 +1,9 @@
 // Settles which GitHub account the list shows, and asks only when gh doesn't settle it.
 
 import { z } from "zod";
-import { explain, Failure, type Run, readJson } from "./program.ts";
+import { explain, Failure, type Run, readJson } from "../shared/program.ts";
+import { rexWith } from "../shared/rex/command.ts";
 import { findAccounts } from "./pulls/github.ts";
-import { rexWith } from "./rex/command.ts";
 
 // Resolves with the position of the option the person picks.
 export type Ask = (text: string, options: readonly string[]) => Promise<number>;

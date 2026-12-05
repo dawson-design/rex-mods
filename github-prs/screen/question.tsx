@@ -1,7 +1,7 @@
 import { useKeyboard } from "@opentui/solid";
 import { For } from "solid-js";
-import { Button } from "./button.tsx";
-import { COLOR, Label } from "./parts.tsx";
+import { Button } from "../../shared/screen/button.tsx";
+import { COLOR, Label } from "../../shared/screen/parts.tsx";
 
 type QuestionProps = {
   text: string;

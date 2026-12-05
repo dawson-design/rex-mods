@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Failure } from "../program.ts";
+import { Failure } from "../../shared/program.ts";
 import { announcements, arrivals } from "./arrivals.ts";
 import { parseFeed } from "./feed.ts";
 import { isNew, parseMarks } from "./marks.ts";

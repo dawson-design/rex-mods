@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
+import { Across, COLOR, Label, Link } from "../../shared/screen/parts.tsx";
 import type { List } from "../list.ts";
-import { Across, COLOR, Label, Link } from "./parts.tsx";
 
 const KEYS = [
   ["↑↓", "Move"],

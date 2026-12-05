@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Failure } from "../program.ts";
+import { Failure } from "../../shared/program.ts";
 import { fetchArgs, parseBranches, remoteRepo, reviewPrompt, reviewRefs } from "./review.ts";
 import { revisePrompt } from "./revise.ts";
 import { canStart, findTab, tabName } from "./tab.ts";

@@ -1,13 +1,21 @@
 // One PR in the list.
 
 import { For } from "solid-js";
+import { Button } from "../../shared/screen/button.tsx";
+import { Across, BOTTOM_LINE, COLOR, Label, Link, useHover } from "../../shared/screen/parts.tsx";
 import { actionLabel, claudeAction, claudeBadge } from "../claude/tab.ts";
 import type { List } from "../list.ts";
-import { ago, badges, byDependabot } from "../pulls/list.ts";
+import { ago, type Badge, badges, byDependabot } from "../pulls/list.ts";
 import { isNew } from "../pulls/marks.ts";
 import { type Pull, shortRepo } from "../pulls/pull.ts";
-import { Button } from "./button.tsx";
-import { Across, BOTTOM_LINE, COLOR, Label, Link, TONE, useHover } from "./parts.tsx";
+
+const TONE: Readonly<Record<Badge["tone"], string>> = {
+  bad: COLOR.bad,
+  warn: "#e3b341",
+  good: "#56d364",
+  quiet: COLOR.muted,
+  claude: COLOR.accent,
+};
 
 // Wide enough for the buttons, which take the time's place. The badges beside it stay put.
 const SLOT_WIDTH = 20;

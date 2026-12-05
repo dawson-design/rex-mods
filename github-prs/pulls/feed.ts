@@ -1,7 +1,7 @@
 // Which searches find the PRs, and how what they return becomes one list.
 
 import { z } from "zod";
-import { Failure, readJson } from "../program.ts";
+import { Failure, readJson } from "../../shared/program.ts";
 import { MERGE_FIELDS, PULL_FIELDS, PullNode, toPull } from "./node.ts";
 import type { Pull } from "./pull.ts";
 

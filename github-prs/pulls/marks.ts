@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { readJson } from "../program.ts";
+import { readJson } from "../../shared/program.ts";
 import { Instant, type Mark, type Marks, type Pull } from "./pull.ts";
 
 const MAX_MARKS = 2000;

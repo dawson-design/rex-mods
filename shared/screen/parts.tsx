@@ -3,7 +3,6 @@
 import { type BorderCharacters, createTextAttributes, type MousePointerStyle } from "@opentui/core";
 import { type BoxProps, type TextProps, useRenderer } from "@opentui/solid";
 import { createSignal } from "solid-js";
-import type { Badge } from "../pulls/list.ts";
 
 export const COLOR = {
   background: "#0d1117",
@@ -18,14 +17,6 @@ export const COLOR = {
   row: "#13233a",
   field: "#21262d",
 } as const;
-
-export const TONE: Readonly<Record<Badge["tone"], string>> = {
-  bad: COLOR.bad,
-  warn: "#e3b341",
-  good: "#56d364",
-  quiet: COLOR.muted,
-  claude: COLOR.accent,
-};
 
 // A line along the bottom edge of its cells, so the rest of each cell pads the row above it.
 export const BOTTOM_LINE: BorderCharacters = {

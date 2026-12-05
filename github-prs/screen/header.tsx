@@ -1,10 +1,10 @@
 import type { InputRenderable } from "@opentui/core";
+import { Button } from "../../shared/screen/button.tsx";
+import { Across, COLOR, Label, useHover } from "../../shared/screen/parts.tsx";
 import { type List, unacked } from "../list.ts";
 import { listed, VIEWS } from "../pulls/list.ts";
 import { isNew } from "../pulls/marks.ts";
 import type { View } from "../state.ts";
-import { Button } from "./button.tsx";
-import { Across, COLOR, Label, useHover } from "./parts.tsx";
 
 type HeaderProps = { list: List; searchRef: (input: InputRenderable) => void };
 

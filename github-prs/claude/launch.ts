@@ -1,9 +1,10 @@
 // Starts Claude on a PR in a Rex tab, or returns to its tab.
 
-import { Failure, firstLine, type Run } from "../program.ts";
+import { readTabs } from "../../shared/claude/tabs.ts";
+import { Failure, firstLine, type Run } from "../../shared/program.ts";
+import { rexWith } from "../../shared/rex/command.ts";
 import { ghOn } from "../pulls/github.ts";
 import { type Pull, shortRepo } from "../pulls/pull.ts";
-import { rexWith } from "../rex/command.ts";
 import {
   fetchArgs,
   NO_HOOKS,
@@ -13,8 +14,7 @@ import {
   reviewRefs,
 } from "./review.ts";
 import { revisePrompt } from "./revise.ts";
-import { findTab, tabName } from "./tab.ts";
-import { readTabs } from "./tabs.ts";
+import { findTab, isClaudeTab, tabName } from "./tab.ts";
 
 export type Launcher = Readonly<{
   run: Run;
@@ -27,7 +27,7 @@ export type Launcher = Readonly<{
 // shell away from it.
 export async function openClaude(launcher: Launcher, item: Pull) {
   const rex = rexWith(launcher.run);
-  const open = findTab(await readTabs(launcher.run), item);
+  const open = findTab(await readTabs(launcher.run, isClaudeTab), item);
   if (open) return rex("window", "focus", open.id);
   if (!launcher.claude) throw new Failure("claude is not on PATH.");
   const checkout = await findCheckout(launcher, item.repo);
