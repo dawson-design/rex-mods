@@ -1,0 +1,6 @@
+{
+  "name": "rex-mods",
+  "private": true,
+  "packageManager": "bun@1.4.5",
+  "workspaces": ["github-prs", "shared"]
+}

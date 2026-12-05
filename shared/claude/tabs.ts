@@ -3,7 +3,11 @@
 import { z } from "zod";
 import { type Run, readJson } from "../program.ts";
 import type { Follow } from "../rex/command.ts";
-import { CLAUDE_STATES, type ClaudeState, isClaudeTab, type Tab } from "./tab.ts";
+
+// What Claude says it's doing, in Rex's own words for it.
+export const CLAUDE_STATES = ["idle", "working", "blocked", "done", "error"] as const;
+export type ClaudeState = (typeof CLAUDE_STATES)[number];
+export type Tab = Readonly<{ id: string; label: string; claude: ClaudeState | null }>;
 
 const Layer = z.object({ blocks: z.array(z.object({ block_id: z.string() })) });
 const Window = z.object({ window_id: z.string(), label: z.string(), layers: z.array(Layer) });
@@ -18,8 +22,9 @@ const StatusRecord = z.object({
 });
 const Status = z.object({ records: z.array(StatusRecord) });
 
-// Outside Rex there are no tabs.
-export async function readTabs(run: Run): Promise<Tab[]> {
+// Outside Rex there are no tabs. isClaudeTab: whether a tab with this name is one Claude was
+// started in.
+export async function readTabs(run: Run, isClaudeTab: (label: string) => boolean): Promise<Tab[]> {
   const result = await run(["rex", "window", "ls", "--json"]);
   const windows = readJson(Windows, result.stdout)?.windows ?? [];
   return Promise.all(

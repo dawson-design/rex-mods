@@ -3,7 +3,7 @@
 // (.claude/settings.json, git hooks, .envrc) where tools run it.
 
 import { z } from "zod";
-import { Failure, readJson } from "../program.ts";
+import { Failure, readJson } from "../../shared/program.ts";
 import type { Pull } from "../pulls/pull.ts";
 import { untrusted } from "../untrusted.ts";
 

@@ -13,10 +13,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
-import type { Run } from "./program.ts";
+import type { Run } from "../shared/program.ts";
+import type { Follow } from "../shared/rex/command.ts";
 import { marksFile } from "./pulls/marks.ts";
 import { Instant } from "./pulls/pull.ts";
-import type { Follow } from "./rex/command.ts";
 import type { Report } from "./rex/news.ts";
 import { settingsFile } from "./settings.ts";
 import { start } from "./start.tsx";

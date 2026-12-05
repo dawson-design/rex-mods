@@ -3,15 +3,17 @@
 import type { CliRenderer } from "@opentui/core";
 import { render } from "@opentui/solid";
 import { createSignal, Match, Switch } from "solid-js";
+import { readTabs, watchTabs } from "../shared/claude/tabs.ts";
+import { type Run, runProgram } from "../shared/program.ts";
+import { createAddon } from "../shared/rex/addon.ts";
+import { type Follow, followRex, openUrl } from "../shared/rex/command.ts";
 import { type Ask, chooseAccount } from "./accounts.ts";
 import { openClaude } from "./claude/launch.ts";
-import { readTabs, watchTabs } from "./claude/tabs.ts";
+import { isClaudeTab } from "./claude/tab.ts";
 import type { Services } from "./list.ts";
-import { type Run, runProgram } from "./program.ts";
 import { loadFeed } from "./pulls/github.ts";
 import { marksFile } from "./pulls/marks.ts";
-import { createAddon } from "./rex/addon.ts";
-import { type Follow, followRex, openUrl } from "./rex/command.ts";
+import ADDON from "./rex/github-prs.lua" with { type: "text" };
 import { type Report, tabStatus } from "./rex/news.ts";
 import { ListPage } from "./screen/list.tsx";
 import { Question } from "./screen/question.tsx";
@@ -34,13 +36,15 @@ function servicesFor(host: string, options: Options): Services {
   const { run = runProgram, follow = followRex, settings, claude, home } = options;
   return {
     loadFeed: () => loadFeed(run, host),
-    readTabs: () => readTabs(run),
+    readTabs: () => readTabs(run, isClaudeTab),
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
     openClaude: (item) => openClaude({ run, host, checkouts: settings.checkouts, claude }, item),
     marks: marksFile(`${home}/.local/state/github-prs/${host}.json`),
     report: options.report,
-    addon: options.addable ? createAddon(run) : null,
+    addon: options.addable
+      ? createAddon(run, { name: "github-prs", label: "GitHub PRs", lua: ADDON })
+      : null,
   };
 }
 

@@ -1,12 +1,8 @@
 // Claude's tabs in Rex: one for each PR it reviews or revises.
 
+import type { ClaudeState, Tab } from "../../shared/claude/tabs.ts";
 import type { Badge } from "../pulls/list.ts";
 import { type Opened, type Pull, type PullId, shortRepo, type ToReview } from "../pulls/pull.ts";
-
-// What Claude says it's doing, in Rex's own words for it.
-export const CLAUDE_STATES = ["idle", "working", "blocked", "done", "error"] as const;
-export type ClaudeState = (typeof CLAUDE_STATES)[number];
-export type Tab = Readonly<{ id: string; label: string; claude: ClaudeState | null }>;
 
 // What the list can do with Claude for a PR. waiting: another PR is being set up.
 export type ClaudeAction = "start" | "resume" | "starting" | "waiting";

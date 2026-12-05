@@ -3,13 +3,13 @@
 import type { InputRenderable, KeyEvent, ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { Button } from "../../shared/screen/button.tsx";
+import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
 import { createList, type List, type Services } from "../list.ts";
 import { LIMIT } from "../pulls/feed.ts";
 import { VIEWS } from "../pulls/list.ts";
-import { Button } from "./button.tsx";
 import { Footer } from "./footer.tsx";
 import { Header } from "./header.tsx";
-import { Across, BOTTOM_LINE, COLOR, Label } from "./parts.tsx";
 import { Row } from "./row.tsx";
 
 type ListPageProps = { services: Services; host: string; switchAccount: (() => void) | null };

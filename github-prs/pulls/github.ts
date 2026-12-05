@@ -1,7 +1,7 @@
 // What the list asks gh: which accounts it has, and the PRs on one host.
 
 import { z } from "zod";
-import { Failure, firstLine, type Result, type Run, readJson } from "../program.ts";
+import { Failure, firstLine, type Result, type Run, readJson } from "../../shared/program.ts";
 import { FEED_QUERIES, type Loaded, parseFeed } from "./feed.ts";
 
 export function ghFailure({ code, stdout, stderr }: Result, host: string) {

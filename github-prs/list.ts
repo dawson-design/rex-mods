@@ -2,13 +2,14 @@
 
 import { createMemo, onCleanup } from "solid-js";
 import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
-import { canStart, findTab, type Tab, tabName } from "./claude/tab.ts";
-import { explain } from "./program.ts";
+import type { Tab } from "../shared/claude/tabs.ts";
+import { explain } from "../shared/program.ts";
+import type { Addon } from "../shared/rex/addon.ts";
+import { canStart, findTab, tabName } from "./claude/tab.ts";
 import { type Loaded, REFRESH_MS } from "./pulls/feed.ts";
 import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.ts";
 import { forgetStale, isNew, type MarksFile, markItems, status } from "./pulls/marks.ts";
 import type { Feed, Mark, Pull, PullId } from "./pulls/pull.ts";
-import type { Addon } from "./rex/addon.ts";
 import { createNews, type Report } from "./rex/news.ts";
 import type { ListState, View } from "./state.ts";
 
