@@ -16,8 +16,9 @@ async function openClaude({ run, claude }: Launcher, tab: Tab, args: readonly st
   await rexWith(run)("window", "new", ...place, ...command);
 }
 
+// Rex asks agents to name its session, but a bot's session is the one the user works in.
 const role = (name: string) =>
-  `You're the "${name}" bot, and rex-bots started you on your schedule. Use the rex-bots skill before you begin.`;
+  `You're the "${name}" bot, and rex-bots started you on your schedule. Use the rex-bots skill before you begin. Don't rename the Rex session or this tab, even if you're asked to at the start.`;
 
 // The role is apart from the prompt, so the prompt can be a slash command.
 export function startBot(launcher: Launcher, { name, folder, prompt }: Bot) {

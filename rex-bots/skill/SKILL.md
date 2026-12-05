@@ -44,7 +44,7 @@ You were started on a schedule, so the user may be doing something else.
   rex window new "Review api#12" --focus=false --cwd ~/src/api --shell=none --env PATH -- claude "Review PR 12."
   ```
 - Use `--focus=false` for tabs you open, so they don't interrupt the user.
-- Don't rename your own tab. The Bots list finds it by name, to see whether you're still working.
+- Don't rename your own tab or the Rex session. The Bots list finds your tab by its name, and the session is the one the user works in.
 - To close your own tab, run `rex block close "$REX_BLOCK"`. Other ways can close the tab the user is looking at.
 
 ## Stay safe
