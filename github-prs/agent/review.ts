@@ -1,5 +1,5 @@
 // What a review needs, following attn: the list fetches a PR into local refs without checking
-// it out, and Claude reads it as git objects. A checkout would put PR-authored config
+// it out, and the agent reads it as git objects. A checkout would put PR-authored config
 // (.claude/settings.json, git hooks, .envrc) where tools run it.
 
 import { z } from "zod";

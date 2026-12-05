@@ -1,19 +1,18 @@
-// Reads from Rex which tabs are open, and what Claude says it's doing in its own.
+// Reads from Rex which tabs are open, and what each agent says it's doing in its own.
 
 import { z } from "zod";
 import { type Run, readJson } from "../program.ts";
 import type { Follow } from "../rex/command.ts";
-import { CLAUDE_STATES, type ClaudeState, isClaudeTab, type Tab } from "./tab.ts";
+import { AGENT_STATES, type AgentState, isAgentTab, type Tab } from "./tab.ts";
 
 const Layer = z.object({ blocks: z.array(z.object({ block_id: z.string() })) });
 const Window = z.object({ window_id: z.string(), label: z.string(), layers: z.array(Layer) });
 const Windows = z.object({ windows: z.array(Window) });
 
 // A state Rex adds later counts as none.
-const State = z.enum(CLAUDE_STATES).nullish().catch(null);
+const State = z.enum(AGENT_STATES).nullish().catch(null);
 const StatusRecord = z.object({
   id: z.string().nullish(),
-  effective_app: z.string().nullish(),
   state: State,
 });
 const Status = z.object({ records: z.array(StatusRecord) });
@@ -26,13 +25,13 @@ export async function readTabs(run: Run): Promise<Tab[]> {
     windows.map(async (window) => ({
       id: window.window_id,
       label: window.label,
-      claude: isClaudeTab(window.label) ? await claudeState(run, window) : null,
+      agent: isAgentTab(window.label) ? await agentState(run, window) : null,
     })),
   );
 }
 
-// The tab may have been split, so Claude can be in any of its blocks.
-async function claudeState(run: Run, { layers }: z.infer<typeof Window>) {
+// The tab may have been split, so the agent can be in any of its blocks.
+async function agentState(run: Run, { layers }: z.infer<typeof Window>) {
   const blocks = layers.flatMap((layer) => layer.blocks);
   const statuses = await Promise.all(
     blocks.map(async ({ block_id }) => {
@@ -40,10 +39,8 @@ async function claudeState(run: Run, { layers }: z.infer<typeof Window>) {
       return readJson(Status, result.stdout)?.records ?? [];
     }),
   );
-  const own = statuses
-    .flat()
-    .find(({ id, effective_app }) => !id && effective_app === "claude-code");
-  return own?.state ?? null;
+  // A record with an ID is about part of the agent's work, such as a subagent.
+  return statuses.flat().find(({ id, state }) => !id && state)?.state ?? null;
 }
 
 const Report = z.object({
@@ -63,9 +60,9 @@ const RexEvent = z.object({
   payload: z.object({ event: z.discriminatedUnion("type", [TabsChanged, BlockReported]) }),
 });
 
-// Claude reports every step it takes, so a report counts only when its state is new.
+// Agents report every step they take, so a report counts only when its state is new.
 export function watchTabs(follow: Follow, changed: () => void) {
-  const states = new Map<string, ClaudeState | null>(); // by block
+  const states = new Map<string, AgentState | null>(); // by block
   return follow((line) => {
     const event = readJson(RexEvent, line)?.payload.event;
     if (!event) return;

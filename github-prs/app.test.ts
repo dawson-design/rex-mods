@@ -75,13 +75,14 @@ let rex: {
   init: string;
   refuses?: boolean;
   error?: string;
-  claude?: string;
+  agent?: string;
   signInTab?: PromiseWithResolvers<void>;
 };
 let tabs: TabFixture[];
 let calls: (readonly string[])[];
 let statuses: ProgramStatus[];
 let folder: string;
+let installed: string[]; // the agents on this computer
 let screen: Awaited<ReturnType<typeof createTestRenderer>>;
 let emit: (event: object) => void;
 
@@ -114,7 +115,7 @@ const run: Run = async (argv) => {
   if (command.endsWith("program_status"))
     return ok(
       JSON.stringify({
-        records: rex.claude ? [{ state: rex.claude, effective_app: "claude-code" }] : [],
+        records: rex.agent ? [{ state: rex.agent }] : [],
       }),
     );
   if (command.startsWith("rex window ls")) return ok(JSON.stringify({ windows: tabs }));
@@ -149,9 +150,9 @@ async function open({ addable = false } = {}) {
   await start({
     renderer: screen.renderer,
     settings: loaded.settings,
-    saveHost: file.saveHost,
+    save: file.save,
     home: folder,
-    claude: "/bin/claude",
+    which: (program) => (installed.includes(program) ? `/bin/${program}` : null),
     addable,
     run,
     follow,
@@ -182,6 +183,7 @@ beforeEach(async () => {
     ],
   };
   [tabs, calls, statuses] = [[], [], []];
+  installed = ["claude"];
   folder = mkdtempSync(join(tmpdir(), "github-prs-"));
   rex = { init: inHome("rex/init.lua") };
   write(
@@ -346,7 +348,7 @@ describe("marks", () => {
   });
 });
 
-describe("Claude", () => {
+describe("an agent", () => {
   it("reviews a PR in a new Rex tab, started without a shell", async () => {
     webhooks.title = "Retry $(touch /tmp/owned) webhooks";
     await click("Refresh");
@@ -385,6 +387,7 @@ describe("Claude", () => {
 
   it("is returned to when its tab is already open", async () => {
     tabs = [reviewTab];
+    installed = []; // it was started from somewhere else
     emit({ type: "session_view_changed", payload: {} });
     expect(await frame()).toContain("Resume");
     await point("api #12");
@@ -396,7 +399,7 @@ describe("Claude", () => {
 
   describe("in its tab", () => {
     const step = async (state: string) => {
-      rex.claude = state;
+      rex.agent = state;
       emit({
         type: "block_event",
         payload: {
@@ -412,11 +415,11 @@ describe("Claude", () => {
     });
 
     it("shows on the PR what it's doing, as that changes", async () => {
-      expect(await step("working")).toContain("Claude's working");
-      expect(await step("blocked")).toContain("Claude needs you");
+      expect(await step("working")).toContain("Agent working");
+      expect(await step("blocked")).toContain("Agent needs you");
       await point("api #12");
-      expect(await step("done")).toContain("Claude's done");
-      expect(await step("error")).toContain("Claude failed");
+      expect(await step("done")).toContain("Agent done");
+      expect(await step("error")).toContain("Agent failed");
     });
 
     it("isn't looked up again for each step it takes", async () => {
@@ -427,7 +430,7 @@ describe("Claude", () => {
     });
   });
 
-  it("revises a PR you opened once it has feedback, and leaves the worktree to Claude", async () => {
+  it("revises a PR you opened once it has feedback, and makes its own worktree", async () => {
     await click("My PRs");
     const [, y] = await find("docs #30");
     expect((await frame()).split("\n")[y]).not.toContain("Revise");
@@ -437,6 +440,100 @@ describe("Claude", () => {
     expect(rexCall("new")?.slice(3, 6)).toEqual(["Revise api#20", "--cwd", "/src/api"]);
     expect(rexCall("new")?.at(-1)).toContain("the PR's branch, retries,");
     expect(calls.filter((argv) => argv[0] === "git" && argv.includes("worktree"))).toEqual([]);
+  });
+});
+
+describe("which agent", () => {
+  const review = async () => {
+    await point("api #12");
+    await click("Review  ");
+    await frame();
+  };
+  const started = () => rexCall("new")?.slice(10, -1);
+
+  it.each([
+    ["codex", ["/bin/codex"]],
+    ["copilot", ["/bin/copilot", "-i"]],
+    ["gemini", ["/bin/gemini", "-i"]],
+    ["opencode", ["/bin/opencode", "--prompt"]],
+    ["pi", ["/bin/pi"]],
+  ])("is the one you have installed: %s", async (program, command) => {
+    installed = [program];
+    await review();
+    expect(started()).toEqual(command);
+  });
+
+  it.each([
+    ["click", () => click("Copilot 2")],
+    ["key", () => press("2")],
+  ])("is asked for each PR when you have several: %s", async (_how, answer) => {
+    installed = ["codex", "copilot"];
+    await review();
+    expect(await frame()).toContain("Review api#12 with which agent?");
+    expect(started()).toBeUndefined();
+    await answer();
+    expect(await frame()).not.toContain("which agent?");
+    expect(started()).toEqual(["/bin/copilot", "-i"]);
+    calls = [];
+    await point("web #59");
+    await click("Review  ");
+    expect(await frame()).toContain("Review web#59 with which agent?");
+    await click("Codex 1");
+    await frame();
+    expect(started()).toEqual(["/bin/codex"]);
+  });
+
+  it.each([
+    ["click", () => click("Settings"), () => click("✓ Codex"), () => click("Done")],
+    ["key", () => press(","), () => press("1"), () => press("ESCAPE")],
+  ])("starts with one click once you select just one: %s", async (_how, show, deselect, done) => {
+    installed = ["codex", "copilot"];
+    await show();
+    await deselect();
+    expect(await frame()).not.toContain("✓ Codex");
+    await done();
+    await Bun.sleep(30); // a lone escape is only known once nothing follows it
+    expect(await frame()).not.toContain("✓ Copilot");
+    installed.push("pi"); // one you install later isn't selected
+    await reopen();
+    await review();
+    expect(started()).toEqual(["/bin/copilot", "-i"]);
+  });
+
+  it("stays selected when it's the last one", async () => {
+    installed = ["codex", "copilot"];
+    await click("Settings");
+    await click("✓ Codex");
+    await click("✓ Copilot");
+    expect(await frame()).toContain("✓ Copilot");
+  });
+
+  it("isn't started when you cancel", async () => {
+    installed = ["codex", "copilot"];
+    await review();
+    await click("Cancel");
+    expect(await frame()).not.toContain("which agent?");
+    expect(started()).toBeUndefined();
+  });
+
+  it("can be any command you add to your settings", async () => {
+    installed = ["my-agent"];
+    const settings = {
+      host: HOST,
+      checkouts: ["/src"],
+      agents: [{ command: ["my-agent", "--ask"] }],
+    };
+    write(inHome(".config/github-prs/settings.json"), JSON.stringify(settings));
+    await reopen();
+    await review();
+    expect(started()).toEqual(["/bin/my-agent", "--ask"]);
+  });
+
+  it("is missing when none is installed, and the list says so", async () => {
+    installed = [];
+    await review();
+    expect(await frame()).toContain("No coding agent was found.");
+    expect(started()).toBeUndefined();
   });
 });
 

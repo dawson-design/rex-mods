@@ -4,8 +4,9 @@ import type { CliRenderer } from "@opentui/core";
 import { render } from "@opentui/solid";
 import { createSignal, Match, Switch } from "solid-js";
 import { type Ask, chooseAccount } from "./accounts.ts";
-import { openClaude } from "./claude/launch.ts";
-import { readTabs, watchTabs } from "./claude/tabs.ts";
+import { type Agents, createAgents, type Which } from "./agent/agents.ts";
+import { openAgent } from "./agent/launch.ts";
+import { readTabs, watchTabs } from "./agent/tabs.ts";
 import type { Services } from "./list.ts";
 import { type Run, runProgram } from "./program.ts";
 import { loadFeed } from "./pulls/github.ts";
@@ -21,23 +22,25 @@ import type { Page } from "./state.ts";
 type Options = Readonly<{
   renderer: CliRenderer;
   settings: Settings;
-  saveHost: (host: string) => void;
+  save: (changes: Partial<Settings>) => void;
   home: string;
-  claude: string | null;
+  which: Which;
   addable: boolean; // whether this is the installed program, running in Rex. Only that can be added to Rex.
   report: Report;
   run?: Run;
   follow?: Follow;
 }>;
 
-function servicesFor(host: string, options: Options): Services {
-  const { run = runProgram, follow = followRex, settings, claude, home } = options;
+function servicesFor(host: string, agents: Agents, options: Options): Services {
+  const { run = runProgram, follow = followRex, settings, which, home } = options;
+  const launcher = { run, host, checkouts: settings.checkouts, which };
   return {
     loadFeed: () => loadFeed(run, host),
     readTabs: () => readTabs(run),
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
-    openClaude: (item) => openClaude({ run, host, checkouts: settings.checkouts, claude }, item),
+    openAgent: (item, agent) => openAgent(launcher, item, agent),
+    agents,
     marks: marksFile(`${home}/.local/state/github-prs/${host}.json`),
     report: options.report,
     addon: options.addable ? createAddon(run) : null,
@@ -45,7 +48,7 @@ function servicesFor(host: string, options: Options): Services {
 }
 
 export async function start(options: Options) {
-  const { renderer, settings, saveHost, report, run = runProgram } = options;
+  const { renderer, settings, save, which, report, run = runProgram } = options;
   const [page, setPage] = createSignal<Page | null>(null); // null until gh says which accounts it has
   let answer: (option: number) => void = () => {};
   const ask: Ask = (text, choices) =>
@@ -56,7 +59,7 @@ export async function start(options: Options) {
 
   async function choose(switching: boolean) {
     const { host, asked } = await chooseAccount(run, ask, switching);
-    if (asked) saveHost(host);
+    if (asked) save({ host });
     setPage({ kind: "list", host, canSwitch: asked });
   }
 
@@ -68,7 +71,8 @@ export async function start(options: Options) {
 
   report(tabStatus([]));
   renderer.once("destroy", () => report({ state: "clear" }));
-  const services = (host: string) => servicesFor(host, options);
+  const agents = createAgents(settings.agents, which, (chosen) => save({ agents: [...chosen] }));
+  const services = (host: string) => servicesFor(host, agents, options);
   const pick = (option: number) => answer(option);
   await render(() => <App {...{ services, pick, switchAccount }} page={page()} />, renderer);
   if (settings.host) setPage({ kind: "list", host: settings.host, canSwitch: true });

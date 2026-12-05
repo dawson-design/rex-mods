@@ -3,9 +3,13 @@
 import type { InputRenderable, KeyEvent, ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import type { Agent } from "../agent/agents.ts";
+import { NO_AGENT } from "../agent/launch.ts";
+import { tabName } from "../agent/tab.ts";
 import { createList, type List, type Services } from "../list.ts";
 import { LIMIT } from "../pulls/feed.ts";
 import { VIEWS } from "../pulls/list.ts";
+import type { Panel } from "../state.ts";
 import { Button } from "./button.tsx";
 import { Footer } from "./footer.tsx";
 import { Header } from "./header.tsx";
@@ -30,8 +34,11 @@ export function ListPage(props: ListPageProps) {
             search = input;
           }}
         />
-        <Show when={list.state.offer === "asking"}>
+        <Show when={list.state.offer === "asking" && !list.state.panel}>
           <Offer list={list} />
+        </Show>
+        <Show when={list.state.panel}>
+          {(panel: () => Panel) => <AgentPanel list={list} panel={panel()} />}
         </Show>
         <Rows
           list={list}
@@ -71,12 +78,15 @@ function useListKeys(list: List, { search, reveal, switchAccount }: Keys) {
     return: withCurrent(list.open),
     space: withCurrent(list.see),
     a: withCurrent(list.ack),
-    c: withCurrent(list.claude),
+    c: withCurrent(list.handOff),
     r: list.refresh,
     "/": () => search()?.focus(),
     s: switchAccount,
     y: asking(list.addToRex),
     n: asking(list.notNow),
+    ",": list.openSettings,
+    escape: list.state.panel && list.closePanel,
+    ...agentKeys(list),
   });
   useKeyboard((event) => {
     const input = search();
@@ -88,6 +98,14 @@ function useListKeys(list: List, { search, reveal, switchAccount }: Keys) {
     act();
   });
 }
+
+const agentKeys = (list: List) =>
+  Object.fromEntries(
+    (list.state.panel?.agents ?? []).map((agent, at) => [
+      String(at + 1),
+      () => list.pickAgent(agent),
+    ]),
+  );
 
 function searchKey(event: KeyEvent, input: InputRenderable, list: List) {
   if (event.name !== "escape" && event.name !== "return") return;
@@ -108,6 +126,35 @@ function Offer(props: { list: List }) {
       <Button text="Not now" extra="n" press={props.list.notNow} />
     </Across>
   );
+}
+
+function AgentPanel(props: { list: List; panel: Panel }) {
+  const settings = () => props.panel.kind === "settings";
+  const label = ({ name, selected }: Agent) => `${selected ? "✓" : " "} ${name}`;
+  return (
+    <box flexShrink={0} paddingX={1}>
+      <Label content={panelText(props.panel)} fg={COLOR.text} wrapMode="word" />
+      <Across flexWrap="wrap" columnGap={1}>
+        <For each={props.panel.agents}>
+          {(agent, at) => (
+            <Button
+              text={settings() ? label(agent) : agent.name}
+              extra={String(at() + 1)}
+              look={agent.selected || !settings() ? "strong" : "plain"}
+              press={() => props.list.pickAgent(agent)}
+            />
+          )}
+        </For>
+        <Button text={settings() ? "Done" : "Cancel"} extra="esc" press={props.list.closePanel} />
+      </Across>
+    </box>
+  );
+}
+
+function panelText(panel: Panel) {
+  if (panel.kind === "handOff") return `${tabName(panel.item)} with which agent?`;
+  if (panel.agents.length === 0) return NO_AGENT;
+  return "Which agents do you use? If you select just one, it starts with one click.";
 }
 
 type RowsProps = { list: List; host: string; boxRef: (box: ScrollBoxRenderable) => void };
