@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { basename } from "node:path";
 import { createCliRenderer } from "@opentui/core";
 import { runProgram } from "../shared/program.ts";
 import { everyHalfMinute, start } from "./start.tsx";
@@ -16,6 +17,7 @@ await start({
   claude: Bun.which("claude"),
   now: () => new Date(),
   every: everyHalfMinute,
+  addable: basename(process.execPath) === "rex-bots", // not when run as `bun main.tsx`
 });
 
 // A check may still be running, and nothing is left to show it.

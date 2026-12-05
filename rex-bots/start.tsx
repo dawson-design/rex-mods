@@ -2,9 +2,10 @@
 
 import type { CliRenderer } from "@opentui/core";
 import { render } from "@opentui/solid";
-import { createSignal } from "solid-js";
-import { explain } from "../shared/program.ts";
-import { type Checked, type Computer, checkBots } from "./check.ts";
+import { createAddon } from "../shared/rex/addon.ts";
+import type { Computer } from "./check.ts";
+import { createList } from "./list.ts";
+import ADDON from "./rex/rex-bots.lua" with { type: "text" };
 import { BotsPage } from "./screen/list.tsx";
 
 // Keeps calling until the function it returns is called.
@@ -14,29 +15,14 @@ export const everyHalfMinute: Every = (act) => {
   return () => clearInterval(timer);
 };
 
-type Options = Computer & Readonly<{ renderer: CliRenderer; every: Every }>;
+// addable: whether this is the installed program. Only that can be added to Rex.
+type Options = Computer & Readonly<{ renderer: CliRenderer; every: Every; addable: boolean }>;
 
-export async function start({ renderer, every, ...computer }: Options) {
-  const [checked, setChecked] = createSignal<Checked | null>(null);
-  const [checkError, setCheckError] = createSignal<string | null>(null);
-  const [startError, setStartError] = createSignal<string | null>(null); // until a bot starts
-
-  async function check() {
-    try {
-      const result = await checkBots(computer);
-      const { started } = result;
-      setChecked(result);
-      setCheckError(null);
-      if (started) setStartError(started.error && `${started.name} didn't start. ${started.error}`);
-    } catch (e) {
-      setCheckError(explain(e));
-    }
-  }
-
-  await check();
-  renderer.once("destroy", every(check));
-  await render(
-    () => <BotsPage checked={checked()} error={checkError() ?? startError()} />,
-    renderer,
-  );
+export async function start({ renderer, every, addable, ...computer }: Options) {
+  const mod = { name: "rex-bots", label: "Bots", lua: ADDON };
+  const list = createList(computer, addable ? createAddon(computer.run, mod) : null);
+  await list.load();
+  await list.check();
+  renderer.once("destroy", every(list.check));
+  await render(() => <BotsPage list={list} />, renderer);
 }
