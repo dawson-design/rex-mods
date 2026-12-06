@@ -17,6 +17,7 @@ jobs:
         with:
           bun-version-file: package.json
       - name: Install
+        id: install
         run: bun ci
       - name: Check github-prs
         working-directory: github-prs
@@ -24,7 +25,9 @@ jobs:
           bun run lint
           bun run typecheck
           bun test
+      # Runs when github-prs fails too, so a PR shows both mods' failures at once.
       - name: Check rex-bots
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: rex-bots
         run: |
           bun run lint
