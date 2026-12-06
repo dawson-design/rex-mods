@@ -20,6 +20,8 @@ export type ListState = Readonly<{
   query: string;
   current: PullId | null; // the row the pointer or the arrow keys are on
   preparing: PullId | null; // the PR Claude is being set up for
+  signedOut: string | null; // why the last refresh failed, when signing in to GitHub again fixes it
+  signingIn: boolean; // whether the tab for signing in to GitHub again is open
   message: Readonly<{ text: string; bad: boolean }> | null;
   offer: "later" | "asking" | "answered"; // whether to ask about adding the list to Rex
 }>;

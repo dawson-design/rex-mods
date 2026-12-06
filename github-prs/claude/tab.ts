@@ -20,14 +20,15 @@ export const isClaudeTab = (label: string) => /^(Review|Revise) .+#\d+$/.test(la
 export const findTab = (tabs: readonly Tab[], item: Named) =>
   tabs.find(({ label }) => label === tabName(item));
 
-// null for a PR you opened that has no feedback.
+// null for a PR you opened that has no feedback and no open tab. A tab stays open after its
+// PR's feedback is answered, and can still be returned to.
 export function claudeAction(
   item: Pull,
   tabs: readonly Tab[],
   preparing: PullId | null,
 ): ClaudeAction | null {
-  if (!canStart(item)) return null;
   if (findTab(tabs, item)) return "resume";
+  if (!canStart(item)) return null;
   if (preparing === item.id) return "starting";
   return preparing ? "waiting" : "start";
 }

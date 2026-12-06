@@ -9,23 +9,26 @@ import { FEED_QUERIES, type Loaded, parseFeed } from "./feed.ts";
 const ANONYMOUS_LIMIT = /authenticated requests get a higher rate limit/i;
 const SIGNED_OUT = /auth login|HTTP 401|bad credentials/i;
 
-export function ghFailure({ code, stdout, stderr }: Result, host: string) {
+// gh has no usable sign-in for the host, which signing in again fixes.
+export class SignedOut extends Failure {}
+
+export function ghFailure({ code, stdout, stderr }: Result, host: string): Failure {
   const text = `${stderr}\n${stdout}`.trim();
-  if (code === 127) return "gh is not installed or not on PATH.";
+  if (code === 127) return new Failure("gh is not installed or not on PATH.");
   if (ANONYMOUS_LIMIT.test(text) || SIGNED_OUT.test(text)) {
-    return `gh is not signed in to ${host}. Run: gh auth login --hostname ${host}`;
+    return new SignedOut(`gh is not signed in to ${host}. Run: gh auth login --hostname ${host}`);
   }
   if (/rate limit/i.test(text)) {
-    return "GitHub's rate limit was reached. Try again in a few minutes.";
+    return new Failure("GitHub's rate limit was reached. Try again in a few minutes.");
   }
-  return firstLine(text) || `gh exited with code ${code}.`;
+  return new Failure(firstLine(text) || `gh exited with code ${code}.`);
 }
 
 export const ghOn =
   (run: Run, host: string) =>
   async (...args: string[]) => {
     const result = await run(["gh", ...args], { env: { GH_HOST: host } });
-    if (result.code !== 0) throw new Failure(ghFailure(result, host));
+    if (result.code !== 0) throw ghFailure(result, host);
     return result.stdout;
   };
 
@@ -48,7 +51,7 @@ const usable = ({ active, error }: z.infer<typeof User>) => active && !/HTTP 401
 // The account gh uses on each host.
 export async function findAccounts(run: Run): Promise<Account[]> {
   const result = await run(["gh", "auth", "status", "--json", "hosts"]);
-  if (result.code !== 0) throw new Failure(ghFailure(result, "GitHub"));
+  if (result.code !== 0) throw ghFailure(result, "GitHub");
   const accounts = readJson(Accounts, result.stdout);
   if (!accounts) throw new Failure("gh printed accounts this list can't read.");
   return Object.entries(accounts.hosts).flatMap(([host, users]) =>

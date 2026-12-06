@@ -7,7 +7,7 @@ import { readTabs, watchTabs } from "../shared/claude/tabs.ts";
 import { type Run, runProgram } from "../shared/program.ts";
 import { createAddon } from "../shared/rex/addon.ts";
 import { type Follow, followRex, openUrl } from "../shared/rex/command.ts";
-import { type Ask, chooseAccount } from "./accounts.ts";
+import { type Ask, chooseAccount, signInTo } from "./accounts.ts";
 import { openClaude } from "./claude/launch.ts";
 import { isClaudeTab } from "./claude/tab.ts";
 import type { Services } from "./list.ts";
@@ -40,6 +40,7 @@ function servicesFor(host: string, options: Options): Services {
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
     openClaude: (item) => openClaude({ run, host, checkouts: checkouts(), claude }, item),
+    openSignIn: () => signInTo(run, host),
     marks: marksFile(`${home}/.local/state/github-prs/${host}.json`),
     report: options.report,
     addon: options.addable
