@@ -143,6 +143,27 @@ export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
   return true;
 }
 
+// Copies the mod's file beside init.lua to the same name with .bak added when it holds what no
+// version of the mod wrote, as when the person changed it, so that writing mod.lua over it
+// doesn't lose their changes. shipped: the file as each released version wrote it. Resolves
+// with the copy's path, or null when there's nothing to keep: the mod isn't added, Rex doesn't
+// say where its config is, there's no file, or it holds mod.lua or one of shipped. Throws a
+// Failure when the copy can't be written.
+export async function keepChanges(
+  run: Run,
+  mod: Mod,
+  shipped: readonly string[],
+): Promise<string | null> {
+  const init = await configPath(run);
+  if (init === null || !loadsFrom(init, mod)) return null;
+  const addon = addonPath(init, mod);
+  const text = read(addon);
+  if (text === null || text === mod.lua || shipped.includes(text)) return null;
+  const copy = `${addon}.bak`;
+  save(copy, text);
+  return copy;
+}
+
 // What the mod's file beside init.lua holds, as it stands, so a mod can carry something saved
 // there over to the lua it writes next. null when the mod isn't added to Rex, Rex doesn't say
 // where its config is, or there's no file. Reads mod.name only.

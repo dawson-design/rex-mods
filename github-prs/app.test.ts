@@ -25,6 +25,7 @@ import type { Follow } from "../shared/rex/command.ts";
 import { marksFile } from "./pulls/marks.ts";
 import { Instant } from "./pulls/pull.ts";
 import ADDON from "./rex/github-prs.lua" with { type: "text" };
+import ADDON_0_1_0 from "./rex/github-prs-0.1.0.lua" with { type: "text" };
 import type { Report } from "./rex/news.ts";
 import { settingsFile } from "./settings.ts";
 import { start } from "./start.tsx";
@@ -1274,6 +1275,27 @@ describe("the list's file in Rex's config", () => {
     await press("ARROW_DOWN");
     expect(await frame()).not.toContain("wasn't updated");
     expect(await frame()).toContain("Updated");
+  });
+
+  it("is saved first when it has changes the list didn't make, and the list says where", async () => {
+    const changed = `${ADDON_0_1_0}-- mine\n`;
+    asAdded(changed);
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+    expect(readFileSync(`${addonLua()}.bak`, "utf8")).toBe(changed);
+    expect(flat(await frame())).toContain(
+      flat(`It had changes the list didn't make, so the old one is saved as ${addonLua()}.bak.`),
+    );
+  });
+
+  it("isn't saved first when it's as an earlier version of the list wrote it", async () => {
+    asAdded(ADDON_0_1_0);
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+    expect(existsSync(`${addonLua()}.bak`)).toBe(false);
+    expect(await frame()).not.toContain("saved as");
   });
 
   it("is replaced whole, so a list reading it at the same moment never gets half of each", async () => {
