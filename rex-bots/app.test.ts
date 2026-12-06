@@ -55,6 +55,7 @@ let rex: {
   old?: boolean; // Rex is from before it could start Claude this way
   error?: string;
   starting?: PromiseWithResolvers<void>;
+  slowToMake?: boolean; // Rex takes a while to make a session
 };
 // The background programs Rex started, by PID, with the first line of the rex-bots.lua each was
 // started from.
@@ -160,6 +161,7 @@ async function answer(argv: readonly string[]) {
   }
   if (rex.error) return { code: 1, stdout: "", stderr: rex.error };
   if (command.startsWith("rex new Bots ")) {
+    if (rex.slowToMake) await Bun.sleep(20);
     [rex.session, rex.tabs, rex.closed] = [true, { [argv[4] ?? ""]: [rex.opens ?? null] }, []];
   }
   if (command.startsWith("rex window new ") && command.includes(` -s ${botsId()} `)) {
@@ -358,7 +360,7 @@ async function background({ claude = "/bin/claude" as string | null } = {}) {
     calls = [];
     await act();
   }
-  return { tickAt, ended, ticking: () => ticking };
+  return { tickAt, tick: () => act(), ended, ticking: () => ticking };
 }
 
 beforeEach(async () => {
@@ -639,6 +641,74 @@ describe("with the list closed", () => {
     rex.error = "";
     await open();
     expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
+  });
+});
+
+describe("the list and the background program checking at once", () => {
+  // As when the list's half-minute and the program's come at the same moment. claude: where the
+  // background program finds Claude.
+  async function bothCheckAt(time: Date, claude: string | null = "/bin/claude") {
+    const program = await background({ claude });
+    [now, calls] = [time, []];
+    await Promise.all([check(), program.tick()]);
+    await settle();
+  }
+  const sessionsMade = () => calls.filter(([, verb, label]) => verb === "new" && label === "Bots");
+
+  it("start a bot that's due once", async () => {
+    await bothCheckAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]).toMatchObject({ lastRun: at(4, 9).toISOString(), error: null });
+  });
+
+  it("make one Bots session for two bots that are due", async () => {
+    rex.session = false;
+    writeBot("inbox.md", bot("Inbox"));
+    await checkAt(at(4, 8, 1)); // the list sees Inbox
+    await bothCheckAt(at(4, 9));
+    expect(sessionsMade()).toHaveLength(1);
+  });
+
+  it("make one Bots session when one starts a bot and the other opens the list", async () => {
+    [rex.session, rex.slowToMake] = [false, true];
+    writeBot("inbox.md", bot("Inbox"));
+    await checkAt(at(4, 8, 1)); // the list sees Inbox
+    await bothCheckAt(at(4, 9), null);
+    expect(sessionsMade()).toHaveLength(1);
+  });
+});
+
+describe("another program starting a bot", () => {
+  // Another rex-bots program, as a process of its own, in the middle of starting a bot.
+  async function anotherStarting() {
+    const files = join(import.meta.dir, "files.ts");
+    const code = `import { oneStartAtATime } from ${JSON.stringify(files)};
+      await oneStartAtATime(process.env.HOME, 0, async () => {
+        console.log("starting");
+        await new Promise(() => {});
+      });`;
+    const child = Bun.spawn([process.execPath, "-e", code], {
+      env: { HOME: home, PATH: "/usr/bin:/bin" },
+      stdout: "pipe",
+    });
+    for await (const piece of child.stdout) {
+      if (new TextDecoder().decode(piece).includes("starting")) break;
+    }
+    return child;
+  }
+
+  it("holds off this one's starts until it has finished, even when it stops halfway", async () => {
+    const other = await anotherStarting();
+    try {
+      await checkAt(at(4, 9));
+      expect(started()).toEqual([]);
+    } finally {
+      other.kill("SIGKILL");
+      await other.exited;
+    }
+    await checkAt(at(4, 9, 1));
+    expect(started()).toEqual(["Check GitHub"]);
   });
 });
 

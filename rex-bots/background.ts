@@ -3,8 +3,9 @@
 import { userInfo } from "node:os";
 import { explain, type Run } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
-import { type Computer, checkBots } from "./check.ts";
+import { ASKED_WAIT_MS, type Computer, checkBots } from "./check.ts";
 import { BOTS_SESSION, findBotsSession } from "./claude.ts";
+import { oneStartAtATime } from "./files.ts";
 import type { Every } from "./start.tsx";
 
 // The whole command line of this program while it runs, for pgrep. Rex's config asks before it
@@ -45,14 +46,16 @@ const LIST_LABEL = "Bots"; // what Rex's palette action looks for
 
 // With no screen of its own, this program can't say why a bot didn't start, but the list can, and
 // Rex marks its tab. It starts the way Rex's config starts this program: no shell, and this PATH
-// to find it.
-async function openList(run: Run) {
+// to find it. A bot that starts meanwhile could make the Bots session too, so it waits for that.
+async function openList({ run, home }: Computer) {
   if (await running(run, LIST_RUNNING)) return;
-  const session = await findBotsSession(run);
-  const place = session
-    ? ["window", "new", LIST_LABEL, "--focus=false", "-s", session]
-    : ["new", BOTS_SESSION, "--window", LIST_LABEL];
-  await rexWith(run)(...place, "--shell=none", "--env", "PATH", "--", "rex-bots");
+  await oneStartAtATime(home, ASKED_WAIT_MS, async () => {
+    const session = await findBotsSession(run);
+    const place = session
+      ? ["window", "new", LIST_LABEL, "--focus=false", "-s", session]
+      : ["new", BOTS_SESSION, "--window", LIST_LABEL];
+    await rexWith(run)(...place, "--shell=none", "--env", "PATH", "--", "rex-bots");
+  });
 }
 
 // Ends when Rex's server stops. Rex starts the program again with its server.
@@ -62,7 +65,7 @@ export async function startInBackground(computer: Computer, every: Every) {
     try {
       const { rex, failed } = await checkBots(computer);
       if (rex === "stopped") ended.resolve();
-      if (failed) await openList(computer.run);
+      if (failed) await openList(computer);
     } catch (e) {
       console.error(explain(e)); // the next check may work
     }

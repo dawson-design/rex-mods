@@ -6,7 +6,7 @@ import { explain, Failure, type Run, readJson } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
-import { readBots, readRuns, saveRuns } from "./files.ts";
+import { oneStartAtATime, readBots, readRuns, saveRuns } from "./files.ts";
 import { dueBot, type Runs, recordError, recordRun, trackRuns } from "./schedule.ts";
 
 export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
@@ -32,24 +32,44 @@ export const checkBots = (computer: Computer) => check(computer, null);
 // Starts the bot in this file now, whatever its schedule, because the person asked.
 export const runBot = (computer: Computer, file: string) => check(computer, file);
 
+// How long a start that's asked for, or opening the list, waits for another start to finish.
+// Rex gives the palette's Run a Bot… 30 seconds in all.
+export const ASKED_WAIT_MS = 10_000;
+
+// The list, the background program and rex-bots run each start bots, so each start waits for
+// any other, and then sees the tab and the runs it left. A check that's due finds nothing to
+// start while another start goes on, and starts it at its next check.
 async function check(computer: Computer, asked: string | null): Promise<Checked> {
-  const { run, home } = computer;
-  const rex = await rexState(run);
+  const rex = await rexState(computer.run);
+  const wait = asked ? ASKED_WAIT_MS : 0;
+  const started = await oneStartAtATime(computer.home, wait, () => start(computer, rex, asked));
+  if (started) return started;
+  if (asked) throw new Failure("Another bot is still starting. Try again in a moment.");
+  const { now, files, tracked, activity } = await look(computer, rex);
+  return { at: now, files, runs: tracked, rex, activity, failed: false };
+}
+
+// The bots, their runs, and the Bots session with what Claude says in its tabs.
+async function look({ run, home, now }: Computer, rex: RexState) {
   const session = rex === "stopped" ? null : await findBotsSession(run);
-  const activity = session ? await activityIn(run, session, readBots(home)) : new Map();
-  const busy = [...activity.keys()];
-  // Nothing waits between reading the runs and saving them, so the list and the background
-  // program don't start the same bot. It's saved before the bot starts, so a restart doesn't
-  // start it twice.
-  const now = computer.now();
+  const activity: Activity = session ? await activityIn(run, session, readBots(home)) : new Map();
   const files = readBots(home);
-  const tracked = trackRuns(files, readRuns(home), now);
+  const at = now();
+  return { session, activity, now: at, files, tracked: trackRuns(files, readRuns(home), at) };
+}
+
+// The run is saved before the bot starts, so a restart doesn't start it twice.
+async function start(computer: Computer, rex: RexState, asked: string | null): Promise<Checked> {
+  const { home } = computer;
+  const { session, activity, now, files, tracked } = await look(computer, rex);
+  const busy = [...activity.keys()];
   const scheduled = () => (rex === "open" ? dueBot(files, tracked, busy, now) : null);
   const due = asked ? askedBot(files, busy, asked, rex) : scheduled();
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
   saveRuns(home, runs);
-  const error = due && (await start(computer, due.bot, session));
-  const saved = error ? saveError(home, due.file, error) : runs;
+  const error = due && (await open(computer, due.bot, session));
+  const saved = error ? recordError(runs, due.file, error) : runs;
+  if (error) saveRuns(home, saved);
   return { at: now, files, runs: saved, rex, activity, failed: Boolean(error) };
 }
 
@@ -74,13 +94,6 @@ export function whyNotStarted({ runs }: Checked, { file, ...parsed }: BotFile) {
   const error = runs[file]?.error;
   if (!error) return null;
   return `${parsed.ok ? parsed.bot.name : file} didn't start. ${error}`;
-}
-
-// The runs are read again, because another check may have saved them while the bot was starting.
-function saveError(home: string, file: string, error: string) {
-  const runs = recordError(readRuns(home), file, error);
-  saveRuns(home, runs);
-  return runs;
 }
 
 const Client = z.object({
@@ -162,7 +175,8 @@ async function closeFinished(run: Run, session: string, name: string, opened: st
   await Promise.all(finishedTabs(tabs, name, [opened, active]).map(close));
 }
 
-async function start(computer: Computer, bot: Bot, session: string | null) {
+// Opens the bot's tab, and closes its finished ones. Gives why it didn't start, or null.
+async function open(computer: Computer, bot: Bot, session: string | null) {
   try {
     const opened = await startBot(computer, bot, session);
     if (session && opened) await closeFinished(computer.run, session, bot.name, opened);

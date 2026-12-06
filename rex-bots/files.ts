@@ -6,6 +6,8 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,6 +22,7 @@ const SKILL_FOLDERS = [".claude/skills/rex-bots", ".agents/skills/rex-bots"];
 
 const botsFolder = (home: string) => join(home, ".config/rex-bots");
 const runsPath = (home: string) => join(home, ".local/state/rex-bots/runs.json");
+const lockPath = (home: string) => join(home, ".local/state/rex-bots/starting.lock");
 
 export function makeBotsFolder(home: string) {
   mkdirSync(botsFolder(home), { recursive: true });
@@ -71,4 +74,78 @@ export function saveRuns(home: string, runs: Runs) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(`${path}.${process.pid}.tmp`, JSON.stringify(runs));
   renameSync(`${path}.${process.pid}.tmp`, path);
+}
+
+// A start's rex calls each give up after 10 seconds, so a lock this old was left by a program
+// that stopped in the middle of one, and whose PID now belongs to another.
+const LEFT_OVER_MS = 2 * 60 * 1000;
+const POLL_MS = 50;
+
+const isRunning = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return errorCode(e) === "EPERM"; // someone else's
+  }
+};
+
+// Whether the lock was left by a program that has gone, read as it is now. null when it's gone.
+function leftOver(path: string) {
+  try {
+    const [text, { mtimeMs }] = [readFileSync(path, "utf8"), statSync(path)];
+    const pid = Number(text);
+    const tooOld = Date.now() - mtimeMs > LEFT_OVER_MS;
+    return { text, gone: tooOld || (Number.isInteger(pid) && pid > 0 && !isRunning(pid)) };
+  } catch (e) {
+    if (errorCode(e) === "ENOENT") return null;
+    throw e;
+  }
+}
+
+// Takes the lock if no other start holds it. A left-over lock is removed only while it still
+// holds what was read, so two programs that find it don't both take it, nearly always.
+function takeLock(path: string) {
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      writeFileSync(path, String(process.pid), { flag: "wx" });
+      return true;
+    } catch (e) {
+      if (errorCode(e) !== "EEXIST") throw e;
+    }
+    const found = leftOver(path);
+    if (found && !found.gone) return false;
+    if (found && leftOver(path)?.text === found.text) rmSync(path, { force: true });
+  }
+  return false;
+}
+
+/**
+ * Runs act while no other start of a bot goes on, in this program or another, so two can't start
+ * the same bot, make two Bots sessions, or save the runs over each other. The lock is a file
+ * beside the runs that holds the PID of the program starting a bot. A lock whose program has gone,
+ * or that is older than two minutes, is taken over.
+ * @param home the person's home folder.
+ * @param waitMs how long to wait for another start to finish, in milliseconds. 0 tries once.
+ * @param act what to do while no other start goes on.
+ * @returns what act resolves with, or null when another start went on for longer than waitMs.
+ * @throws what act throws, or an error from the file system when the lock can't be written.
+ */
+export async function oneStartAtATime<T>(
+  home: string,
+  waitMs: number,
+  act: () => Promise<T>,
+): Promise<T | null> {
+  const path = lockPath(home);
+  mkdirSync(dirname(path), { recursive: true });
+  const until = Date.now() + waitMs;
+  while (!takeLock(path)) {
+    if (Date.now() >= until) return null;
+    await Bun.sleep(POLL_MS);
+  }
+  try {
+    return await act();
+  } finally {
+    rmSync(path, { force: true });
+  }
 }
