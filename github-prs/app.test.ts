@@ -73,6 +73,7 @@ let github: {
   opened: ReturnType<typeof openedPr>[];
   accounts: Record<string, AccountFixture[]>;
   error?: string | null;
+  authError?: string; // what gh says when it can't list its accounts
   branches?: PromiseWithResolvers<void>; // holds gh's answer about a PR's branches, so Claude stays starting
 };
 let rex: {
@@ -112,6 +113,8 @@ const run: Run = async (argv) => {
   }
   if (command.includes("remote get-url origin"))
     return ok(`git@${HOST}:acme/${argv[2]?.split("/").pop()}.git\n`);
+  if (command.startsWith("gh auth status") && github.authError)
+    return { code: 1, stdout: "", stderr: github.authError };
   if (command.startsWith("gh auth status")) return ok(JSON.stringify({ hosts: github.accounts }));
   // As Rex does, the error is in the report, and stderr only says there was one.
   if (command.startsWith("rex config check --json /") && rex.checkError) {
@@ -640,6 +643,14 @@ describe("GitHub", () => {
     await reopen();
     expect(await frame()).toContain("gh is not signed in to ghe.example.com");
     expect(await frame()).not.toContain("rate limit");
+  });
+
+  it("says how to sign in when gh can't list its accounts, without naming a host", async () => {
+    github.authError = "To get started with GitHub CLI, please run:  gh auth login";
+    rmSync(inHome(".config"), { recursive: true });
+    await reopen();
+    expect(await frame()).toContain("gh is not signed in to GitHub. Run: gh auth login");
+    expect(await frame()).not.toContain("--hostname");
   });
 
   it("says to wait when your account reaches GitHub's rate limit", async () => {
