@@ -1,10 +1,10 @@
 // What rex-bots adds to Rex's config, and how each new version of the list brings it up to date.
 
-import { z } from "zod";
-import { type Run, readJson } from "../../shared/program.ts";
+import type { Run } from "../../shared/program.ts";
 import {
   type Addon,
   createAddon,
+  loadsMod,
   type Mod,
   readAddon,
   updateAddon,
@@ -25,14 +25,12 @@ export type AddonState = "added" | "not added" | "can't be added";
 export type RexBotsAddon = Addon &
   Readonly<{ state: () => Promise<AddonState>; update: () => Promise<Updated> }>;
 
-const Config = z.object({ path: z.string() });
-
 // Addon's isAdded says yes when Rex doesn't say where its config is, as the list can't be added
 // then, but the list mustn't take that to mean Rex starts bots.
-async function stateOf(run: Run, addon: Addon): Promise<AddonState> {
-  const { stdout } = await run(["rex", "config", "check", "--json"]);
-  if (!readJson(Config, stdout)) return "can't be added";
-  return (await addon.isAdded()) ? "added" : "not added";
+async function stateOf(run: Run, mod: Mod): Promise<AddonState> {
+  const loads = await loadsMod(run, mod);
+  if (loads === null) return "can't be added";
+  return loads ? "added" : "not added";
 }
 
 const luaString = (text: string) => `"${text.replace(/[\\"]/g, "\\$&").replace(/\n/g, "\\n")}"`;
@@ -72,5 +70,5 @@ export async function rexBotsAddon(
   const saved = savedPath((await readAddon(run, own)) ?? "");
   const mod = saved ? modWith(saved) : own;
   const addon = createAddon(run, mod);
-  return { ...addon, state: () => stateOf(run, addon), update: () => update(run, mod, sleep) };
+  return { ...addon, state: () => stateOf(run, mod), update: () => update(run, mod, sleep) };
 }

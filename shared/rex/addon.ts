@@ -110,11 +110,22 @@ const loadsFrom = (init: string, mod: Mod) =>
   (read(init) ?? "").split("\n").some((line) => line.trim() === loadLine(mod));
 const addonPath = (init: string, { name }: Mod) => join(dirname(init), `${name}.lua`);
 
+/**
+ * Whether Rex's config loads the mod, from one answer from Rex.
+ * @param run runs rex.
+ * @param mod the mod.
+ * @returns whether init.lua loads it, or null when Rex doesn't say where its config is, so the
+ * mod can't be added.
+ */
+export async function loadsMod(run: Run, mod: Mod): Promise<boolean | null> {
+  const init = await configPath(run);
+  return init === null ? null : loadsFrom(init, mod);
+}
+
 export const createAddon = (run: Run, mod: Mod): Addon => ({
   // When Rex doesn't say where its config is, the mod can't be added, so it isn't offered.
   async isAdded() {
-    const init = await configPath(run);
-    return init === null || loadsFrom(init, mod);
+    return (await loadsMod(run, mod)) ?? true;
   },
 
   async add() {

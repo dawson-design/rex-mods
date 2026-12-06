@@ -1713,6 +1713,14 @@ describe("adding the list to Rex", () => {
     expect(await frame()).toContain("Add to Rex");
   });
 
+  it("asks Rex where its config is once to tell whether it's added, so both come from one answer", async () => {
+    screen.renderer.destroy();
+    calls = [];
+    await open({ addable: true });
+    const asked = calls.filter((argv) => argv.join(" ") === "rex config check --json");
+    expect(asked).toHaveLength(2); // and once for the PATH saved in rex-bots.lua
+  });
+
   it("doesn't come before your first bot", async () => {
     rmSync(inHome(".config/rex-bots"), { recursive: true });
     await reopen();
