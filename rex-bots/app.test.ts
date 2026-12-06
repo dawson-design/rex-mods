@@ -1671,6 +1671,17 @@ describe("adding the list to Rex", () => {
     expect(await frame()).not.toContain("rex config reload");
   });
 
+  it("is added once when the answer comes twice", async () => {
+    await reopen();
+    await frame();
+    calls = [];
+    screen.mockInput.pressKey("y");
+    screen.mockInput.pressKey("y");
+    await settle();
+    expect(read("rex/init.lua")).toBe(`require("rex-bots")\n`);
+    expect(calls.filter((argv) => argv.join(" ") === "rex config reload")).toHaveLength(1);
+  });
+
   it("isn't offered, and isn't said to have stopped, when Rex doesn't say where its config is", async () => {
     rex.noConfig = true;
     await reopen();

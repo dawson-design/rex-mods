@@ -118,10 +118,18 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     }
   }
 
+  // The question goes while Rex adds the list, so a second answer, as from a key held down,
+  // doesn't add it again. It comes back if adding fails.
   async function add() {
-    await addon?.add();
+    if (!addon || !offering()) return;
+    setOffering(false);
+    try {
+      await addon.add();
+    } catch (e) {
+      setOffering(true);
+      throw e;
+    }
     batch(() => {
-      setOffering(false);
       setAdded(true);
       setRunning(true); // Rex has just started it, and the next check finds out if it didn't
     });
