@@ -35,7 +35,7 @@ Each mod's README says what else it needs and what it writes on your computer:
 
 Each mod has its own folder, and the code they share is in `shared`. You need [Bun](https://bun.sh) 1.4.5 or later. An older Bun, such as 1.3.11, rewrites `bun.lock` in an older format.
 
-In a mod's folder, run `bun install`, then `bun run start` in a Rex terminal. A mod run this way doesn't offer to add itself to Rex. Before you open a PR, run `bun run lint`, `bun run typecheck` and `bun test`. GitHub runs the same checks on each PR, for both mods.
+In a mod's folder, run `bun install`, then `bun run start` in a Rex terminal. A mod run this way doesn't offer to add itself to Rex. Before you open a PR, run `bun run lint`, `bun run typecheck` and `bun test`. GitHub runs the same checks on each PR, for both mods, on Linux. Releases are built and tested on macOS, so a check that passes on a PR can still fail at release.
 
 To release a new version, push a tag with the mod's name and version, such as `github-prs-v0.1.0`. GitHub then builds it and updates Homebrew. The tag's version is what the mod's `--version` prints.
 
