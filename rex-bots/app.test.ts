@@ -2056,6 +2056,20 @@ describe("rex-bots new", () => {
     expect(asked()).toEqual(button);
   });
 
+  it("brings the skill it tells Claude to use up to date first, as the installed program", async () => {
+    const skills = [".claude/skills/rex-bots/SKILL.md", ".agents/skills/rex-bots/SKILL.md"];
+    for (const path of skills) {
+      mkdirSync(inHome(path.replace(/\/SKILL\.md$/, "")), { recursive: true });
+      writeFileSync(inHome(path), "An older skill");
+    }
+    const computer = { run, home, claude: "/bin/claude", now: () => now };
+    expect(await carryOut(computer, { kind: "new", what: null }, true)).toEqual({
+      text: "",
+      code: 0,
+    });
+    for (const path of skills) expect(read(path)).toContain("# Rex bots");
+  });
+
   it("tells Claude what the bot should do, in your words", async () => {
     calls = [];
     expect(await command("new", "check", "my inbox at 8")).toEqual({ text: "", code: 0 });

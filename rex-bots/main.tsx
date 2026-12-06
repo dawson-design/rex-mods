@@ -22,6 +22,7 @@ function finish(answer: Answer): never {
 }
 
 const command = readCommand(process.argv.slice(2));
+const installed = basename(process.execPath) === "rex-bots"; // not when run as `bun main.tsx`
 
 // Rex runs this when it loads its config, once the list has been added to it. An upgrade tells
 // it to stop, and a bot it's starting finishes starting first.
@@ -31,7 +32,7 @@ if (command.kind === "background") {
   process.exit(0);
 }
 
-if (command.kind !== "open") finish(await carryOut(computer, command));
+if (command.kind !== "open") finish(await carryOut(computer, command, installed));
 
 if (!process.env.REX_BLOCK) {
   console.error("rex-bots only works in a Rex terminal.");
@@ -43,7 +44,7 @@ const finished = await start({
   ...computer,
   renderer,
   every: everyHalfMinute,
-  addable: basename(process.execPath) === "rex-bots", // not when run as `bun main.tsx`
+  addable: installed,
   path: process.env.PATH ?? "",
   report: (status) => renderer.setProgramStatus(status),
   follow: followEvents,

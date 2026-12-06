@@ -7,7 +7,7 @@ import { type Answer, answerFlags } from "../shared/usage.ts";
 import { VERSION } from "../shared/version.ts";
 import { type Computer, runBot, whyNotStarted } from "./check.ts";
 import { askForBot } from "./claude.ts";
-import { makeBotsFolder, readBots } from "./files.ts";
+import { installSkill, makeBotsFolder, readBots } from "./files.ts";
 import { scheduleShown } from "./words.ts";
 
 export const USAGE = `rex-bots                open the list
@@ -78,22 +78,38 @@ async function runFile(computer: Computer, file: string) {
   if (why) throw new Failure(why);
 }
 
-async function act(computer: Computer, command: Exclude<Command, { kind: "open" | "background" }>) {
+type Asked = Exclude<Command, { kind: "open" | "background" }>;
+
+// Claude is told to use the skill, and an upgrade can change it, so the installed program writes
+// it first, as the list does when it starts.
+async function act(computer: Computer, command: Asked, installed: boolean) {
   if (command.kind === "answer") return command.answer;
   if (command.kind === "list") return { text: listBots(computer.home), code: 0 };
   if (command.kind === "run") await runFile(computer, command.file);
-  else await askForBot(computer, makeBotsFolder(computer.home), command.what);
+  else {
+    if (installed) installSkill(computer.home);
+    await askForBot(computer, makeBotsFolder(computer.home), command.what);
+  }
   return { text: "", code: 0 };
 }
 
-// What to print, and the code to exit with. Nothing is printed when a bot or Claude starts. A
-// reason is one line, for Rex to show.
+/**
+ * Carries out a command that doesn't open the list, for a person in a terminal or for Rex's
+ * command palette.
+ * @param computer where the bots are, and how to reach Rex and Claude.
+ * @param command what readCommand read.
+ * @param installed whether this is the installed program, which writes the skill. One run from
+ * source doesn't.
+ * @returns what to print, and the code to exit with. Nothing is printed when a bot or Claude
+ * starts. A reason is one line, for Rex to show, with code 1.
+ */
 export async function carryOut(
   computer: Computer,
-  command: Exclude<Command, { kind: "open" | "background" }>,
+  command: Asked,
+  installed = false,
 ): Promise<Answer> {
   try {
-    return await act(computer, command);
+    return await act(computer, command, installed);
   } catch (e) {
     return { text: explain(e).replace(/\s*\n\s*/g, " "), code: 1 };
   }
