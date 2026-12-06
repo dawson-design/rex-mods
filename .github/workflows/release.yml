@@ -99,6 +99,14 @@ jobs:
           notes=(--generate-notes)
           if [ -n "$last" ]; then notes+=(--notes-start-tag "$last"); fi
           gh release create "$TAG" built/*.tar.gz --verify-tag --title "$MOD $VERSION" "${notes[@]}"
+      # The test used this runner's build from the cache, so check that the formula's URLs serve
+      # both builds before the tap points anyone at them.
+      - name: Check the release downloads
+        run: |
+          grep -o 'https://[^"]*\.tar\.gz' "tap/Formula/$MOD.rb" | while read -r url; do
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o downloaded.tar.gz "$url"
+            cmp downloaded.tar.gz "built/${url##*/}"
+          done
       - name: Publish the formula
         working-directory: tap
         run: git push
