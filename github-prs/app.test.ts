@@ -583,6 +583,156 @@ describe("GitHub", () => {
     await reopen();
     expect(await frame()).toContain("GitHub's rate limit was reached. Try again in a few minutes.");
   });
+
+  it.each([
+    ["click", () => click("Sign in enter")],
+    ["key", () => press("RETURN")],
+  ])(
+    "offers to sign in again when gh's sign-in to your host stops working, and shows your PRs once you have: %s",
+    async (_how, signIn) => {
+      github.error = "HTTP 401: Bad credentials (https://ghe.example.com/api/graphql)";
+      rex.signInTab = Promise.withResolvers<void>();
+      await reopen();
+      expect(await frame()).toContain("gh is not signed in to ghe.example.com");
+      await signIn();
+      expect(await frame()).toContain("Finish signing in");
+      github.error = null;
+      rex.signInTab.resolve();
+      expect(await frame()).toContain("Retry webhooks");
+    },
+  );
+
+  it("signs in again to your host with the gh the list uses", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    await reopen();
+    await click("Sign in enter");
+    await frame();
+    expect(rexCall("new")).toEqual([
+      "rex",
+      "window",
+      "new",
+      "Sign in to GitHub",
+      "--interactive",
+      "--json",
+      "--",
+      "/usr/bin/env",
+      `PATH=${process.env.PATH}`,
+      "gh",
+      "auth",
+      "login",
+      "--hostname",
+      HOST,
+    ]);
+  });
+
+  it("offers to sign in again when the tab closes and gh still isn't signed in", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.signInTab = Promise.withResolvers<void>();
+    await reopen();
+    await click("Sign in enter");
+    expect(await frame()).not.toContain("Sign in enter");
+    rex.signInTab.resolve();
+    expect(await frame()).toContain("Sign in enter");
+    expect(await frame()).not.toContain("Finish signing in");
+  });
+
+  const OFFLINE = `Post "https://${HOST}/api/graphql": dial tcp: lookup ${HOST}: no such host`;
+  // Why loading failed, what gh said, and what the list says.
+  const OTHER_FAILURES = [
+    [
+      "GitHub's rate limit is reached",
+      "gh: API rate limit exceeded for user ID 1234567. (HTTP 403)",
+      "GitHub's rate limit was reached. Try again in a few minutes.",
+    ],
+    ["you're offline", OFFLINE, OFFLINE],
+    ["GitHub fails", "HTTP 502", "HTTP 502"],
+  ];
+
+  it.each(OTHER_FAILURES)(
+    "offers only Refresh when loading fails because %s",
+    async (_why, error) => {
+      github.error = error;
+      await reopen();
+      expect(await frame()).toContain("Click Refresh to try again.");
+      expect(await frame()).not.toContain("Sign in");
+      await press("RETURN");
+      expect(rexCall("new")).toBeUndefined();
+    },
+  );
+
+  // The characters on screen in order, wherever the lines wrap, without the Sign in button.
+  const read = async () => (await frame()).replace("Sign in l", "").replace(/[\s▄▀]/g, "");
+  const SIGNED_OUT = `Refresh failed: gh is not signed in to ${HOST}. Run: gh auth login --hostname ${HOST}`;
+
+  it.each([
+    ["click", () => click("Sign in l")],
+    ["key", () => press("l")],
+  ])(
+    "offers to sign in again when a refresh finds gh signed out, keeps your PRs, and updates them once you have: %s",
+    async (_how, signIn) => {
+      github.error = ANONYMOUS_LIMIT;
+      rex.signInTab = Promise.withResolvers<void>();
+      await click("Refresh");
+      expect(await read()).toContain(SIGNED_OUT.replace(/\s/g, ""));
+      expect(await frame()).toContain("Retry webhooks");
+      await signIn();
+      expect(await frame()).toContain("Finish signing in");
+      expect(rexCall("new")).toEqual([
+        "rex",
+        "window",
+        "new",
+        "Sign in to GitHub",
+        "--interactive",
+        "--json",
+        "--",
+        "/usr/bin/env",
+        `PATH=${process.env.PATH}`,
+        "gh",
+        "auth",
+        "login",
+        "--hostname",
+        HOST,
+      ]);
+      github.error = null;
+      github.review.push(pr("api", 1, "Fix the build"));
+      rex.signInTab.resolve();
+      expect(await frame()).toContain("Fix the build");
+      expect(await frame()).not.toContain("Sign in");
+      expect(await frame()).not.toContain("not signed in");
+    },
+  );
+
+  it("offers to sign in again when the tab closes and a refresh still finds gh signed out", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.signInTab = Promise.withResolvers<void>();
+    await click("Refresh");
+    await press("l");
+    expect(await frame()).not.toContain("Sign in l");
+    rex.signInTab.resolve();
+    expect(await frame()).toContain("Sign in l");
+    expect(await frame()).toContain("Retry webhooks");
+  });
+
+  it("shows the offer to sign in again and its reason whole in an 80-column pane", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    await click("Refresh");
+    screen.resize(80, 30);
+    expect(await frame()).toContain("Sign in l");
+    expect(await read()).toContain(SIGNED_OUT.replace(/\s/g, ""));
+  });
+
+  it.each(OTHER_FAILURES)(
+    "says only why when a refresh fails because %s",
+    async (_why, error, shown) => {
+      github.error = error;
+      await click("Refresh");
+      expect(await read()).toContain(`Refresh failed: ${shown}`.replace(/\s/g, ""));
+      expect(await frame()).toContain("Retry webhooks");
+      expect(await frame()).not.toContain("Sign in");
+      await press("l");
+      expect(rexCall("new")).toBeUndefined();
+    },
+  );
 });
 
 describe("the list's tab", () => {

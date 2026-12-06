@@ -5,9 +5,10 @@ import { useKeyboard } from "@opentui/solid";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
-import { createList, type List, type Services } from "../list.ts";
+import { createList, type List, offersSignIn, type Services } from "../list.ts";
 import { LIMIT } from "../pulls/feed.ts";
 import { VIEWS } from "../pulls/list.ts";
+import type { ListState } from "../state.ts";
 import { Footer } from "./footer.tsx";
 import { Header } from "./header.tsx";
 import { Row } from "./row.tsx";
@@ -32,6 +33,9 @@ export function ListPage(props: ListPageProps) {
         />
         <Show when={list.state.offer === "asking"}>
           <Offer list={list} />
+        </Show>
+        <Show when={list.state.signedOut !== null && !inPlaceOfList(list.state)}>
+          <SignInOffer list={list} />
         </Show>
         <Rows
           list={list}
@@ -68,7 +72,9 @@ function useListKeys(list: List, { search, reveal, switchAccount }: Keys) {
     down: () => move(1),
     left: () => list.showNext(-1),
     right: () => list.showNext(1),
-    return: withCurrent(list.open),
+    return:
+      offersSignIn(list.state) && inPlaceOfList(list.state) ? list.signIn : withCurrent(list.open),
+    l: offersSignIn(list.state) ? list.signIn : null,
     space: withCurrent(list.see),
     a: withCurrent(list.ack),
     c: withCurrent(list.claude),
@@ -110,6 +116,36 @@ function Offer(props: { list: List }) {
   );
 }
 
+// With no PRs to show, the offer to sign in again takes the list's place, and enter accepts it.
+// Above PRs, enter still opens the highlighted one, so l accepts it.
+const inPlaceOfList = ({ feed }: ListState) => feed.kind === "failed";
+
+function SignInOffer(props: { list: List }) {
+  const signingIn = () => props.list.state.signingIn;
+  const text = () =>
+    signingIn()
+      ? "Finish signing in to GitHub in the new tab."
+      : `Refresh failed: ${props.list.state.signedOut}`;
+  return (
+    <Across alignItems="center" gap={1} paddingX={1}>
+      <Label
+        content={text()}
+        fg={signingIn() ? COLOR.text : COLOR.bad}
+        wrapMode="word"
+        flexShrink={1}
+        flexGrow={1}
+      />
+      <Button
+        text="Sign in"
+        extra="l"
+        look="strong"
+        visible={!signingIn()}
+        press={props.list.signIn}
+      />
+    </Across>
+  );
+}
+
 type RowsProps = { list: List; host: string; boxRef: (box: ScrollBoxRenderable) => void };
 
 function Rows(props: RowsProps) {
@@ -147,6 +183,11 @@ function Rows(props: RowsProps) {
           wrapMode="word"
         />
       </Show>
+      <Show when={offersSignIn(props.list.state) && inPlaceOfList(props.list.state)}>
+        <box marginX={2} alignItems="flex-start">
+          <Button text="Sign in" extra="enter" look="strong" press={props.list.signIn} />
+        </box>
+      </Show>
     </scrollbox>
   );
 }
@@ -162,9 +203,15 @@ function useClock() {
 function note({ state, visible }: List, host: string) {
   const { feed, query, view } = state;
   if (feed.kind === "loading") return `Loading from ${host}…`;
-  if (feed.kind === "failed") return `${feed.error} Click Refresh to try again.`;
+  if (feed.kind === "failed") return failure(feed.error, state);
   if (visible().length === 0) {
     return query.trim() ? `Nothing here matches "${query.trim()}".` : VIEWS[view].empty;
   }
   return feed.truncated ? `Each search lists its ${LIMIT} most recently updated items.` : null;
+}
+
+// Trying again can't help until gh is signed in, so a Sign in button follows in its place.
+function failure(error: string, { signedOut, signingIn }: ListState) {
+  if (signedOut === null) return `${error} Click Refresh to try again.`;
+  return signingIn ? "Finish signing in to GitHub in the new tab." : error;
 }
