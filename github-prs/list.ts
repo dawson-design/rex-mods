@@ -20,7 +20,8 @@ export type Services = Readonly<{
   readTabs: () => Promise<readonly Tab[]>;
   watchTabs: (changed: () => void) => () => void;
   openUrl: (url: string) => Promise<unknown>;
-  openClaude: (item: Pull) => Promise<unknown>;
+  // Returns to Claude's tab for the PR, or with starts, opens one when there's none.
+  openClaude: (item: Pull, starts: boolean) => Promise<unknown>;
   openSignIn: () => Promise<unknown>; // ends when the tab for signing in to the list's host closes
   marks: MarksFile;
   report: Report;
@@ -259,7 +260,8 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
       }
     },
 
-    // Only one PR is set up at a time, but an open tab can always be returned to.
+    // Only one PR is set up at a time, but an open tab can always be returned to. A tab that
+    // has closed since the list looked isn't started again until the list has checked the PR.
     async claude(item: Pull) {
       const action = claudeAction(item, state.tabs, state.preparing);
       const refused = whyNot(action);
@@ -267,9 +269,10 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
       const starts = action === "start";
       if (starts) set({ preparing: item.id });
       try {
-        await openClaude(item);
+        await openClaude(item, starts);
       } catch (e) {
-        say(`Could not start "${tabName(item)}": ${explain(e)}`, true, "seen");
+        const could = starts ? "Could not start" : "Could not go back to";
+        say(`${could} "${tabName(item)}": ${explain(e)}`, true, "seen");
       }
       if (starts) set({ preparing: null });
       await updateTabs();

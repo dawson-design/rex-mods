@@ -562,6 +562,19 @@ describe("Claude", () => {
     expect(await frame()).toContain("This PR has no feedback for Claude to work on yet.");
   });
 
+  it("doesn't start on a PR with no feedback when its tab closed since the list looked", async () => {
+    tabs = [{ ...reviewTab, window_id: "window:8", label: "Revise docs#30" }];
+    emit({ type: "session_view_changed", payload: {} });
+    await click("My PRs");
+    await point("docs #30");
+    expect(await frame()).toContain("Resume");
+    tabs = []; // and Rex hasn't said so yet
+    await press("c");
+    await frame();
+    expect(rexCall("new")).toBeUndefined();
+    expect(await frame()).toContain(`Could not go back to "Revise docs#30": Its tab has closed.`);
+  });
+
   it("says why when you ask it to revise a PR you opened that has no feedback, until a refresh", async () => {
     await click("My PRs");
     await point("docs #30");
