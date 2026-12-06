@@ -41,6 +41,19 @@ Read today.md and suggest what to do first. Don't change any files.
 
 **New bot** and **Edit** in the list open Claude to write the file with you. **Run now** starts a bot at once, so you can try it before its time comes. To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete the file.
 
+## Commands
+
+```sh
+rex-bots                 # open the list, in a Rex terminal
+rex-bots list            # print the bots as JSON
+rex-bots run FILE        # start the bot in FILE now, as Run now does
+rex-bots new [WHAT...]   # open Claude to make a bot, as New bot does
+rex-bots --help          # print how to use rex-bots
+rex-bots --version       # print its version
+```
+
+`rex-bots list` leaves out a bot whose file has a mistake. When a bot doesn't start, `rex-bots run` prints why and exits with 1. With WHAT, `rex-bots new` tells Claude what the bot should do. Rex runs `rex-bots background` itself, to start bots without the list.
+
 ## When a bot runs
 
 At each scheduled time, the bot's prompt goes to Claude in a new tab. The tab opens in a Rex session named Bots, away from your other work.

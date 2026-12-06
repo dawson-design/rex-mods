@@ -3,7 +3,9 @@ import { basename } from "node:path";
 import { createCliRenderer } from "@opentui/core";
 import { runProgram } from "../shared/program.ts";
 import { followEvents } from "../shared/rex/command.ts";
+import { type Answer, give } from "../shared/usage.ts";
 import { startInBackground } from "./background.ts";
+import { carryOut, readCommand } from "./commands.ts";
 import { everyHalfMinute, start } from "./start.tsx";
 
 const computer = {
@@ -13,11 +15,21 @@ const computer = {
   now: () => new Date(),
 };
 
+// A bot or Claude that starts prints nothing.
+function finish(answer: Answer): never {
+  if (answer.text) give(answer);
+  process.exit(answer.code);
+}
+
+const command = readCommand(process.argv.slice(2));
+
 // Rex runs this when it loads its config, once the list has been added to it.
-if (process.argv[2] === "background") {
+if (command.kind === "background") {
   await startInBackground(computer, everyHalfMinute);
   process.exit(0);
 }
+
+if (command.kind !== "open") finish(await carryOut(computer, command));
 
 if (!process.env.REX_BLOCK) {
   console.error("rex-bots only works in a Rex terminal.");

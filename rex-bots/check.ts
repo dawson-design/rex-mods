@@ -42,7 +42,7 @@ async function check(computer: Computer, asked: string | null): Promise<Checked>
   const files = readBots(home);
   const tracked = trackRuns(files, readRuns(home), now);
   const scheduled = () => (rex === "open" ? dueBot(files, tracked, busy, now) : null);
-  const due = asked ? askedBot(files, busy, asked) : scheduled();
+  const due = asked ? askedBot(files, busy, asked, rex) : scheduled();
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
   saveRuns(home, runs);
   const error = due && (await start(computer, due.bot, session));
@@ -50,13 +50,27 @@ async function check(computer: Computer, asked: string | null): Promise<Checked>
   return { at: now, files, runs: saved, rex, failed: Boolean(error) };
 }
 
-// Like a scheduled run, one that's asked for waits for the bot's last run. null when the file
-// has gone or has a mistake.
-function askedBot(files: readonly BotFile[], busy: readonly string[], asked: string) {
+// Like a scheduled run, one that's asked for waits for the bot's last run, and isn't counted as
+// a run while Rex can't be reached. null when the file has gone or has a mistake.
+function askedBot(
+  files: readonly BotFile[],
+  busy: readonly string[],
+  asked: string,
+  rex: RexState,
+) {
   const found = files.find(({ file }) => file === asked);
   if (!found?.ok) return null;
+  if (rex === "stopped")
+    throw new Failure(`Rex can't be reached, so ${found.bot.name} didn't start.`);
   if (!busy.includes(found.bot.name)) return found;
   throw new Failure(`${found.bot.name}'s last run is still working or waiting for you.`);
+}
+
+// Why the bot in this file didn't start, in the words the list uses, or null when it did.
+export function whyNotStarted({ runs }: Checked, { file, ...parsed }: BotFile) {
+  const error = runs[file]?.error;
+  if (!error) return null;
+  return `${parsed.ok ? parsed.bot.name : file} didn't start. ${error}`;
 }
 
 // The runs are read again, because another check may have saved them while the bot was starting.
