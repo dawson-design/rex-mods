@@ -90,6 +90,19 @@ const isRunning = (pid: number) => {
   }
 };
 
+// What the lock holds: the PID of the program starting a bot.
+const MINE = String(process.pid);
+
+// The lock's text, or null when there's no lock.
+function lockText(path: string) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (e) {
+    if (errorCode(e) === "ENOENT") return null;
+    throw e;
+  }
+}
+
 // Whether the lock was left by a program that has gone, read as it is now. null when it's gone.
 function leftOver(path: string) {
   try {
@@ -108,7 +121,7 @@ function leftOver(path: string) {
 function takeLock(path: string) {
   for (let tries = 0; tries < 2; tries++) {
     try {
-      writeFileSync(path, String(process.pid), { flag: "wx" });
+      writeFileSync(path, MINE, { flag: "wx" });
       return true;
     } catch (e) {
       if (errorCode(e) !== "EEXIST") throw e;
@@ -124,7 +137,8 @@ function takeLock(path: string) {
  * Runs act while no other start of a bot goes on, in this program or another, so two can't start
  * the same bot, make two Bots sessions, or save the runs over each other. The lock is a file
  * beside the runs that holds the PID of the program starting a bot. A lock whose program has gone,
- * or that is older than two minutes, is taken over.
+ * or that is older than two minutes, is taken over, and a start removes the lock only while it's
+ * still its own.
  * @param home the person's home folder.
  * @param waitMs how long to wait for another start to finish, in milliseconds, from now, so a
  * start in this program that goes on meanwhile counts. 0 tries once.
@@ -165,6 +179,7 @@ async function startHere<T>(path: string, here: Turns, until: number, act: () =>
     return await act();
   } finally {
     here.starting = false;
-    rmSync(path, { force: true });
+    // Another program takes over a lock that's held too long, and then it's that program's.
+    if (lockText(path) === MINE) rmSync(path, { force: true });
   }
 }

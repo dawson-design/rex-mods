@@ -881,6 +881,25 @@ describe("another program starting a bot", () => {
     expect(started()).toEqual(["Check GitHub"]);
   });
 
+  it("still holds off this one's starts once it has taken over a lock this one held too long", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    rex.opening = Promise.withResolvers();
+    void checkAt(at(4, 9));
+    await settle(); // the list is starting Check GitHub, and Rex is slow to open its tab
+    const long = new Date(Date.now() - 3 * 60_000);
+    utimesSync(inHome(".local/state/rex-bots/starting.lock"), long, long);
+    const other = await anotherStarting();
+    try {
+      rex.opening.resolve();
+      await settle(); // the list's start ends
+      await checkAt(at(4, 9, 30));
+      expect(started()).toEqual([]);
+    } finally {
+      other.kill("SIGKILL");
+      await other.exited;
+    }
+  });
+
   it("makes rex-bots run look at Rex again once it has finished", async () => {
     const other = await anotherStarting();
     try {
