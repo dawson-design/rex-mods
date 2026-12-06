@@ -6,10 +6,13 @@ export type Report = (status: Parameters<CliRenderer["setProgramStatus"]>[0]) =>
 type TabStatus = Readonly<{ state: "idle" | "error"; app: "rex-bots"; message?: string }>;
 
 // Rex refuses a message with a control character or more than 2048 bytes, and OpenTUI throws on
-// one. A bot's name comes from a file and Rex's errors from its output, so either can have one.
+// one. A bot's name comes from a file and Rex's errors from its output, so either can have one,
+// or a character that hides or reorders text, such as a zero-width space or a bidi override.
+// Those go too, as github-prs/untrusted.ts drops them from its tabs.
+const HIDDEN = /[\p{C}\p{Variation_Selector}\s]+/gu;
 const MAX_LENGTH = 500; // characters, each at most 4 bytes
 function oneLine(text: string) {
-  const characters = Array.from(text.replace(/[\p{Cc}\s]+/gu, " ").trim());
+  const characters = Array.from(text.replace(HIDDEN, " ").trim());
   if (characters.length <= MAX_LENGTH) return characters.join("");
   return `${characters.slice(0, MAX_LENGTH - 1).join("")}…`;
 }

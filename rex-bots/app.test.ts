@@ -952,6 +952,14 @@ describe("the list's tab in Rex", () => {
     expect(Buffer.byteLength(said())).toBeLessThanOrEqual(2048);
   });
 
+  it("shows no hidden characters from a bot's name or Rex's error", async () => {
+    writeBot("github.md", bot("Check‮buHtiG"));
+    await checkAt(at(4, 8, 1));
+    rex.error = "no such​ folder️⁦";
+    await checkAt(at(4, 9));
+    expect(said()).toBe("Check buHtiG didn't start. Rex: no such folder");
+  });
+
   it("is no longer marked once the list closes", async () => {
     rex.error = "no such folder";
     await checkAt(at(4, 9));
