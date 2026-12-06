@@ -694,6 +694,18 @@ describe("Run now", () => {
     expect(await frame()).toContain("There's no bot in github.md.");
   });
 
+  it("tells the bot you started it by hand, not its schedule", async () => {
+    const role = () => {
+      const call = calls.find(([, noun, verb]) => noun === "window" && verb === "new") ?? [];
+      return call[call.indexOf("--append-system-prompt") + 1] ?? "";
+    };
+    await click("Run now");
+    expect(role()).toContain("the user started you by hand");
+    expect(role()).not.toContain("started you on your schedule");
+    await checkAt(at(4, 9));
+    expect(role()).toContain("started you on your schedule");
+  });
+
   it("isn't offered for a file with a mistake", async () => {
     writeBot("github.md", "Check my PRs.");
     await checkAt(at(4, 8));

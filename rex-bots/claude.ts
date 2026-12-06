@@ -37,22 +37,36 @@ async function openClaude(
 // What `rex window new --json` prints about the tab it made.
 const Opened = z.object({ window_id: z.string() });
 
-// Rex asks agents to name its session, but rex-bots finds the Bots session by its name.
-const role = (name: string) =>
-  `You're the "${name}" bot, and rex-bots started you on your schedule. Use the rex-bots skill before you begin. Don't rename the Rex session or this tab, even if you're asked to at the start.`;
+// Rex asks agents to name its session, but rex-bots finds the Bots session by its name. A prompt
+// may depend on when it runs, such as one that looks at what changed since the last run, so the
+// bot is told whether its schedule started it.
+function role(name: string, asked: boolean) {
+  const how = asked ? "the user started you by hand" : "rex-bots started you on your schedule";
+  return `You're the "${name}" bot, and ${how}. Use the rex-bots skill before you begin. Don't rename the Rex session or this tab, even if you're asked to at the start.`;
+}
 
-// session: the Bots session, which is made with the bot's tab when it's null. The role is
-// apart from the prompt, so the prompt can be a slash command. Gives the new tab's ID when the
-// session was already there, and null when it's made with the tab or Rex doesn't say.
+/**
+ * Opens Claude in a new tab in the Bots session, with the bot's prompt.
+ * @param launcher how to run rex, and where claude is.
+ * @param bot the bot to start.
+ * @param session the Bots session, which is made with the bot's tab when it's null.
+ * @param asked whether the user started the bot, with Run now or rex-bots run, rather than its
+ * schedule.
+ * @returns the new tab's ID when the session was already there, and null when it's made with the
+ * tab or Rex doesn't say.
+ * @throws a Failure when claude isn't on PATH or Rex can't open the tab. The role is apart from
+ * the prompt, so the prompt can be a slash command.
+ */
 export async function startBot(
   launcher: Launcher,
   { name, folder, prompt }: Bot,
   session: string | null,
+  asked = false,
 ) {
   const place = session
     ? ["window", "new", name, "--cwd", folder, "--focus=false", "-s", session, "--json"]
     : ["new", BOTS_SESSION, "--window", name, "--cwd", folder];
-  const args = ["--append-system-prompt", role(name), "--", prompt];
+  const args = ["--append-system-prompt", role(name, asked), "--", prompt];
   const printed = await openClaude(launcher, place, args);
   return session ? (readJson(Opened, printed)?.window_id ?? null) : null;
 }

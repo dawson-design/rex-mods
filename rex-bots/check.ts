@@ -103,7 +103,8 @@ async function start(computer: Computer, rex: RexState, asked: string | null): P
     saveRuns(home, kept);
     forgetOpening(home); // as the run is saved
   };
-  const error = due && (await open(computer, due.bot, session, () => saveRun(runs)));
+  const where = { session, asked: Boolean(asked) };
+  const error = due && (await open(computer, due.bot, where, () => saveRun(runs)));
   const saved = error ? recordError(runs, due.file, error) : runs;
   if (error) saveRun(saved);
   return { at: now, files, runs: saved, rex, activity, failed: Boolean(error) };
@@ -246,13 +247,19 @@ async function closeFinished(run: Run, session: string, name: string, opened: st
   await Promise.all(finishedTabs(tabs, name, [opened, active]).map(close));
 }
 
-// Opens the bot's tab, and closes its finished ones. saveRun: saves the run, once the tab is
-// open. Gives why the bot didn't start, or null. Rex may still open the tab after rex gives up
-// on it, so then it throws NoAnswer and records nothing, and the start's note stays, for the next
-// start to count the run if the tab is there.
-async function open(computer: Computer, bot: Bot, session: string | null, saveRun: () => void) {
+// Opens the bot's tab, and closes its finished ones. session: the Bots session, or null.
+// asked: whether the user started the bot. saveRun: saves the run, once the tab is open. Gives
+// why the bot didn't start, or null. Rex may still open the tab after rex gives up on it, so then
+// it throws NoAnswer and records nothing, and the start's note stays, for the next start to count
+// the run if the tab is there.
+async function open(
+  computer: Computer,
+  bot: Bot,
+  { session, asked }: Readonly<{ session: string | null; asked: boolean }>,
+  saveRun: () => void,
+) {
   try {
-    const opened = await startBot(computer, bot, session);
+    const opened = await startBot(computer, bot, session, asked);
     saveRun();
     if (session && opened) await closeFinished(computer.run, session, bot.name, opened);
     return null;

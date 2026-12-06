@@ -35,7 +35,7 @@ To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete
 
 ## When you're a bot
 
-rex-bots started you on a schedule, so the user may be doing something else.
+rex-bots started you on your schedule, or the user started you by hand, as your system prompt says. Either way, the user may be doing something else.
 
 - Do what your prompt says. Finish with what the user needs to know or decide, most important first. Rex marks your tab when you're done.
 - You can control Rex. Run `rex skill show` and follow that guide to open tabs, split panes, run programs, read their output and wait for them to finish. For Lua scripts, timers and events, read the [Rex docs](https://www.superlogical.com/rex/docs/llms.txt).
