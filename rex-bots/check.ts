@@ -15,11 +15,13 @@ export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
 // server isn't running.
 export type RexState = "open" | "closed" | "stopped";
 
+// failed: whether this check tried to start a bot and couldn't.
 export type Checked = Readonly<{
   at: Date;
   files: readonly BotFile[];
   runs: Runs;
   rex: RexState;
+  failed: boolean;
 }>;
 
 // Starts a bot that's due.
@@ -44,7 +46,8 @@ async function check(computer: Computer, asked: string | null): Promise<Checked>
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
   saveRuns(home, runs);
   const error = due && (await start(computer, due.bot, session));
-  return { at: now, files, runs: error ? saveError(home, due.file, error) : runs, rex };
+  const saved = error ? saveError(home, due.file, error) : runs;
+  return { at: now, files, runs: saved, rex, failed: Boolean(error) };
 }
 
 // Like a scheduled run, one that's asked for waits for the bot's last run. null when the file

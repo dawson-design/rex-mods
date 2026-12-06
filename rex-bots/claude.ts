@@ -10,7 +10,7 @@ export type Launcher = Readonly<{ run: Run; claude: string | null }>;
 
 // Bots have a Rex session of their own, so a bot never opens in the middle of other work, and
 // starts the same way with or without the list.
-const BOTS_SESSION = "Bots";
+export const BOTS_SESSION = "Bots";
 
 const Sessions = z.object({
   sessions: z.array(z.object({ session_id: z.string(), label: z.string().nullish() })),

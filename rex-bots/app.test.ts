@@ -35,6 +35,7 @@ let rex: {
   whileOpening?: Tabs; // the tabs once you've answered Claude in some while a new tab opens
   cantClose?: string; // the ID of a tab Rex can't find to close, as when you just closed it
   background?: boolean; // the background program is running
+  processes?: string[]; // the command lines of the other programs running
   old?: boolean; // Rex is from before it could start Claude this way
   error?: string;
   starting?: PromiseWithResolvers<void>;
@@ -92,7 +93,7 @@ const run: Run = async (argv) => {
   if (rex.old && argv.includes("--env"))
     return { code: 2, stdout: "", stderr: "Error: unknown flag: --env\n\nUsage:\n" };
   if (argv[0] === "pgrep") {
-    const running = rex.background ? ["rex-bots background"] : [];
+    const running = [...(rex.background ? ["rex-bots background"] : []), ...(rex.processes ?? [])];
     const found = running.some((commandLine) => new RegExp(argv.at(-1) ?? "").test(commandLine));
     return { code: found ? 0 : 1, stdout: "", stderr: "" };
   }
@@ -231,8 +232,8 @@ const started = () =>
     })
     .map(([, , , name]) => name);
 
-// The program with no list, and what it does when each time comes.
-async function background() {
+// The program with no list, and what it does when each time comes. claude: where it finds Claude.
+async function background({ claude = "/bin/claude" as string | null } = {}) {
   let act: () => unknown = () => {};
   let ticking = true;
   const every = (tick: () => unknown) => {
@@ -241,7 +242,7 @@ async function background() {
       ticking = false;
     };
   };
-  const computer = { run, home, claude: "/bin/claude", now: () => now };
+  const computer = { run, home, claude, now: () => now };
   const ended = startInBackground(computer, every);
   await Bun.sleep(5); // its first check
   async function tickAt(time: Date) {
@@ -334,6 +335,14 @@ describe("a bot", () => {
     calls = [];
     await open();
     expect(started()).toEqual([]);
+  });
+
+  it("that can't start from the list doesn't open another list", async () => {
+    rex.error = "no such folder";
+    await checkAt(at(4, 9));
+    await click("Run now");
+    expect(calls.filter((argv) => argv[0] === "rex" && argv.at(-1) === "rex-bots")).toEqual([]);
+    expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
   });
 
   it("that can't start says why, and waits for its next time", async () => {
@@ -502,6 +511,67 @@ describe("with the list closed", () => {
     rex.error = "";
     await open();
     expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
+  });
+});
+
+describe("a bot that can't start with the list closed", () => {
+  beforeEach(() => screen.renderer.destroy());
+  // The list's tab runs the program itself, with the background program's PATH.
+  const LIST = ["--shell=none", "--env", "PATH", "--", "rex-bots"];
+  const listOpened = () => calls.filter((argv) => argv[0] === "rex" && argv.at(-1) === "rex-bots");
+  const reason = () => JSON.parse(read(".local/state/rex-bots/runs.json"))["github.md"]?.error;
+
+  it("opens the list in the Bots session, without taking you there", async () => {
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 9));
+    expect(listOpened()).toEqual([
+      ["rex", "window", "new", "Bots", "--focus=false", "-s", "session:bots", ...LIST],
+    ]);
+    expect(reason()).toBe("claude is not on PATH.");
+  });
+
+  it("makes the Bots session with the list as its first tab when there isn't one", async () => {
+    rex.session = false;
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 9));
+    expect(listOpened()).toEqual([["rex", "new", "Bots", "--window", "Bots", ...LIST]]);
+  });
+
+  it.each([
+    ["rex-bots", false],
+    ["/opt/homebrew/bin/rex-bots", false],
+    ["rex-bots background", true],
+    ["/bin/zsh -c pgrep -fl rex-bots", true],
+    ["less rex-bots", true],
+  ])("leaves it to a list that's already running: %s", async (commandLine, opens) => {
+    rex.processes = [commandLine];
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 9));
+    expect(listOpened()).toHaveLength(opens ? 1 : 0);
+  });
+
+  it("opens it once for a failed start, not at each check after", async () => {
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 9));
+    expect(listOpened()).toHaveLength(1);
+    for (const minute of [1, 2]) {
+      await program.tickAt(at(4, 9, minute));
+      expect(listOpened()).toEqual([]);
+      expect(reason()).toBe("claude is not on PATH.");
+    }
+  });
+
+  it("carries on when the list can't open either, and keeps why the bot didn't start", async () => {
+    rex.old = true; // too old to give the list its PATH
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 9));
+    expect(listOpened()).toHaveLength(1);
+    expect(reason()).toBe("claude is not on PATH.");
+    await program.tickAt(at(4, 9, 30));
+    expect(listOpened()).toHaveLength(1); // for Inbox
+    expect(program.ticking()).toBe(true);
+    expect(reason()).toBe("claude is not on PATH.");
   });
 });
 
