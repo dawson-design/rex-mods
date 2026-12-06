@@ -131,13 +131,26 @@ export async function readActivity(run: Run, files: readonly BotFile[]): Promise
   return session ? activityIn(run, session, files) : new Map();
 }
 
-const FINISHED: readonly (ClaudeState | null)[] = ["idle", "done", "error"];
+// Claude says it's idle while it waits for your next message, and also before it starts on its
+// prompt, so an idle tab may be in use or a run that has only just started. Only done and error
+// say Claude has finished.
+const FINISHED: readonly (ClaudeState | null)[] = ["done", "error"];
 
-// The IDs of a bot's tabs where Claude has finished, apart from the one its new run opened.
-const finishedTabs = (tabs: readonly Tab[], name: string, opened: string) =>
+// The IDs of a bot's tabs where Claude has finished, apart from the one its new run opened and
+// the one you last looked at in the Bots session, which you may be reading.
+const finishedTabs = (tabs: readonly Tab[], name: string, keep: readonly (string | null)[]) =>
   tabs
-    .filter(({ id, label, claude }) => label === name && id !== opened && FINISHED.includes(claude))
+    .filter(({ id, label }) => label === name && !keep.includes(id))
+    .filter(({ claude }) => FINISHED.includes(claude))
     .map(({ id }) => id);
+
+const ActiveTab = z.object({ active_window_id: z.string().nullish() });
+
+// The session's active tab, which Rex shows when you go to the session, or null.
+async function activeTab(run: Run, session: string) {
+  const { stdout } = await run(["rex", "window", "ls", "-s", session, "--json"]);
+  return readJson(ActiveTab, stdout)?.active_window_id ?? null;
+}
 
 // Each run opens a tab, so they'd pile up. The tabs are read once the new one is open, so one
 // you've gone back to meanwhile stays. Rex closes none of the tabs it's given when one has gone,
@@ -145,7 +158,8 @@ const finishedTabs = (tabs: readonly Tab[], name: string, opened: string) =>
 async function closeFinished(run: Run, session: string, name: string, opened: string) {
   const close = (id: string) => rexWith(run)("window", "close", "-s", session, id).catch(() => {});
   const tabs = await readTabs(run, (label) => label === name, session).catch(() => []);
-  await Promise.all(finishedTabs(tabs, name, opened).map(close));
+  const active = await activeTab(run, session).catch(() => null);
+  await Promise.all(finishedTabs(tabs, name, [opened, active]).map(close));
 }
 
 async function start(computer: Computer, bot: Bot, session: string | null) {

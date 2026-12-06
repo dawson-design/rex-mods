@@ -45,6 +45,7 @@ let rex: {
   opens?: string; // what Claude says as soon as its new tab opens, which is nothing at first
   whileOpening?: Tabs; // the tabs once you've answered Claude in some while a new tab opens
   cantClose?: string; // the ID of a tab Rex can't find to close, as when you just closed it
+  active?: string; // the ID of the Bots session's active tab, which tests leave out unless needed
   background?: boolean; // the background program is running
   processes?: string[]; // the command lines of the other programs running
   others?: string[]; // the command lines of other people's programs
@@ -118,7 +119,8 @@ async function answer(argv: readonly string[]) {
         layers: [{ blocks: [{ block_id: `${label}:${at}` }] }],
       })),
     );
-    return ok({ windows: windows.filter(({ window_id }) => !rex.closed.includes(window_id)) });
+    const open = windows.filter(({ window_id }) => !rex.closed.includes(window_id));
+    return ok({ ...(rex.active ? { active_window_id: rex.active } : {}), windows: open });
   }
   if (command.endsWith("program_status")) {
     // In a Rex terminal, rex looks for a block only in the terminal's own session unless told.
@@ -505,13 +507,30 @@ describe("a bot's new run", () => {
   const LIST = { app: "rex-bots", state: "idle" }; // the list reports to Rex too, but isn't Claude
 
   it("closes the bot's earlier tabs where Claude has finished, once its new tab is open", async () => {
-    rex.tabs = { "Check GitHub": ["done", "idle", "error"] };
+    rex.tabs = { "Check GitHub": ["done", "error", "done"] };
     rex.opens = "idle"; // Claude in the new tab can say so before it starts on the prompt
     await checkAt(at(4, 9));
     expect(started()).toEqual(["Check GitHub"]);
     expect(rex.closed).toEqual([tab(0), tab(1), tab(2)]);
     const opened = calls.findIndex(([, noun, verb]) => noun === "window" && verb === "new");
     expect(calls.indexOf(closes()[0] ?? [])).toBeGreaterThan(opened);
+  });
+
+  // Claude says it's idle while it waits for your next message, and before it starts on its
+  // prompt, so an idle tab may be one you're using or a run that has only just started.
+  it("leaves a tab where Claude is idle", async () => {
+    rex.tabs = { "Check GitHub": ["done", "idle"] };
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([tab(0)]);
+  });
+
+  it("leaves the tab you last looked at in the Bots session, even when Claude has finished", async () => {
+    rex.tabs = { "Check GitHub": ["done", "done"] };
+    rex.active = tab(1);
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([tab(0)]);
   });
 
   it("leaves tabs where Claude is busy or isn't there, and other bots' tabs", async () => {

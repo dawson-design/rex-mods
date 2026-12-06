@@ -65,7 +65,7 @@ rex-bots --version       # print its version
 
 At each scheduled time, the bot's prompt goes to Claude in a new tab. The tab opens in a Rex session named Bots, away from your other work.
 
-Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude has finished. This happens for **Run now** too. A tab where Claude is still working or waiting for you stays open, and so does a tab without Claude in it.
+Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude says it's done or has failed. This happens for **Run now** too. A tab where Claude is still working, waiting for you or idle stays open. Claude is idle while it waits for your next message, as when you've replied to a run. A tab without Claude in it stays open too, and so does the tab you last looked at in the Bots session.
 
 - A run that came due with no Rex app open happens once, when one is open again.
 - A bot doesn't start again while its last run is still working or waiting for you. Until then, its row in the list says **Working** or **Waiting for you**.
