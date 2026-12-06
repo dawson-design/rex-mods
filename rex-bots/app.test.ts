@@ -1926,6 +1926,34 @@ describe("a new version of the list", () => {
     );
   });
 
+  it("marks the list's tab while the old program still runs, whatever you click", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    statuses = [];
+    await upgraded();
+    const marked = statuses.at(-1);
+    expect(marked).toEqual({
+      state: "error",
+      app: "rex-bots",
+      message: expect.stringContaining("the old program that starts bots didn't stop."),
+    });
+    await click("New bot");
+    expect(await frame()).toContain("didn't stop.");
+    expect(statuses.at(-1)).toEqual(marked);
+  });
+
+  it("marks the list's tab when Rex can't load the new file", async () => {
+    await addedByOlderVersion();
+    rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";
+    statuses = [];
+    await upgraded();
+    expect(statuses.at(-1)).toEqual({
+      state: "error",
+      app: "rex-bots",
+      message: expect.stringContaining("rex-bots.lua in Rex's config wasn't updated."),
+    });
+  });
+
   // The command is read from what's shown, so it can be tried against programs as pgrep sees them.
   it("suggests a command that kills only your old program, wherever it's installed", async () => {
     await addedByOlderVersion();
