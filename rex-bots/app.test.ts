@@ -1177,6 +1177,48 @@ describe("a bot that can't start with the list closed", () => {
     expect(reason()).toBe("claude is not on PATH.");
   });
 
+  it("opens it once for a reason, not again when another bot fails the same way", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 9));
+    expect(listOpened()).toHaveLength(1);
+    await program.tickAt(at(4, 9, 30));
+    expect(listOpened()).toEqual([]);
+  });
+
+  it("tries again when the bot next fails, if the list couldn't open", async () => {
+    writeBot("github.md", bot("Check GitHub", "*/5 * * * *"));
+    const program = await background({ claude: null });
+    rex.error = "the session is busy";
+    await program.tickAt(at(4, 8, 5));
+    expect(listOpened()).toHaveLength(1);
+    rex.error = "";
+    await program.tickAt(at(4, 8, 10));
+    expect(listOpened()).toHaveLength(1);
+  });
+
+  it("opens it again for a reason once the bot has started since", async () => {
+    writeBot("github.md", bot("Check GitHub", "*/5 * * * *"));
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 8, 5));
+    expect(listOpened()).toHaveLength(1);
+    await (await background()).tickAt(at(4, 8, 10)); // another program, with claude
+    expect(started()).toEqual(["Check GitHub"]);
+    await program.tickAt(at(4, 8, 15));
+    expect(listOpened()).toHaveLength(1);
+  });
+
+  it("doesn't open it for a reason the list has already shown", async () => {
+    await open();
+    rex.error = "no such folder";
+    await click("Run now");
+    screen.renderer.destroy();
+    const program = await background();
+    await program.tickAt(at(4, 9));
+    expect(reason()).toBe("Rex: no such folder");
+    expect(listOpened()).toEqual([]);
+  });
+
   it("carries on when the list can't open either, and keeps why the bot didn't start", async () => {
     rex.old = true; // the rex command is too old to give the list its PATH
     rex.server = "1.0.2-preview.1"; // but the server isn't, so the bot gets as far as claude

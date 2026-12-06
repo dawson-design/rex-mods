@@ -6,12 +6,15 @@ import type { BotFile } from "./bot.ts";
 // since: when the bot last started, or when this schedule was first seen.
 // lastRun: when the bot last started, or null.
 // error: why the bot's last start failed, or null. A file from before this was kept has none.
+// shown: whether you've been shown why, in the list or by rex-bots run, so the background program
+// doesn't open the list for it again. A file from before this was kept has none.
 const Run = z
   .object({
     schedule: z.string(),
     since: z.iso.datetime(),
     lastRun: z.iso.datetime().nullable(),
     error: z.string().nullable().default(null),
+    shown: z.boolean().default(false),
   })
   .readonly();
 type Run = z.infer<typeof Run>;
@@ -33,7 +36,11 @@ export function trackRuns(files: readonly BotFile[], runs: Runs, now: Date): Run
 function trackRun(file: BotFile, run: Run | undefined, now: Date): Run | undefined {
   if (!file.ok || run?.schedule === file.bot.schedule) return run;
   const { schedule } = file.bot;
-  const kept = { lastRun: run?.lastRun ?? null, error: run?.error ?? null };
+  const kept = {
+    lastRun: run?.lastRun ?? null,
+    error: run?.error ?? null,
+    shown: run?.shown ?? false,
+  };
   return { schedule, since: now.toISOString(), ...kept };
 }
 
@@ -43,7 +50,7 @@ export function recordRun(runs: Runs, file: string, now: Date): Runs {
   const run = runs[file];
   if (!run) return runs;
   const at = now.toISOString();
-  return { ...runs, [file]: { ...run, since: at, lastRun: at, error: null } };
+  return { ...runs, [file]: { ...run, since: at, lastRun: at, error: null, shown: false } };
 }
 
 // Claude takes a while to start, and until it starts on the prompt its tab doesn't say it's
@@ -61,10 +68,35 @@ export function justStarted(run: Run | undefined, now: Date) {
   return now.getTime() - new Date(run.lastRun).getTime() < STARTING_MS;
 }
 
-// The run stays recorded, so the bot waits for its next time.
-export function recordError(runs: Runs, file: string, error: string): Runs {
+// The run stays recorded, so the bot waits for its next time. shown: whether you've been shown
+// why.
+export function recordError(runs: Runs, file: string, error: string, shown: boolean): Runs {
   const run = runs[file];
-  return run ? { ...runs, [file]: { ...run, error } } : runs;
+  return run ? { ...runs, [file]: { ...run, error, shown } } : runs;
+}
+
+/**
+ * Whether you've been shown this reason a bot didn't start, for a bot whose last start failed
+ * for it.
+ * @param runs the runs, before a start that failed for the reason is recorded.
+ * @param error the reason.
+ * @returns true when a bot's last start failed for the reason, and you were shown it.
+ */
+export const isShown = (runs: Runs, error: string) =>
+  Object.values(runs).some((run) => run.error === error && run.shown);
+
+/**
+ * Records that you've been shown why bots didn't start, as when the list has opened to say so.
+ * @param runs the runs.
+ * @param error the reason. Each run whose last start failed for it is marked.
+ * @returns the runs, with those marked.
+ */
+export function recordShown(runs: Runs, error: string): Runs {
+  const marked = Object.entries(runs).map(([file, run]) => [
+    file,
+    run.error === error ? { ...run, shown: true } : run,
+  ]);
+  return Object.fromEntries(marked);
 }
 
 // The next bot to start, or null. busy: the names of bots whose last run hasn't finished, or

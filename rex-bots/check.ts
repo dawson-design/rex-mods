@@ -16,7 +16,15 @@ import {
   readRuns,
   saveRuns,
 } from "./files.ts";
-import { dueBot, justStarted, type Runs, recordError, recordRun, trackRuns } from "./schedule.ts";
+import {
+  dueBot,
+  isShown,
+  justStarted,
+  type Runs,
+  recordError,
+  recordRun,
+  trackRuns,
+} from "./schedule.ts";
 
 // How to reach Rex and Claude, the home folder the bots and their runs are in, and the clock.
 export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
@@ -27,7 +35,7 @@ export type RexState = "open" | "closed" | "stopped";
 
 // activity: what Claude said in each bot's tabs before any bot started.
 // failed: whether this check tried to start a bot and couldn't.
-// newReason: whether it couldn't for a reason other than the one saved from the bot's last start.
+// unshown: why it couldn't, when you haven't been shown that reason, or null.
 export type Checked = Readonly<{
   at: Date;
   files: readonly BotFile[];
@@ -35,14 +43,21 @@ export type Checked = Readonly<{
   rex: RexState;
   activity: Activity;
   failed: boolean;
-  newReason: boolean;
+  unshown: string | null;
 }>;
 
-// Starts a bot that's due.
-export const checkBots = (computer: Computer) => check(computer, null);
+/**
+ * Starts a bot that's due.
+ * @param computer where the bots are, and how to reach Rex and Claude.
+ * @param shows whether this program shows you why a bot didn't start, as the list does. The
+ * background program doesn't, so it opens the list for a reason you haven't been shown.
+ * @returns what the check found.
+ */
+export const checkBots = (computer: Computer, shows = true) => check(computer, null, shows);
 
-// Starts the bot in this file now, whatever its schedule, because the person asked.
-export const runBot = (computer: Computer, file: string) => check(computer, file);
+// Starts the bot in this file now, whatever its schedule, because the person asked. The list
+// and rex-bots run each show why it didn't start.
+export const runBot = (computer: Computer, file: string) => check(computer, file, true);
 
 // How long a start that's asked for, or opening the list, waits for another start to finish.
 // Rex gives the palette's Run a Bot… 30 seconds in all.
@@ -58,17 +73,17 @@ export const REX_ANSWER_MS = 10_000;
 // any other, and then sees the tab and the runs it left, and asks how Rex is, which may have
 // changed meanwhile. A check that's due finds nothing to start while another start goes on, and
 // starts it at its next check.
-async function check(given: Computer, asked: string | null): Promise<Checked> {
+async function check(given: Computer, asked: string | null, shows: boolean): Promise<Checked> {
   const computer = { ...given, run: giveUpAfter(REX_ANSWER_MS, given.run) };
   const wait = asked ? ASKED_WAIT_MS : 0;
   const started = await oneStartAtATime(computer.home, wait, async () =>
-    start(computer, await rexState(computer.run), asked),
+    start(computer, await rexState(computer.run), { asked, shows }),
   );
   if (started) return started;
   if (asked) throw new Failure("Another bot is still starting. Try again in a moment.");
   const rex = await rexState(computer.run);
   const { now, files, tracked, activity } = await look(computer, rex);
-  return { at: now, files, runs: tracked, rex, activity, failed: false, newReason: false };
+  return { at: now, files, runs: tracked, rex, activity, failed: false, unshown: null };
 }
 
 // The bots, their runs, and the Bots session with its tabs and what Claude says in them. When
@@ -87,8 +102,13 @@ type Looked = Awaited<ReturnType<typeof look>>;
 // The run is saved once the bot's tab is open, so a start that's stopped halfway before the tab
 // opens isn't counted, as when Rex's palette stops rex-bots run after 30 seconds. One stopped
 // after it opened, or whose tab Rex opened after rex gave up on it, is counted by the next start.
-// Nothing else starts a bot meanwhile.
-async function start(computer: Computer, rex: RexState, asked: string | null): Promise<Checked> {
+// Nothing else starts a bot meanwhile. asked: the file of the bot the person asked to start, or
+// null. shows: as for checkBots.
+async function start(
+  computer: Computer,
+  rex: RexState,
+  { asked, shows }: Readonly<{ asked: string | null; shows: boolean }>,
+): Promise<Checked> {
   const { home } = computer;
   const looked = await look(computer, rex);
   const { session, tabs, activity, now, files } = looked;
@@ -110,10 +130,11 @@ async function start(computer: Computer, rex: RexState, asked: string | null): P
   };
   const where = { session, asked: Boolean(asked) };
   const error = due && (await open(computer, due.bot, where, () => saveRun(runs)));
-  const saved = error ? recordError(runs, due.file, error) : runs;
+  const shown = error ? shows || isShown(tracked, error) : false;
+  const saved = error ? recordError(runs, due.file, error, shown) : runs;
   if (error) saveRun(saved);
-  const newReason = Boolean(error) && error !== tracked[due?.file ?? ""]?.error;
-  return { at: now, files, runs: saved, rex, activity, failed: Boolean(error), newReason };
+  const unshown = error && !shown ? error : null;
+  return { at: now, files, runs: saved, rex, activity, failed: Boolean(error), unshown };
 }
 
 // The IDs of the tabs a bot has in the Bots session.
