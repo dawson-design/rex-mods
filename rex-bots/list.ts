@@ -16,7 +16,7 @@ import {
 } from "./check.ts";
 import { askClaude, askForBot } from "./claude.ts";
 import { addExample, installSkill, makeBotsFolder } from "./files.ts";
-import type { RexBotsAddon, Updated } from "./rex/config.ts";
+import type { RexBotsAddon } from "./rex/config.ts";
 import { oneAtATime } from "./watch.ts";
 
 // What went wrong in the last click, the last check, and as the list started.
@@ -35,12 +35,7 @@ const OLD_PROGRAM_RUNNING =
   `Rex's server stops. To swap it now, run: pkill -KILL -U "$(id -u)" -f '${RUNNING}'; rex config reload`;
 
 async function update(addon: RexBotsAddon) {
-  let updated: Updated;
-  try {
-    updated = await addon.update();
-  } catch (e) {
-    throw new Failure(`rex-bots.lua in Rex's config wasn't updated. ${explain(e)}`);
-  }
+  const updated = await addon.update();
   if (updated === "old program running") throw new Failure(OLD_PROGRAM_RUNNING);
   return updated;
 }

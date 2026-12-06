@@ -1,6 +1,6 @@
 // What rex-bots adds to Rex's config, and how each new version of the list brings it up to date.
 
-import type { Run } from "../../shared/program.ts";
+import { explain, Failure, type Run } from "../../shared/program.ts";
 import {
   type Addon,
   createAddon,
@@ -21,7 +21,8 @@ export type Updated = "unchanged" | "updated" | "old program running";
 // Where the list stands in Rex's config. "can't be added": Rex didn't say where its config is.
 export type AddonState = "added" | "not added" | "can't be added";
 
-// state: where the list stands in Rex's config. update: brings what it added up to date.
+// state: where the list stands in Rex's config. update: brings what it added up to date, and
+// throws a Failure that says whether rex-bots.lua was updated when it can't.
 export type RexBotsAddon = Addon &
   Readonly<{ state: () => Promise<AddonState>; update: () => Promise<Updated> }>;
 
@@ -48,14 +49,32 @@ const modWith = (path: string): Mod => ({
     .replace('"@PATH@"', () => path),
 });
 
+const couldntReload = (e: unknown) =>
+  new Failure(
+    `rex-bots.lua is up to date, but Rex couldn't reload it (${explain(e)}). To load it, run: rex config reload`,
+  );
+
+// Rex can fail to reload its config once the new file is in place, and then the file isn't put
+// back, so what's there says which went wrong.
+async function write(run: Run, mod: Mod) {
+  try {
+    return await updateAddon(run, mod);
+  } catch (e) {
+    if ((await readAddon(run, mod)) === mod.lua) throw couldntReload(e);
+    throw new Failure(`rex-bots.lua in Rex's config wasn't updated. ${explain(e)}`);
+  }
+}
+
 // Rex starts the background program when it loads its config, but not while one is running, so
 // the old one is stopped once Rex has the new file, and Rex loads it again.
 async function update(run: Run, mod: Mod, sleep: Sleep): Promise<Updated> {
   const old = await findRunning(run);
-  if (!(await updateAddon(run, mod))) return "unchanged";
+  if (!(await write(run, mod))) return "unchanged";
   if (old.length === 0) return "updated";
   if (!(await stopRunning(run, old, sleep))) return "old program running";
-  await rexWith(run)("config", "reload");
+  await rexWith(run)("config", "reload").catch((e: unknown) => {
+    throw couldntReload(e);
+  });
   return "updated";
 }
 

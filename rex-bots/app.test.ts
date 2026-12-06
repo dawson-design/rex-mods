@@ -54,6 +54,7 @@ let rex: {
   noConfig?: boolean; // Rex doesn't say where its config is
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
   startsLate?: boolean; // Rex starts the background program a moment after it reloads
+  reloadsLeft?: number; // how many more times Rex reloads its config before it can't
   old?: boolean; // Rex is from before it could start Claude this way
   server?: string; // the running server's version, when it isn't the one rex itself is from
   error?: string;
@@ -201,7 +202,11 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
     return openTab(argv[3] ?? "", argv.includes("--json"));
   }
   if (command.startsWith("rex window close ")) return closeTabs(argv.slice(3));
-  if (command === "rex config reload") reloadConfig();
+  if (command === "rex config reload") {
+    if (rex.reloadsLeft === 0) return { code: 1, stdout: "", stderr: "Error: lost the server" };
+    if (rex.reloadsLeft !== undefined) rex.reloadsLeft--;
+    reloadConfig();
+  }
   return ok({});
 }
 
@@ -2037,6 +2042,25 @@ describe("a new version of the list", () => {
     expect(shown).toContain("rex-bots.lua in Rex's config wasn't updated. Rex: rex-bots.lua:40:");
     expect(shown).toContain(sayingRunning);
   });
+
+  it.each([
+    ["the new file", 0, ["41"]],
+    ["it once the old program has stopped", 1, []],
+  ])(
+    "says the file is up to date, not that it wasn't, when Rex can't reload %s",
+    async (_what, reloadsLeft, left) => {
+      await addedByOlderVersion();
+      rex.reloadsLeft = reloadsLeft;
+      await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+      expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+      expect([...programs.keys()]).toEqual(left);
+      const shown = (await frame()).replace(/\s+/g, " ");
+      expect(shown).not.toContain("wasn't updated");
+      expect(shown).toContain(
+        "rex-bots.lua is up to date, but Rex couldn't reload it (Rex: Error: lost the server). To load it, run: rex config reload",
+      );
+    },
+  );
 
   it("writes nothing and stops nothing while the list isn't added to Rex", async () => {
     const older = await addedByOlderVersion();
