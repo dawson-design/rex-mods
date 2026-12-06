@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { type ClaudeState, readTabs, type Tab } from "../shared/claude/tabs.ts";
 import { explain, Failure, giveUpAfter, NoAnswer, type Run, readJson } from "../shared/program.ts";
-import { rexWith } from "../shared/rex/command.ts";
+import { rexTooOld, rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
 import {
@@ -253,9 +253,10 @@ async function closeFinished(run: Run, session: string, name: string, opened: st
 
 // Opens the bot's tab, and closes its finished ones. session: the Bots session, or null.
 // asked: whether the user started the bot. saveRun: saves the run, once the tab is open. Gives
-// why the bot didn't start, or null. Rex may still open the tab after rex gives up on it, so then
-// it throws NoAnswer and records nothing, and the start's note stays, for the next start to count
-// the run if the tab is there.
+// why the bot didn't start, or null. Rex is asked about its server first, at every start, since
+// a server too old for --env would start Claude without its PATH, and Rex may have restarted.
+// Rex may still open the tab after rex gives up on it, so then it throws NoAnswer and records
+// nothing, and the start's note stays, for the next start to count the run if the tab is there.
 async function open(
   computer: Computer,
   bot: Bot,
@@ -263,6 +264,8 @@ async function open(
   saveRun: () => void,
 ) {
   try {
+    const tooOld = await rexTooOld(computer.run);
+    if (tooOld) return tooOld;
     const opened = await startBot(computer, bot, session, asked);
     saveRun();
     if (session && opened) await closeFinished(computer.run, session, bot.name, opened);

@@ -54,6 +54,7 @@ let rex: {
   noConfig?: boolean; // Rex doesn't say where its config is
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
   old?: boolean; // Rex is from before it could start Claude this way
+  server?: string; // the running server's version, when it isn't the one rex itself is from
   error?: string;
   starting?: PromiseWithResolvers<void>;
   slowToMake?: boolean; // Rex takes a while to make a session
@@ -159,6 +160,10 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
       stdout: JSON.stringify(report),
       stderr: "Error: the configuration has errors",
     };
+  }
+  if (command === "rex --autostart=false server status --json") {
+    const version = rex.server ?? (rex.old ? "0.1.0-preview.25" : "1.0.2-preview.1");
+    return { code: 0, stdout: JSON.stringify({ rex_version: version }), stderr: "" };
   }
   // An old Rex doesn't know the flag that gives Claude its PATH.
   if (rex.old && command === "rex version")
@@ -823,6 +828,30 @@ describe("a Rex that's too old to start Claude", () => {
   });
 });
 
+// After the Rex app updates, its new rex command passes --env on, but the server still running
+// starts the program without the variables.
+describe("a Rex server too old to start Claude, behind a newer rex command", () => {
+  beforeEach(() => {
+    rex.server = "0.1.0-preview.25";
+  });
+
+  it.each([
+    ["at its time", () => checkAt(at(4, 9))],
+    ["by Run now", () => click("Run now")],
+  ])("keeps a bot from starting %s, and says why", async (_how, startIt) => {
+    await startIt();
+    expect(started()).toEqual([]);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]?.error).toStartWith("This needs a newer Rex than 0.1.0-preview.25.");
+  });
+
+  it("starts a bot once the server is new enough", async () => {
+    rex.server = "0.1.0-preview.26";
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+  });
+});
+
 describe("with the list closed", () => {
   beforeEach(() => screen.renderer.destroy());
 
@@ -1149,7 +1178,8 @@ describe("a bot that can't start with the list closed", () => {
   });
 
   it("carries on when the list can't open either, and keeps why the bot didn't start", async () => {
-    rex.old = true; // too old to give the list its PATH
+    rex.old = true; // the rex command is too old to give the list its PATH
+    rex.server = "1.0.2-preview.1"; // but the server isn't, so the bot gets as far as claude
     writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
     const program = await background({ claude: null });
     await program.tickAt(at(4, 9));
