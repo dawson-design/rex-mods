@@ -17,13 +17,13 @@ import ADDON from "./rex/github-prs.lua" with { type: "text" };
 import { type Report, tabStatus } from "./rex/news.ts";
 import { ListPage } from "./screen/list.tsx";
 import { Question } from "./screen/question.tsx";
-import type { Settings } from "./settings.ts";
 import type { Page } from "./state.ts";
 
 type Options = Readonly<{
   renderer: CliRenderer;
-  settings: Settings;
+  host: string | null; // the GitHub host in the settings, null when it hasn't been chosen
   saveHost: (host: string) => void;
+  checkouts: () => readonly string[]; // the folders in the settings now, which can have changed
   home: string;
   claude: string | null;
   addable: boolean; // whether this is the installed program, running in Rex. Only that can be added to Rex.
@@ -33,13 +33,13 @@ type Options = Readonly<{
 }>;
 
 function servicesFor(host: string, options: Options): Services {
-  const { run = runProgram, follow = followRex, settings, claude, home } = options;
+  const { run = runProgram, follow = followRex, checkouts, claude, home } = options;
   return {
     loadFeed: () => loadFeed(run, host),
     readTabs: () => readTabs(run, isClaudeTab),
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
-    openClaude: (item) => openClaude({ run, host, checkouts: settings.checkouts, claude }, item),
+    openClaude: (item) => openClaude({ run, host, checkouts: checkouts(), claude }, item),
     marks: marksFile(`${home}/.local/state/github-prs/${host}.json`),
     report: options.report,
     addon: options.addable
@@ -49,7 +49,7 @@ function servicesFor(host: string, options: Options): Services {
 }
 
 export async function start(options: Options) {
-  const { renderer, settings, saveHost, report, run = runProgram } = options;
+  const { renderer, saveHost, report, run = runProgram } = options;
   const [page, setPage] = createSignal<Page | null>(null); // null until gh says which accounts it has
   let answer: (option: number) => void = () => {};
   const ask: Ask = (text, choices) =>
@@ -75,7 +75,7 @@ export async function start(options: Options) {
   const services = (host: string) => servicesFor(host, options);
   const pick = (option: number) => answer(option);
   await render(() => <App {...{ services, pick, switchAccount }} page={page()} />, renderer);
-  if (settings.host) setPage({ kind: "list", host: settings.host, canSwitch: true });
+  if (options.host) setPage({ kind: "list", host: options.host, canSwitch: true });
   else void choose(false);
 }
 

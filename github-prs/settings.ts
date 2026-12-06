@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
+import { Failure } from "../shared/program.ts";
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const HOST_NAME = new RegExp(`^${LABEL}(?:\\.${LABEL})+$`);
@@ -41,13 +42,20 @@ export function parseSettings(value: unknown, home: string): LoadedSettings {
 
 export function settingsFile(path: string, home: string) {
   const read = (): unknown => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
+  function load(): LoadedSettings {
+    try {
+      return parseSettings(read(), home);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
   return {
-    load(): LoadedSettings {
-      try {
-        return parseSettings(read(), home);
-      } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : String(e) };
-      }
+    load,
+    // Read from the file each time, so folders added while the list is open count.
+    checkouts(): readonly string[] {
+      const loaded = load();
+      if (!loaded.ok) throw new Failure(`${path} is not valid: ${loaded.error}`);
+      return loaded.settings.checkouts;
     },
     saveHost(host: string) {
       const settings = { ...z.record(z.string(), z.unknown()).parse(read()), host };

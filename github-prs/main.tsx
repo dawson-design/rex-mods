@@ -17,8 +17,9 @@ if (!loaded.ok) {
 const renderer = await createCliRenderer({ exitOnCtrlC: true });
 await start({
   renderer,
-  settings: loaded.settings,
+  host: loaded.settings.host,
   saveHost: file.saveHost,
+  checkouts: file.checkouts,
   home,
   claude: Bun.which("claude"),
   addable: inRex && basename(process.execPath) === "github-prs", // not when run as `bun main.tsx`

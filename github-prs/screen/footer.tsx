@@ -26,32 +26,32 @@ export function Footer(props: FooterProps) {
     return feed.kind === "ready" ? `Updated ${clock(feed.fetchedAt)}` : "";
   };
   const keys = () => (props.switchAccount ? [...KEYS, SWITCH_KEY] : KEYS);
-  const bad = () => props.list.state.message?.bad ?? false;
+  const message = () => props.list.state.message;
+  const bad = () => message()?.bad ?? false;
+  // Keys that don't fit move to the next line whole, at the right, and a message wraps.
   return (
-    <Across justifyContent="space-between" gap={2} paddingX={1}>
-      <Across maxWidth="100%" gap={2}>
+    <Across flexWrap="wrap" justifyContent="flex-end" paddingX={1}>
+      <Across flexGrow={1} flexShrink={1} gap={2} marginRight={2}>
         <Show when={props.switchAccount}>
           <Link text={props.host} color={COLOR.muted} open={() => props.switchAccount?.()} />
         </Show>
-        {/* An error is shown in full, in place of the keys. */}
+        {/* An error is shown in place of the keys. */}
         <Label
-          content={props.list.state.message?.text ?? updated()}
+          content={message()?.text ?? updated()}
           fg={bad() ? COLOR.bad : COLOR.muted}
-          wrapMode={bad() ? "word" : "none"}
-          truncate={!bad()}
+          wrapMode={message() ? "word" : "none"}
+          truncate={!message()}
           flexShrink={1}
         />
       </Across>
-      <Label visible={!bad()} flexShrink={1}>
-        <For each={keys()}>
-          {([key, does]) => (
-            <>
-              <span style={{ fg: COLOR.text }}>{key}</span>
-              {` ${does}  `}
-            </>
-          )}
-        </For>
-      </Label>
+      <For each={keys()}>
+        {([key, does]) => (
+          <Label visible={!bad()}>
+            <span style={{ fg: COLOR.text }}>{key}</span>
+            {` ${does}  `}
+          </Label>
+        )}
+      </For>
     </Across>
   );
 }
