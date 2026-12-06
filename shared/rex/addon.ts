@@ -132,21 +132,24 @@ const Checked = z.object({
   diagnostics: z.array(z.object({ severity: z.string(), message: z.string() })),
 });
 
-// Rex's first error in the file, or null when Rex can load it. Rex writes the error in its
-// report, and on stderr says only that there was one.
+// Why Rex can't load the file, or null when it can. Rex writes the error in its report, and on
+// stderr says only that there was one. An error in the report counts whatever the exit code,
+// and so does an exit code other than 0 with none, as when rex is killed.
 async function loadError(run: Run, path: string) {
-  const result = await run(["rex", "config", "check", "--json", path]);
-  if (result.code === 0) return null;
-  const errors = readJson(Checked, result.stdout)?.diagnostics ?? [];
-  const error = errors.find(({ severity }) => severity === "error")?.message;
-  return (error ?? firstLine(result.stderr)).replace(/\s+/g, " ");
+  const { code, stdout, stderr } = await run(["rex", "config", "check", "--json", path]);
+  const errors = readJson(Checked, stdout)?.diagnostics ?? [];
+  const reported = errors.find(({ severity }) => severity === "error")?.message;
+  if (reported) return `Rex: ${reported.replace(/\s+/g, " ")}`;
+  if (code === 0) return null;
+  const said = firstLine(stderr);
+  return said ? `Rex: ${said}` : `Rex exited with code ${code} and didn't say why.`;
 }
 
 // before: what the file held, or null when there was none.
 async function checkOrPutBack(run: Run, addon: string, before: Uint8Array | null) {
   try {
     const error = await loadError(run, addon);
-    if (error !== null) throw new Failure(`Rex: ${error}`);
+    if (error !== null) throw new Failure(error);
   } catch (e) {
     putBack(addon, before, e);
     throw e;

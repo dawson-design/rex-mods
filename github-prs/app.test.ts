@@ -84,6 +84,7 @@ let rex: {
   checkError?: string; // what Rex says about a file it can't load
   checkHeld?: PromiseWithResolvers<void>; // holds Rex's answer about a file it's asked to check
   checking?: () => void; // what else happens while Rex checks a file
+  checked?: { code: number; stdout: string; stderr: string }; // Rex's whole answer about a file
   signInError?: string; // what Rex says when it can't open the tab for signing in
   waitError?: string; // what Rex says when it can't wait for that tab to close
   claude?: string;
@@ -126,6 +127,7 @@ const run: Run = async (argv) => {
   if (command.startsWith("rex config check --json /")) {
     await rex.checkHeld?.promise;
     rex.checking?.();
+    if (rex.checked) return rex.checked;
   }
   // As Rex does, the error is in the report, and stderr only says there was one.
   if (command.startsWith("rex config check --json /") && rex.checkError) {
@@ -1190,6 +1192,28 @@ describe("the list's file in Rex's config", () => {
     expect(await frame()).toContain("Rex: github-prs.lua:12: unexpected symbol near 'end'");
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
     expect(reloaded()).toBe(false);
+  });
+
+  it("is put back when Rex's report finds an error in the new one, whatever Rex exits with", async () => {
+    asAdded(OLD);
+    const diagnostics = [{ severity: "error", message: "attempt to call a nil value" }];
+    rex.checked = {
+      code: 0,
+      stdout: JSON.stringify({ path: addonLua(), diagnostics }),
+      stderr: "",
+    };
+    await reopen({ addable: true });
+    expect(await frame()).toContain("wasn't updated. Rex: attempt to call a nil value");
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
+    expect(reloaded()).toBe(false);
+  });
+
+  it("says what Rex exited with when it says nothing about why it can't load the new one", async () => {
+    asAdded(OLD);
+    rex.checked = { code: 137, stdout: "", stderr: "" };
+    await reopen({ addable: true });
+    expect(await frame()).toContain("wasn't updated. Rex exited with code 137");
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
   });
 
   it("says why Rex turned the new one down, and that it couldn't be put back", async () => {
