@@ -1,6 +1,6 @@
 // What rex-bots adds to Rex's config, and how each new version of the list brings it up to date.
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { explain, Failure, type Run, readJson } from "../../shared/program.ts";
@@ -15,7 +15,7 @@ import {
 import { rexWith } from "../../shared/rex/command.ts";
 import { VERSION } from "../../shared/version.ts";
 import { findRunning, RUNNING, type Sleep, stopRunning } from "../background.ts";
-import { recordedProgram } from "../files.ts";
+import { forgetProgram, recordedProgram } from "../files.ts";
 import ADDON from "./rex-bots.lua" with { type: "text" };
 
 // What an update did. "old program running": it wrote rex-bots.lua, but the program that
@@ -97,13 +97,18 @@ async function addedFile(run: Run, addon: Addon) {
   return init && (await addon.isAdded()) ? join(dirname(init), "rex-bots.lua") : null;
 }
 
-// The programs that start bots and that Rex didn't start from rex-bots.lua as it is now, as they
-// started before it was last written. The one Rex started from it recorded its PID since.
-async function oldPrograms(run: Run, home: string, file: string) {
+// Whether the list is to write rex-bots.lua: it isn't a newer version's, and doesn't hold this
+// version's text already.
+const isToChange = (file: string, mod: Mod, version: string) =>
+  !isNewerThan(file, version) && (existsSync(file) ? readFileSync(file, "utf8") : null) !== mod.lua;
+
+// The programs that start bots and that Rex didn't start from rex-bots.lua as it is now. The
+// list forgets the recorded program before it changes the file, so only one that Rex started
+// from the file since has its PID recorded. File times can't tell which came first, as a clock
+// may tick only every few milliseconds, or go back.
+async function oldPrograms(run: Run, home: string) {
   const running = await findRunning(run);
-  const recorded = recordedProgram(home);
-  const written = statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Infinity;
-  const current = recorded && recorded.at >= written ? recorded.pid : null;
+  const current = recordedProgram(home);
   return running.filter((pid) => pid !== current);
 }
 
@@ -113,8 +118,10 @@ async function oldPrograms(run: Run, home: string, file: string) {
 async function update(run: Run, mod: Mod, { home, sleep, version }: Where): Promise<Updated> {
   const file = await addedFile(run, createAddon(run, mod));
   if (!file) return "unchanged";
-  const wrote = !isNewerThan(file, version) && (await write(run, mod));
-  const old = await oldPrograms(run, home, file);
+  const changing = isToChange(file, mod, version);
+  if (changing) forgetProgram(home);
+  const wrote = changing && (await write(run, mod));
+  const old = await oldPrograms(run, home);
   if (!wrote && old.length === 0) return "unchanged";
   if (old.length === 0) return "updated";
   if (!(await stopRunning(run, old, sleep))) return "old program running";

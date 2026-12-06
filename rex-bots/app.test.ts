@@ -2088,6 +2088,18 @@ describe("a new version of the list", () => {
       expect(kills()).toEqual(running.map((pid) => ["kill", pid]));
       expect([...programs.values()]).toEqual([firstLine()]);
     });
+
+    // A file's time comes from a clock that may tick only every few milliseconds, as on Linux,
+    // or have gone back since the program started, so it can't tell which was first.
+    it("swaps its program even when the clock says that started after the new file", async () => {
+      await addedBy("0.9.0");
+      const running = [...programs.keys()];
+      const later = new Date(Date.now() + 60 * 60_000);
+      utimesSync(inHome(".local/state/rex-bots/background.pid"), later, later);
+      expect(await (await addonOf("0.10.0")).update()).toBe("updated");
+      expect(kills()).toEqual(running.map((pid) => ["kill", pid]));
+      expect([...programs.values()]).toEqual([firstLine()]);
+    });
   });
 
   it("leaves alone the program Rex started from the file as it is now", async () => {

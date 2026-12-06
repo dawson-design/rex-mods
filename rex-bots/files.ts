@@ -191,20 +191,28 @@ export function recordProgram(home: string, pid: string) {
 }
 
 /**
- * The PID the program that starts bots last recorded, and when.
+ * The PID the program that starts bots last recorded.
  * @param home the person's home folder.
- * @returns the PID and when it was recorded, in milliseconds since 1970, or null when no program
- * has recorded one.
+ * @returns the PID, or null when no program has recorded one since rex-bots.lua last changed.
  * @throws an error from the file system when the file is there but can't be read.
  */
 export function recordedProgram(home: string) {
-  const path = programPath(home);
   try {
-    return { pid: readFileSync(path, "utf8").trim(), at: statSync(path).mtimeMs };
+    return readFileSync(programPath(home), "utf8").trim();
   } catch (e) {
     if (errorCode(e) === "ENOENT") return null;
     throw e;
   }
+}
+
+/**
+ * Forgets the program that starts bots, before rex-bots.lua changes, so that only a program Rex
+ * starts from the new file records itself again.
+ * @param home the person's home folder.
+ * @throws an error from the file system when the file is there but can't be deleted.
+ */
+export function forgetProgram(home: string) {
+  rmSync(programPath(home), { force: true });
 }
 
 // A start makes only a few rex calls one after another, and each gives up after 10 seconds, so a
