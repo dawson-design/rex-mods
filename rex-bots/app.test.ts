@@ -824,6 +824,14 @@ describe("a bot's row", () => {
     expect(await frame()).toContain("Working");
   });
 
+  it("reads the bots' tabs once at each check", async () => {
+    rex.tabs = { "Check GitHub": "working" };
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).toContain("Working");
+    const read = (verb: string) => calls.filter((argv) => argv.includes(verb));
+    expect([read("ls").length, read("program_status").length]).toEqual([3, 1]); // clients, sessions, tabs
+  });
+
   it.each([
     ["closed", { type: "session_destroyed", payload: { session_id: "session:bots" } }],
     [

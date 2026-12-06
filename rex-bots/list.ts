@@ -59,19 +59,26 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     setActivity(await readActivity(computer.run, checked()?.files ?? [])),
   );
 
+  // A check reads the bots' tabs, so what it found is shown as it is.
+  function show(found: Checked) {
+    batch(() => {
+      setChecked(found);
+      setActivity(found.activity);
+    });
+  }
+
   // Everything a check finds changes at once, so Rex's tab never shows a problem halfway through.
   async function check() {
     try {
       const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
       batch(() => {
-        setChecked(found);
+        show(found);
         setRunning(isUp);
         report({ check: null });
       });
     } catch (e) {
       report({ check: explain(e) });
     }
-    await lookAtTabs();
   }
 
   async function click(act: () => unknown) {
@@ -130,7 +137,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),
-    runNow: (file: string) => click(async () => setChecked(await runBot(computer, file))),
+    runNow: (file: string) => click(async () => show(await runBot(computer, file))),
     newBot: () => click(() => askForBot(computer, makeBotsFolder(home), null)),
     edit: (file: string) => ask(`Edit ${file}`, `help me edit the bot in ${file}.`),
   };

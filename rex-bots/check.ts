@@ -15,12 +15,14 @@ export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
 // server isn't running.
 export type RexState = "open" | "closed" | "stopped";
 
+// activity: what Claude said in each bot's tabs before any bot started.
 // failed: whether this check tried to start a bot and couldn't.
 export type Checked = Readonly<{
   at: Date;
   files: readonly BotFile[];
   runs: Runs;
   rex: RexState;
+  activity: Activity;
   failed: boolean;
 }>;
 
@@ -34,7 +36,8 @@ async function check(computer: Computer, asked: string | null): Promise<Checked>
   const { run, home } = computer;
   const rex = await rexState(run);
   const session = rex === "stopped" ? null : await findBotsSession(run);
-  const busy = session ? await busyBots(run, session, readBots(home)) : [];
+  const activity = session ? await activityIn(run, session, readBots(home)) : new Map();
+  const busy = [...activity.keys()];
   // Nothing waits between reading the runs and saving them, so the list and the background
   // program don't start the same bot. It's saved before the bot starts, so a restart doesn't
   // start it twice.
@@ -47,7 +50,7 @@ async function check(computer: Computer, asked: string | null): Promise<Checked>
   saveRuns(home, runs);
   const error = due && (await start(computer, due.bot, session));
   const saved = error ? saveError(home, due.file, error) : runs;
-  return { at: now, files, runs: saved, rex, failed: Boolean(error) };
+  return { at: now, files, runs: saved, rex, activity, failed: Boolean(error) };
 }
 
 // Like a scheduled run, one that's asked for waits for the bot's last run, and isn't counted as
@@ -127,10 +130,6 @@ export async function readActivity(run: Run, files: readonly BotFile[]): Promise
   const session = await findBotsSession(run);
   return session ? activityIn(run, session, files) : new Map();
 }
-
-const busyBots = async (run: Run, session: string, files: readonly BotFile[]) => [
-  ...(await activityIn(run, session, files)).keys(),
-];
 
 const FINISHED: readonly (ClaudeState | null)[] = ["idle", "done", "error"];
 
