@@ -15,7 +15,7 @@ import {
   whyNotStarted,
 } from "./check.ts";
 import { askClaude, askForBot } from "./claude.ts";
-import { addExample, installSkill, makeBotsFolder } from "./files.ts";
+import { addExample, hasSettings, installSkill, makeBotsFolder } from "./files.ts";
 import type { RexBotsAddon } from "./rex/config.ts";
 import { oneAtATime } from "./watch.ts";
 
@@ -52,6 +52,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const [running, setRunning] = createSignal(false); // whether the program that starts them is
   const [tooOld, setTooOld] = createSignal<string | null>(null); // why this Rex can't start Claude
   const [activity, setActivity] = createSignal<Activity>(new Map());
+  const [settingsThere, setSettingsThere] = createSignal(false); // which the example keeps
   const report = (latest: Partial<Errors>) => setErrors((errors) => ({ ...errors, ...latest }));
   // How many times lookAtTabs has begun to read the bots' tabs, and whether it's reading them.
   // A read that hangs would leave it reading, and each check would then leave its activity
@@ -94,9 +95,11 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
       await inTurn(async () => {
         const begun = looks;
         const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
+        const settings = hasSettings(home);
         batch(() => {
           show(found, begun);
           setRunning(isUp);
+          setSettingsThere(settings);
           report({ check: null });
         });
       });
@@ -171,6 +174,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
 
   return {
     checked,
+    settingsThere,
     offering,
     running,
     activity,

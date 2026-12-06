@@ -25,6 +25,7 @@ import SKILL from "./skill/SKILL.md" with { type: "text" };
 const SKILL_FOLDERS = [".claude/skills/rex-bots", ".agents/skills/rex-bots"];
 
 const botsFolder = (home: string) => join(home, ".config/rex-bots");
+const settingsPath = (home: string) => join(botsFolder(home), ".claude/settings.local.json");
 const runsPath = (home: string) => join(home, ".local/state/rex-bots/runs.json");
 const lockPath = (home: string) => join(home, ".local/state/rex-bots/starting.lock");
 const openingPath = (home: string) => join(home, ".local/state/rex-bots/opening.json");
@@ -78,6 +79,21 @@ function writeSettings(path: string) {
   }
 }
 
+/**
+ * Whether Claude's settings are already in the bots' folder, which adding the example keeps as
+ * they are, even as a link to a file that isn't there yet.
+ * @param home the person's home folder.
+ * @returns false when they aren't, or can't be looked at.
+ */
+export function hasSettings(home: string) {
+  try {
+    const found = lstatSync(settingsPath(home), { throwIfNoEntry: false });
+    return found !== undefined && !found.isDirectory();
+  } catch {
+    return false; // as when .claude is a file, which adding the example says
+  }
+}
+
 // An error's code, such as EACCES, or what it says when it has none.
 const reason = (e: unknown) =>
   String(errorCode(e) ?? (e instanceof Error ? e.message : e)).replace(/\.$/, "");
@@ -92,7 +108,7 @@ const reason = (e: unknown) =>
  */
 export function addExample(home: string) {
   const folder = makeBotsFolder(home);
-  writeSettings(join(folder, ".claude/settings.local.json"));
+  writeSettings(settingsPath(home));
   writeNew(join(folder, "check-github.md"), EXAMPLE);
 }
 

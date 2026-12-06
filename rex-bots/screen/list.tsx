@@ -51,7 +51,7 @@ export function BotsPage(props: { list: List }) {
           </For>
           <Show when={list.checked() && files().length === 0}>
             <Row actions={[{ text: "Add", press: list.addExample }]}>
-              <Example />
+              <Example settingsThere={list.settingsThere()} />
             </Row>
           </Show>
         </scrollbox>
@@ -62,7 +62,9 @@ export function BotsPage(props: { list: List }) {
 
 // Each line fits beside the button at 80 columns, so none breaks in the middle of a command. In
 // a narrower pane they wrap, so what Claude may run without asking is all there before you add it.
-const Example = () => (
+// settingsThere: Claude's settings are in the bots' folder already, and adding the example keeps
+// them, so it can't let Claude run gh without asking.
+const Example = (props: { settingsThere: boolean }) => (
   <>
     <Label content="No bots yet. Here's one to start with:" wrapMode="word" />
     <Across gap={2}>
@@ -70,8 +72,18 @@ const Example = () => (
       <Label content="Weekdays at 09:00, 13:00" />
     </Across>
     <Label content="Lists what's waiting for you on GitHub." wrapMode="word" />
-    <Label content="Adding it lets Claude in ~/.config/rex-bots run" wrapMode="word" />
-    <Label content="gh search prs and gh pr view without asking." wrapMode="word" />
+    <Show
+      when={!props.settingsThere}
+      fallback={
+        <Label
+          content="Claude's settings in ~/.config/rex-bots are already there, so they stay as they are, and Claude may ask before it runs gh."
+          wrapMode="word"
+        />
+      }
+    >
+      <Label content="Adding it lets Claude in ~/.config/rex-bots run" wrapMode="word" />
+      <Label content="gh search prs and gh pr view without asking." wrapMode="word" />
+    </Show>
   </>
 );
 

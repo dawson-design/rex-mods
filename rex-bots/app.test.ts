@@ -1370,6 +1370,18 @@ describe("the example bot", () => {
     expect(existsSync(inHome(SETTINGS))).toBe(false);
   });
 
+  it("says Claude's settings in the bots' folder stay as they are, when there are some", async () => {
+    await offered();
+    mkdirSync(inHome(".config/rex-bots/.claude"), { recursive: true });
+    writeFileSync(inHome(SETTINGS), '{ "permissions": { "allow": [] } }');
+    await checkAt(at(4, 10, 1));
+    const shown = (await frame()).replace(/\s+/g, " "); // as one line, wherever it wraps
+    expect(shown).toContain(
+      "Claude's settings in ~/.config/rex-bots are already there, so they stay as they are, and Claude may ask before it runs gh.",
+    );
+    expect(shown).not.toContain("without asking");
+  });
+
   it("lets Claude run those two commands in the bots' folder once it's added", async () => {
     await offered();
     await click("  Add  ");
