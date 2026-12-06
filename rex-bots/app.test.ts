@@ -100,7 +100,10 @@ async function answer(argv: readonly string[]) {
     const cli = { info: { kind: "cli" }, connection_state: "connected" };
     return ok({ clients: [cli, ...Array(rex.apps).fill(app)] });
   }
-  if (command === "rex ls --json") {
+  // Asked without --autostart=false, rex starts its server when it isn't running.
+  if (command === "rex --autostart=false ls --json" && rex.stopped)
+    return { code: 4, stdout: "", stderr: "no Rex server is running" };
+  if (command === "rex ls --json" || command === "rex --autostart=false ls --json") {
     const work = { session_id: "session:work", label: "work" };
     return ok({
       sessions: rex.session ? [work, { session_id: botsId(), label: "Bots" }] : [work],
@@ -670,6 +673,15 @@ describe("a bot that can't start with the list closed", () => {
 });
 
 describe("the list", () => {
+  it("doesn't start Rex's server again once it has stopped", async () => {
+    rex.stopped = true;
+    await checkAt(at(4, 9));
+    await sessionEvent({ type: "session_created", payload: { session: { label: "Bots" } } });
+    const asked = calls.filter(([program]) => program === "rex");
+    expect(asked.length).toBeGreaterThan(1);
+    expect(asked.filter((argv) => argv[1] !== "--autostart=false")).toEqual([]);
+  });
+
   it("says bots need it open until it's added to Rex", async () => {
     expect(await frame()).toContain("Bots start while this list and the Rex app are open.");
     screen.renderer.destroy();

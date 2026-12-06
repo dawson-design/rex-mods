@@ -16,9 +16,10 @@ const Sessions = z.object({
   sessions: z.array(z.object({ session_id: z.string(), label: z.string().nullish() })),
 });
 
-// The ID of the session bots open in, or null when it isn't there yet.
+// The ID of the session bots open in, or null when it isn't there yet or Rex's server isn't
+// running. Looking never starts the server, which keeps running after the app quits.
 export async function findBotsSession(run: Run) {
-  const { stdout } = await run(["rex", "ls", "--json"]);
+  const { stdout } = await run(["rex", "--autostart=false", "ls", "--json"]);
   const sessions = readJson(Sessions, stdout)?.sessions ?? [];
   return sessions.find(({ label }) => label === BOTS_SESSION)?.session_id ?? null;
 }
