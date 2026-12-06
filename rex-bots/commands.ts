@@ -83,16 +83,23 @@ async function runFile(computer: Computer, file: string) {
 type Asked = Exclude<Command, { kind: "open" | "background" }>;
 
 // Claude is told to use the skill, and an upgrade can change it, so the installed program writes
-// it first, as the list does when it starts.
+// it first, as the list does when it starts. Claude still opens when it can't be written, as it
+// can help with the skill that's there, or without one, and the list says why when it starts.
 async function act(computer: Computer, command: Asked, installed: boolean) {
   if (command.kind === "answer") return command.answer;
   if (command.kind === "list") return { text: listBots(computer.home), code: 0 };
   if (command.kind === "run") await runFile(computer, command.file);
   else {
-    if (installed) installSkill(computer.home);
+    if (installed) tryToInstallSkill(computer.home);
     await askForBot(computer, makeBotsFolder(computer.home), command.what);
   }
   return { text: "", code: 0 };
+}
+
+function tryToInstallSkill(home: string) {
+  try {
+    installSkill(home);
+  } catch {}
 }
 
 /**

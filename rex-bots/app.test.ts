@@ -2152,6 +2152,18 @@ describe("rex-bots new", () => {
     for (const path of skills) expect(read(path)).toContain("# Rex bots");
   });
 
+  // A file in place of the skill's folder stops it being written, even for root.
+  it("still opens Claude when the skill can't be written", async () => {
+    writeFileSync(inHome(".agents"), "");
+    calls = [];
+    const computer = { run, home, claude: "/bin/claude", now: () => now };
+    expect(await carryOut(computer, { kind: "new", what: null }, true)).toEqual({
+      text: "",
+      code: 0,
+    });
+    expect(asked()?.slice(3, 6)).toEqual(["New bot", "--cwd", inHome(".config/rex-bots")]);
+  });
+
   it("tells Claude what the bot should do, in your words", async () => {
     calls = [];
     expect(await command("new", "check", "my inbox at 8")).toEqual({ text: "", code: 0 });
