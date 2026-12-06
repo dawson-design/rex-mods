@@ -55,16 +55,27 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const [tooOld, setTooOld] = createSignal<string | null>(null); // why this Rex can't start Claude
   const [activity, setActivity] = createSignal<Activity>(new Map());
   const report = (latest: Partial<Errors>) => setErrors((errors) => ({ ...errors, ...latest }));
-  const lookAtTabs = oneAtATime(async () =>
-    setActivity(await readActivity(computer.run, checked()?.files ?? [])),
-  );
+  // How many times lookAtTabs has begun to read the bots' tabs, and whether it's reading them.
+  let [looks, looking] = [0, false];
+  const lookAtTabs = oneAtATime(async () => {
+    [looks, looking] = [looks + 1, true];
+    try {
+      setActivity(await readActivity(computer.run, checked()?.files ?? []));
+    } finally {
+      looking = false;
+    }
+  });
 
-  // A check reads the bots' tabs, so what it found is shown as it is.
-  function show(found: Checked) {
+  // A check reads the bots' tabs too, so what it found is shown as it is, unless lookAtTabs read
+  // them while the check went on, such as while a bot started. Either could have read them last,
+  // so lookAtTabs reads them again. begun: how many times lookAtTabs had begun when the check did.
+  function show(found: Checked, begun: number) {
+    const overlapped = looking || looks !== begun;
     batch(() => {
       setChecked(found);
-      setActivity(found.activity);
+      if (!overlapped) setActivity(found.activity);
     });
+    if (overlapped) void lookAtTabs();
   }
 
   // A check and a Run now each read the runs and then show them, so they take turns. Otherwise
@@ -80,9 +91,10 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   async function check() {
     try {
       await inTurn(async () => {
+        const begun = looks;
         const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
         batch(() => {
-          show(found);
+          show(found, begun);
           setRunning(isUp);
           report({ check: null });
         });
@@ -149,7 +161,13 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),
-    runNow: (file: string) => click(() => inTurn(async () => show(await runBot(computer, file)))),
+    runNow: (file: string) =>
+      click(() =>
+        inTurn(async () => {
+          const begun = looks;
+          show(await runBot(computer, file), begun);
+        }),
+      ),
     newBot: () => click(() => askForBot(computer, makeBotsFolder(home), null)),
     edit: (file: string) => ask(`Edit ${file}`, `help me edit the bot in ${file}.`),
   };

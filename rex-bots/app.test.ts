@@ -1191,6 +1191,25 @@ describe("a bot's row", () => {
     },
   );
 
+  it.each([
+    ["at its time", async () => void checkAt(at(4, 9))],
+    ["by Run now", () => click("Run now")],
+  ])(
+    "says what Claude said while the bot started %s, not what it said before",
+    async (_how, startIt) => {
+      rex.tabs = { "Check GitHub": "done" };
+      rex.opening = Promise.withResolvers();
+      await startIt();
+      await settle(); // Rex is opening the bot's new tab
+      await claudeSays({ "Check GitHub": "working" }); // you answer Claude in its last run meanwhile
+      expect(await frame()).toContain("Working");
+      rex.opening.resolve();
+      await settle();
+      expect(started()).toEqual(["Check GitHub"]);
+      expect(await frame()).toContain("Working");
+    },
+  );
+
   it("is brought up to date at each check too", async () => {
     rex.tabs = { "Check GitHub": "working" };
     await checkAt(at(4, 8, 1));
