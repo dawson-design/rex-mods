@@ -5,6 +5,7 @@ import {
   chmodSync,
   closeSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -1185,6 +1186,61 @@ describe("adding the list to Rex", () => {
     expect(statSync(mine).mode & 0o777).toBe(0o600);
   });
 
+  // A dotfiles setup can link init.lua to a file it hasn't made yet.
+  const linkToNothing = () => {
+    const mine = inHome("dotfiles/init.lua");
+    mkdirSync(dirname(mine), { recursive: true });
+    mkdirSync(dirname(rex.init), { recursive: true });
+    symlinkSync(mine, rex.init);
+    return mine;
+  };
+
+  it("keeps an init.lua that links to a file not made yet a link, and makes that file", async () => {
+    const mine = linkToNothing();
+    await reopen({ addable: true });
+    await click("Add y");
+    expect(await frame()).toContain("Added.");
+    expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
+    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n`);
+  });
+
+  it("leaves an init.lua that links to a file not made yet a link when Rex can't load the change", async () => {
+    const mine = linkToNothing();
+    rex.error = "error init.lua:1: unexpected symbol";
+    await reopen({ addable: true });
+    await click("Add y");
+    expect(await frame()).toContain("This list wasn't added.");
+    expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
+    expect(existsSync(mine)).toBe(false);
+  });
+
+  it("keeps an init.lua that's a hard link to your dotfiles linked", async () => {
+    const mine = inHome("dotfiles/init.lua");
+    write(mine, "-- mine\n");
+    mkdirSync(dirname(rex.init), { recursive: true });
+    linkSync(mine, rex.init);
+    await reopen({ addable: true });
+    await click("Add y");
+    expect(await frame()).toContain("Added.");
+    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n-- mine\n`);
+  });
+
+  it("loads it from an init.lua you can change in a folder you can't", async () => {
+    const mine = inHome("dotfiles/init.lua");
+    write(mine, "-- mine\n");
+    mkdirSync(dirname(rex.init), { recursive: true });
+    symlinkSync(mine, rex.init);
+    chmodSync(dirname(mine), 0o555);
+    try {
+      await reopen({ addable: true });
+      await click("Add y");
+      expect(await frame()).toContain("Added.");
+    } finally {
+      chmodSync(dirname(mine), 0o755); // so the test's folder can be deleted
+    }
+    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n-- mine\n`);
+  });
+
   it("leaves your config alone when it's read-only, and says so", async () => {
     write(rex.init, "-- mine\n");
     chmodSync(rex.init, 0o444);
@@ -1320,6 +1376,18 @@ describe("the list's file in Rex's config", () => {
     const length = readSync(reader, rest, 0, rest.length, 10);
     closeSync(reader);
     expect(Buffer.concat([start, rest.subarray(0, length)]).toString()).toBe(OLD);
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+  });
+
+  it("is brought up to date in a folder you can't write to, when the file itself can be", async () => {
+    asAdded(ADDON_0_1_0);
+    chmodSync(dirname(addonLua()), 0o555);
+    try {
+      await reopen({ addable: true });
+      await frame();
+    } finally {
+      chmodSync(dirname(addonLua()), 0o755); // so the test's folder can be deleted
+    }
     expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
   });
 

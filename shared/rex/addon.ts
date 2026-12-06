@@ -6,11 +6,13 @@ import {
   chmodSync,
   constants,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  type Stats,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -37,20 +39,44 @@ const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : 
 const cantChange = (path: string, e: unknown) =>
   new Failure(`${path} can't be changed (${errorCode(e)}).`);
 
-// Writes the whole file at once: the text goes to a new file beside it, which then takes its
-// place, so another list reading it at the same moment reads all of the old text or all of the
-// new. A link is followed, so it stays a link, and the file keeps its permissions. A file that
-// can't be written to, such as a read-only one, is left as it is.
+// The file that writing to path changes: the one a link leads to, or path itself.
+const fileAt = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+
+const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink();
+
+const canWrite = (path: string) => {
+  try {
+    accessSync(path, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// Whether a new file can take the place of target, the file path leads to, without breaking
+// what the person set up: its folder can be written to, the file has no other name (a hard
+// link) that would keep the old text, and path isn't a link to a file not made yet, which the
+// new file would replace. stats: target's, or null when there's no file there.
+const canReplace = (path: string, target: string, stats: Stats | null) =>
+  canWrite(dirname(target)) && (stats ? stats.nlink === 1 : !isLink(path));
+
+// Writes the whole file at once where it can: the text goes to a new file beside it, which then
+// takes its place, so another list reading it at the same moment reads all of the old text or
+// all of the new. Where a new file would break something, as canReplace says, the text goes
+// into the file itself. A link is followed, so it stays a link, and the file keeps its
+// permissions. A file that can't be written to, such as a read-only one, is left as it is.
+// Throws a Failure that names path when the file can't be written.
 function save(path: string, text: string | Uint8Array) {
   let temp: string | null = null;
   try {
-    const target = existsSync(path) ? realpathSync(path) : path;
+    const target = fileAt(path);
     mkdirSync(dirname(target), { recursive: true });
-    const mode = existsSync(target) ? statSync(target).mode & 0o7777 : null;
-    if (mode !== null) accessSync(target, constants.W_OK);
+    const stats = existsSync(target) ? statSync(target) : null;
+    if (stats) accessSync(target, constants.W_OK);
+    if (!canReplace(path, target, stats)) return writeFileSync(target, text);
     temp = `${target}.${process.pid}.new`;
     writeFileSync(temp, text);
-    if (mode !== null) chmodSync(temp, mode);
+    if (stats) chmodSync(temp, stats.mode & 0o7777);
     renameSync(temp, target);
   } catch (e) {
     if (temp && existsSync(temp)) rmSync(temp);
@@ -58,9 +84,10 @@ function save(path: string, text: string | Uint8Array) {
   }
 }
 
+// Deletes the file path leads to, so a link to a file not made yet goes back to being one.
 function remove(path: string) {
   try {
-    rmSync(path);
+    rmSync(fileAt(path));
   } catch (e) {
     throw cantChange(path, e);
   }
