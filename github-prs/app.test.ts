@@ -83,6 +83,7 @@ let rex: {
   claude?: string;
   signInTab?: PromiseWithResolvers<void>;
   old?: boolean; // Rex is from before it could start Claude this way
+  server?: string; // the running server's version, when the rex command is newer than it
   unknownFlag?: string; // a flag Rex turns down when it opens a tab
 };
 let tabs: TabFixture[];
@@ -119,6 +120,10 @@ const run: Run = async (argv) => {
     return { code: 1, stdout: JSON.stringify({ path: argv.at(-1), diagnostics }), stderr };
   }
   if (command.startsWith("rex config check --json")) return ok(JSON.stringify({ path: rex.init }));
+  if (command === "rex --autostart=false server status --json") {
+    const version = rex.server ?? (rex.old ? "0.1.0-preview.25" : "1.0.2-preview.1");
+    return ok(JSON.stringify({ rex_version: version, api_revision: 37 }));
+  }
   // An old Rex doesn't know the flag that gives Claude its PATH.
   if (rex.old && command === "rex version") return ok("rex 0.1.0-preview.25\ncommit: abc\n");
   if (rex.old && argv[0] === "rex" && argv.includes("--env"))
@@ -442,6 +447,16 @@ describe("Claude", () => {
     await click("Review  ");
     expect(await frame()).toContain("This needs a newer Rex than 0.1.0-preview.25. Update Rex");
     expect(await frame()).not.toContain("unknown flag");
+  });
+
+  // After the Rex app updates, its new rex command knows --env, but the server still running
+  // starts the program without it.
+  it("says so when the running Rex is too old to start it, though its rex command is newer", async () => {
+    rex.server = "0.1.0-preview.25";
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain("This needs a newer Rex than 0.1.0-preview.25. Update Rex");
+    expect(rexCall("new")).toBeUndefined();
   });
 
   it("shows Rex's own error for a flag that a newer Rex wouldn't know either", async () => {

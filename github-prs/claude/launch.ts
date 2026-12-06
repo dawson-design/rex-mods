@@ -2,7 +2,7 @@
 
 import { readTabs } from "../../shared/claude/tabs.ts";
 import { Failure, firstLine, type Run } from "../../shared/program.ts";
-import { rexWith } from "../../shared/rex/command.ts";
+import { rexTooOld, rexWith } from "../../shared/rex/command.ts";
 import { ghOn } from "../pulls/github.ts";
 import { type Pull, shortRepo } from "../pulls/pull.ts";
 import {
@@ -26,13 +26,16 @@ export type Launcher = Readonly<{
   claude: string | null; // where the claude program is
 }>;
 
-// The prompt quotes the PR's title, which someone else wrote, so --shell=none keeps every
-// shell away from it.
+// Returns to Claude's tab for the PR, or opens one. The prompt quotes the PR's title, which
+// someone else wrote, so --shell=none keeps every shell away from it. Claude gets the list's PATH
+// with --env, which a Rex too old to pass on would drop, so that Rex gets a Failure instead.
 export async function openClaude(launcher: Launcher, item: Pull) {
   const rex = rexWith(launcher.run);
   const open = findTab(await readTabs(launcher.run, isClaudeTab), item);
   if (open) return rex("window", "focus", open.id);
   if (!launcher.claude) throw new Failure("claude is not on PATH.");
+  const tooOld = await rexTooOld(launcher.run);
+  if (tooOld) throw new Failure(tooOld);
   const checkout = await findCheckout(launcher, item.repo);
   const prepare = item.reason === "opened" ? prepareRevision : prepareReview;
   const prompt = await prepare(launcher, item, checkout);
