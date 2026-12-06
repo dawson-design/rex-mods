@@ -121,13 +121,18 @@ jobs:
           if [ -n "$last" ]; then notes+=(--notes-start-tag "$last"); fi
           gh release create "$TAG" built/*.tar.gz --verify-tag --title "$MOD $VERSION" "${notes[@]}"
       # The test used this runner's build from the cache, so check that the formula's URLs serve
-      # both builds before the tap points anyone at them.
+      # both builds before the tap points anyone at them. The formula must name each build once.
       - name: Check the release downloads
         run: |
-          grep -o 'https://[^"]*\.tar\.gz' "tap/Formula/$MOD.rb" | while read -r url; do
+          urls="$(grep -o 'https://[^"]*\.tar\.gz' "tap/Formula/$MOD.rb" | sort)"
+          if [ "$(awk -F / '{ print $NF }' <<< "$urls")" != "$(cd built && printf '%s\n' *.tar.gz | sort)" ]; then
+            echo "The formula's download URLs don't name the builds, one each: $urls" >&2
+            exit 1
+          fi
+          while read -r url; do
             curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o downloaded.tar.gz "$url"
             cmp downloaded.tar.gz "built/${url##*/}"
-          done
+          done <<< "$urls"
       # Rebased in case the tap changed since this job checked it out.
       - name: Publish the formula
         working-directory: tap
