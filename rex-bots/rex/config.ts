@@ -105,9 +105,10 @@ const isToChange = (file: string, mod: Mod, version: string) =>
 // The programs that start bots and that Rex didn't start from rex-bots.lua as it is now. The
 // list forgets the recorded program before it changes the file, so only one that Rex started
 // from the file since has its PID recorded. File times can't tell which came first, as a clock
-// may tick only every few milliseconds, or go back.
-async function oldPrograms(run: Run, home: string) {
-  const running = await findRunning(run);
+// may tick only every few milliseconds, or go back. running: the programs as they were before
+// the list wrote the file, so one Rex has only just started from it, before it could record its
+// PID, isn't among them.
+function oldPrograms(running: readonly string[], home: string) {
   const current = recordedProgram(home);
   return running.filter((pid) => pid !== current);
 }
@@ -118,10 +119,11 @@ async function oldPrograms(run: Run, home: string) {
 async function update(run: Run, mod: Mod, { home, sleep, version }: Where): Promise<Updated> {
   const file = await addedFile(run, createAddon(run, mod));
   if (!file) return "unchanged";
+  const running = await findRunning(run);
   const changing = isToChange(file, mod, version);
   if (changing) forgetProgram(home);
   const wrote = changing && (await write(run, mod));
-  const old = await oldPrograms(run, home);
+  const old = oldPrograms(running, home);
   if (!wrote && old.length === 0) return "unchanged";
   if (old.length === 0) return "updated";
   if (!(await stopRunning(run, old, sleep))) return "old program running";

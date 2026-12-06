@@ -57,6 +57,9 @@ let rex: {
   noConfig?: boolean; // Rex doesn't say where its config is
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
   startsLate?: boolean; // Rex starts the background program a moment after it reloads
+  // The background program Rex starts records its PID only once this resolves, as one that has
+  // only just started.
+  recording?: Promise<void>;
   reloadsLeft?: number; // how many more times Rex reloads its config before it can't
   old?: boolean; // Rex is from before it could start Claude this way
   server?: string; // the running server's version, when it isn't the one rex itself is from
@@ -252,7 +255,9 @@ function reloadConfig() {
   const startIt = () => {
     const pid = String(nextPid++);
     programs.set(pid, lua.split("\n")[0] ?? "");
-    recordProgram(home, pid); // as the program does when it starts
+    const record = () => recordProgram(home, pid); // as the program does when it starts
+    if (rex.recording) void rex.recording.then(record);
+    else record();
   };
   if (rex.startsLate)
     setImmediate(startIt); // once what's waiting for the reload has gone on
@@ -2252,6 +2257,16 @@ describe("a new version of the list", () => {
     await open({ addable: false, path: OLD_PATH });
     expect(read(ADDON)).toBe(older);
     expect([reloads(), kills()]).toEqual([[], []]);
+  });
+
+  it("leaves the program Rex has only just started from the new file running", async () => {
+    await fromBeforeBackground();
+    const recording = Promise.withResolvers<void>();
+    rex.recording = recording.promise;
+    await upgraded(OLD_PATH);
+    expect(kills()).toEqual([]);
+    expect([...programs.values()]).toEqual([firstLine()]);
+    recording.resolve();
   });
 
   it("replaces a file from before bots started without the list, and Rex starts them", async () => {
