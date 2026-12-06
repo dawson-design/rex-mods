@@ -31,12 +31,14 @@ local function view_of(session_id)
 end
 
 -- The list's tab in a session other than this one, and that session, or nil. A session that
--- can't be read, as when it closes while it's looked at, is passed over. When Rex can't list
--- its sessions, as a Rex without rex.call or session.list can't, none are looked at, so the
--- list opens in this one.
+-- can't be read, as when it closes while it's looked at, is passed over. A Rex without rex.call
+-- or session.list can't list its sessions, so none are looked at, and the list opens in this
+-- one. Any other failure to list them is an error, so a second list doesn't open in its place.
 local function list_elsewhere(here)
-  local listed, list = pcall(rex.call, "session.list")
-  if not listed or type(list) ~= "table" then return nil end
+  if rex.call == nil then return nil end
+  local list, err = rex.call("session.list")
+  if err ~= nil and tostring(err):find("code=method_not_found", 1, true) then return nil end
+  check(list, err)
   for _, session in ipairs(list.sessions or {}) do
     if session.session_id ~= here then
       local view = view_of(session.session_id)
