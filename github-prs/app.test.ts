@@ -879,6 +879,22 @@ describe("GitHub", () => {
     expect(await frame()).toContain("Retry webhooks");
   });
 
+  it("names enter as the key that signs in when the offer takes the place of your PRs", async () => {
+    github.error = "HTTP 401: Bad credentials (https://ghe.example.com/api/graphql)";
+    await reopen();
+    const shown = (await footer()).join("\n");
+    expect(shown).toContain("enter Sign in");
+    expect(shown).not.toContain("enter Open");
+  });
+
+  it("names l as the key that signs in when the offer is above your PRs", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    await click("Refresh");
+    const shown = (await footer()).join("\n");
+    expect(shown).toContain("l Sign in");
+    expect(shown).toContain("enter Open");
+  });
+
   it("shows the offer to sign in again and its reason whole in an 80-column pane", async () => {
     github.error = ANONYMOUS_LIMIT;
     await click("Refresh");

@@ -130,6 +130,10 @@ export const unacked = ({ feed, marks }: ListState) =>
 export const offersSignIn = ({ signedOut, signingIn }: ListState) =>
   signedOut !== null && !signingIn;
 
+// With no PRs to show, the offer to sign in again takes the list's place, and enter accepts it.
+// Above PRs, enter still opens the highlighted one, so l accepts it.
+export const inPlaceOfList = ({ feed }: ListState) => feed.kind === "failed";
+
 // One look at a time, so an older answer can't replace a newer one.
 function tabUpdater({ readTabs }: Services, set: SetState) {
   let [looking, again] = [false, false];

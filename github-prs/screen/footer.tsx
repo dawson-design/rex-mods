@@ -1,18 +1,30 @@
 import { For, Show } from "solid-js";
 import { Across, COLOR, Label, Link } from "../../shared/screen/parts.tsx";
-import { footerMessage, type List } from "../list.ts";
+import { footerMessage, inPlaceOfList, type List, offersSignIn } from "../list.ts";
+import type { ListState } from "../state.ts";
 
-const KEYS = [
+type Key = readonly [key: string, does: string];
+
+const MOVING: readonly Key[] = [
   ["↑↓", "Move"],
   ["←→", "List"],
-  ["enter", "Open"],
+];
+const ACTING: readonly Key[] = [
   ["space", "Seen"],
   ["a", "Ack"],
   ["c", "Claude"],
   ["/", "Search"],
   ["r", "Refresh"],
-] as const;
-const SWITCH_KEY = ["s", "Account"] as const;
+];
+const SWITCH_KEY: Key = ["s", "Account"];
+
+// While the list offers to sign in, the key that accepts is named too.
+function keysFor(state: ListState, canSwitch: boolean): readonly Key[] {
+  const signIn = offersSignIn(state);
+  const enter: Key = signIn && inPlaceOfList(state) ? ["enter", "Sign in"] : ["enter", "Open"];
+  const l: Key[] = signIn && !inPlaceOfList(state) ? [["l", "Sign in"]] : [];
+  return [...MOVING, enter, ...l, ...ACTING, ...(canSwitch ? [SWITCH_KEY] : [])];
+}
 
 const clock = (time: Date) =>
   [time.getHours(), time.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
@@ -25,7 +37,7 @@ export function Footer(props: FooterProps) {
     const { feed } = props.list.state;
     return feed.kind === "ready" ? `Updated ${clock(feed.fetchedAt)}` : "";
   };
-  const keys = () => (props.switchAccount ? [...KEYS, SWITCH_KEY] : KEYS);
+  const keys = () => keysFor(props.list.state, props.switchAccount !== null);
   const message = () => footerMessage(props.list.state);
   const bad = () => message()?.bad ?? false;
   // Keys that don't fit move to the next line whole, at the right, and a message wraps.
