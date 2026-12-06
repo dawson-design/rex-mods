@@ -5,7 +5,7 @@ import { explain } from "../shared/program.ts";
 import type { Addon } from "../shared/rex/addon.ts";
 import { rexTooOld } from "../shared/rex/command.ts";
 import { isRunning } from "./background.ts";
-import { type Checked, type Computer, checkBots } from "./check.ts";
+import { type Checked, type Computer, checkBots, runBot } from "./check.ts";
 import { askClaude } from "./claude.ts";
 import { addExample, installSkill, makeBotsFolder } from "./files.ts";
 
@@ -95,6 +95,7 @@ export function createList(computer: Computer, addon: Addon | null) {
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),
+    runNow: (file: string) => click(async () => setChecked(await runBot(computer, file))),
     newBot: () => ask("New bot", "help me create a bot."),
     edit: (file: string) => ask(`Edit ${file}`, `help me edit the bot in ${file}.`),
   };

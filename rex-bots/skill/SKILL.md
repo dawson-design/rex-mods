@@ -28,7 +28,7 @@ Each bot is a Markdown file in `~/.config/rex-bots`. At each scheduled time, rex
    - `folder` is where Claude starts, so that folder's `CLAUDE.md` and permissions apply.
    - The rest is the prompt. The bot won't know about this conversation, so say what to check, what to do about it, what not to do, and whether to close its tab when there's nothing to report.
 4. Settle permissions, as the user may be busy when the bot runs. Ask which commands it may run without asking, and add only those to `permissions.allow` in `.claude/settings.local.json` in the bot's folder. Allow specific commands, such as `Bash(gh pr list *)`. Don't allow all of `rex`, `gh` or a shell: `rex` can type into any terminal, and `gh` can change things on GitHub.
-5. Within 30 seconds, the Bots list shows the bot's next run, or what's wrong with its file. Read its tab with `rex capture`, and tell the user when the bot runs next. If the list isn't open, open it first with `rex window new Bots --interactive --focus=false -- rex-bots`. Its first line says whether bots start while the list is closed. If they don't, tell the user that too.
+5. Within 30 seconds, the Bots list shows the bot's next run, or what's wrong with its file. Read its tab with `rex capture`, and tell the user when the bot runs next. If the list isn't open, open it first with `rex window new Bots --interactive --focus=false -- rex-bots`. Its first line says whether bots start while the list is closed. If they don't, tell the user that too. The user can click Run now in the list to try the bot at once.
 
 To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete the file.
 

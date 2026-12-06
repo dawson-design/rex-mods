@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { readTabs } from "../shared/claude/tabs.ts";
-import { explain, type Run, readJson } from "../shared/program.ts";
+import { explain, Failure, type Run, readJson } from "../shared/program.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
 import { readBots, readRuns, saveRuns } from "./files.ts";
@@ -22,7 +22,12 @@ export type Checked = Readonly<{
 }>;
 
 // Starts a bot that's due.
-export async function checkBots(computer: Computer): Promise<Checked> {
+export const checkBots = (computer: Computer) => check(computer, null);
+
+// Starts the bot in this file now, whatever its schedule, because the person asked.
+export const runBot = (computer: Computer, file: string) => check(computer, file);
+
+async function check(computer: Computer, asked: string | null): Promise<Checked> {
   const { run, home } = computer;
   const rex = await rexState(run);
   const session = rex === "stopped" ? null : await findBotsSession(run);
@@ -33,11 +38,21 @@ export async function checkBots(computer: Computer): Promise<Checked> {
   const now = computer.now();
   const files = readBots(home);
   const tracked = trackRuns(files, readRuns(home), now);
-  const due = rex === "open" ? dueBot(files, tracked, busy, now) : null;
+  const scheduled = () => (rex === "open" ? dueBot(files, tracked, busy, now) : null);
+  const due = asked ? askedBot(files, busy, asked) : scheduled();
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
   saveRuns(home, runs);
   const error = due && (await start(computer, due.bot, session));
   return { at: now, files, runs: error ? saveError(home, due.file, error) : runs, rex };
+}
+
+// Like a scheduled run, one that's asked for waits for the bot's last run. null when the file
+// has gone or has a mistake.
+function askedBot(files: readonly BotFile[], busy: readonly string[], asked: string) {
+  const found = files.find(({ file }) => file === asked);
+  if (!found?.ok) return null;
+  if (!busy.includes(found.bot.name)) return found;
+  throw new Failure(`${found.bot.name}'s last run is still working or waiting for you.`);
 }
 
 // The runs are read again, because another check may have saved them while the bot was starting.
