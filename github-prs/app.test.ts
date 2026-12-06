@@ -96,7 +96,8 @@ let rex: {
   waitError?: string; // what Rex says when it can't wait for that tab to close
   claude?: string;
   signInTab?: PromiseWithResolvers<void>;
-  old?: boolean; // Rex is from before it could start Claude this way
+  old?: boolean; // Rex is from before it could start Claude this way, or open links
+  noOpen?: boolean; // the computer has no open command of its own, as on Linux
   server?: string; // the running server's version, when the rex command is newer than it
   unknownFlag?: string; // a flag Rex turns down when it opens a tab
 };
@@ -151,6 +152,10 @@ const run: Run = async (argv) => {
   if (rex.old && command === "rex version") return ok("rex 0.1.0-preview.25\ncommit: abc\n");
   if (rex.old && argv[0] === "rex" && argv.includes("--env"))
     return { code: 2, stdout: "", stderr: "Error: unknown flag: --env\n\nUsage:\n" };
+  if (rex.old && command.startsWith("rex open"))
+    return { code: 2, stdout: "", stderr: `Error: unknown command "open" for "rex"\n\nUsage:\n` };
+  if (rex.noOpen && argv[0] === "open")
+    return { code: 127, stdout: "", stderr: "open is not on PATH." };
   if (rex.unknownFlag && command.startsWith("rex window new"))
     return { code: 1, stdout: "", stderr: `Error: unknown flag: ${rex.unknownFlag}\n` };
   if (command.startsWith("rex open") && rex.refuses)
@@ -687,6 +692,15 @@ describe("GitHub", () => {
     expect(calls).toContainEqual(["open", `https://${HOST}/acme/api/pull/12`]);
   });
 
+  // Rex's changelog adds rex open in 0.1.0-preview.26, with --env.
+  it("says to update Rex when it's too old to open a PR and the computer can't either", async () => {
+    rex.old = true;
+    rex.noOpen = true;
+    await click("Retry webhooks");
+    expect(await frame()).toContain("This needs a newer Rex than 0.1.0-preview.25. Update Rex");
+    expect(await frame()).not.toContain("unknown command");
+  });
+
   it("leaves the last good list on screen when a refresh fails, and says why", async () => {
     github.error = "HTTP 502";
     await click("Refresh");
@@ -866,6 +880,16 @@ describe("GitHub", () => {
     await press("l");
     expect(await frame()).toContain("Rex: Error: session not found");
     expect(await frame()).toContain("Sign in l");
+  });
+
+  // Rex's changelog adds --interactive after 0.1.0-preview.13.
+  it("says to update Rex when it's too old to open the tab for signing in", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.unknownFlag = "--interactive";
+    await click("Refresh");
+    await press("l");
+    expect(await frame()).toContain("This needs a newer Rex. Update Rex");
+    expect(await frame()).not.toContain("unknown flag");
   });
 
   it("says why when Rex can't wait for the tab for signing in to close", async () => {

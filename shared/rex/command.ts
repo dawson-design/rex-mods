@@ -6,8 +6,8 @@ import { z } from "zod";
 import { Failure, firstLine, type Result, type Run, readJson } from "../program.ts";
 
 // Runs rex with args, and resolves with what it prints. Throws a Failure that says why when
-// there's no rex, as outside Rex, when the rex command is too old for --env, naming its version,
-// or when rex fails, in Rex's words.
+// there's no rex, as outside Rex, when the rex command is too old for what the mods pass, naming
+// its version, or when rex fails, in Rex's words.
 export const rexWith =
   (run: Run) =>
   async (...args: string[]) => {
@@ -18,11 +18,19 @@ export const rexWith =
     return result.stdout;
   };
 
-// What a rex command too old for these mods says about --env, the one flag they pass that it
-// doesn't know. Any other unknown flag is a mistake in the call, not an old Rex, so Rex's own
-// error shows.
+// What a rex command too old for these mods says about what they pass that it doesn't know. By
+// Rex's changelog, --env and rex open came in 0.1.0-preview.26, and --interactive just after
+// 0.1.0-preview.13. A 0.1.0-preview.25 rex knows every other command and flag they pass. Any
+// other unknown flag or command is a mistake in the call, not an old Rex, so Rex's own error
+// shows.
+const TOO_OLD_SAYS = [
+  "Error: unknown flag: --env",
+  `Error: unknown command "open" for "rex"`,
+  "Error: unknown flag: --interactive",
+];
+
 const isTooOld = ({ code, stderr }: Result) =>
-  code !== 0 && firstLine(stderr) === "Error: unknown flag: --env";
+  code !== 0 && TOO_OLD_SAYS.includes(firstLine(stderr));
 
 // version: the Rex that's too old, null when it didn't say.
 const tooOldMessage = (version: string | null) =>
