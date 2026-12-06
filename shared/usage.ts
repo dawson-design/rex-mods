@@ -7,7 +7,11 @@ export type Answer = Readonly<{ text: string; code: number }>;
 
 const HELP = ["--help", "-h"];
 
-// usage: the lines --help prints. null when there are no arguments, so the program goes on.
+// The answer to a program's arguments when they don't start it. name: the program, which
+// --version prints before the version. usage: the lines --help prints. args: the arguments,
+// without the program's own path. Returns null for no arguments, so the program goes on; the
+// usage with code 0 for a lone --help or -h; "name version" with code 0 for a lone --version;
+// and the usage with code 2 for anything else, such as an unknown flag or more than one.
 export function answerFlags(name: string, usage: string, args: readonly string[]): Answer | null {
   if (args.length === 0) return null;
   const only = args.length === 1 ? args[0] : null;
