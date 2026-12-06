@@ -67,16 +67,17 @@ jobs:
           sha() { shasum -a 256 "built/$MOD-$VERSION-$1.tar.gz" | cut -d ' ' -f 1; }
           sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHA_ARM64@/$(sha arm64)/" -e "s/@SHA_X86_64@/$(sha x86_64)/" \
             "$MOD/formula.rb" > "tap/Formula/$MOD.rb"
-      # Nothing is published until the formula installs and works, so a failed test leaves the tag
-      # free to run again. The release isn't there to download yet, so Homebrew takes this
-      # runner's build from its download cache. brew tap clones the tap, so the formula is
-      # committed first, and pushed only at the end.
+      # Nothing is published until the formula installs and works. The release isn't there to
+      # download yet, so Homebrew takes this runner's build from its download cache. brew tap
+      # clones the tap, so the formula is committed first, and pushed only at the end. Releasing
+      # the same version again leaves the formula as it was, with nothing to commit.
       - name: Test the formula
         working-directory: tap
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "Formula/$MOD.rb"
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "$MOD $VERSION"
+          git diff --cached --quiet || git commit -m "$MOD $VERSION"
           brew tap dawson-design/tap "$PWD"
           cache="$(brew --cache "dawson-design/tap/$MOD")"
           mkdir -p "$(dirname "$cache")"
