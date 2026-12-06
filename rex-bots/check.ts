@@ -98,9 +98,11 @@ async function start(computer: Computer, rex: RexState, asked: string | null): P
   );
   const busy = [...activity.keys(), ...starting];
   const scheduled = () => (rex === "open" ? dueBot(files, tracked, busy, now) : null);
-  const due = asked ? askedBot(files, { busy, starting }, asked, rex) : scheduled();
+  const picked = asked ? askedBot(files, { busy, starting }, asked, rex) : scheduled();
+  const due = picked instanceof Failure ? null : picked;
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
   if (!due) saveRuns(home, runs);
+  if (picked instanceof Failure) throw picked; // once the runs, such as a new bot's, are saved
   if (due) noteOpening(home, { file: due.file, at: now.toISOString(), tabs: idsOf(tabs, due) });
   const saveRun = (kept: Runs) => {
     saveRuns(home, kept);
@@ -147,7 +149,7 @@ type Busy = Readonly<{ busy: readonly string[]; starting: readonly string[] }>;
 // Like a scheduled run, one that's asked for waits for the bot's last run, and isn't counted as
 // a run while Rex can't be reached. The file may have gone or have a mistake since the list or
 // the palette listed the bots. asked is only ever compared with the names of the bots' files, so
-// it can't lead anywhere else.
+// it can't lead anywhere else. Gives the bot to start, or a Failure that says why it won't.
 function askedBot(
   files: readonly BotFile[],
   { busy, starting }: Busy,
@@ -155,13 +157,13 @@ function askedBot(
   rex: RexState,
 ) {
   const found = files.find(({ file }) => file === asked);
-  if (!found) throw new Failure(`There's no bot in ${asked}.`);
-  if (!found.ok) throw new Failure(`${asked} has a mistake: ${found.error}`);
+  if (!found) return new Failure(`There's no bot in ${asked}.`);
+  if (!found.ok) return new Failure(`${asked} has a mistake: ${found.error}`);
   const { name } = found.bot;
-  if (rex === "stopped") throw new Failure(`Rex can't be reached, so ${name} didn't start.`);
-  if (starting.includes(name)) throw new Failure(`${name} started less than a minute ago.`);
+  if (rex === "stopped") return new Failure(`Rex can't be reached, so ${name} didn't start.`);
+  if (starting.includes(name)) return new Failure(`${name} started less than a minute ago.`);
   if (!busy.includes(name)) return found;
-  throw new Failure(`${name}'s last run is still working or waiting for you.`);
+  return new Failure(`${name}'s last run is still working or waiting for you.`);
 }
 
 // Why the bot in this file didn't start, in the words the list uses, or null when it did.

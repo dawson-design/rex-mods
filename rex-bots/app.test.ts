@@ -2044,6 +2044,16 @@ describe("rex-bots run", () => {
     expect(calls.filter(([, verb]) => verb === "new")).toEqual([]);
   });
 
+  it("keeps when it first saw a new bot, even when there's no bot in the file", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    now = at(4, 8, 10);
+    expect(await command("run", "gone.md")).toEqual({
+      text: "There's no bot in gone.md.",
+      code: 1,
+    });
+    expect(runs()["inbox.md"]).toMatchObject({ since: at(4, 8, 10).toISOString() });
+  });
+
   // Rex's palette stops rex-bots run after 30 seconds, which may be before the tab opens.
   it("counts the run only once the bot's tab is open", async () => {
     rex.starting = Promise.withResolvers();
