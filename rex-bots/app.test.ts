@@ -51,6 +51,7 @@ let rex: {
   others?: string[]; // the command lines of other people's programs
   installedIn?: string; // rex-bots's folder, so Rex can start it from a PATH that has it
   cantLoad?: string; // why Rex can't load a config file it's asked to check
+  noConfig?: boolean; // Rex doesn't say where its config is
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
   old?: boolean; // Rex is from before it could start Claude this way
   error?: string;
@@ -147,7 +148,10 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
     const { app, state } = typeof shown === "object" ? shown : { app: "claude-code", state: shown };
     return ok({ records: [{ state, app, effective_app: app }] });
   }
-  if (command === "rex config check --json") return ok({ path: inHome("rex/init.lua") });
+  if (command === "rex config check --json") {
+    if (rex.noConfig) return { code: 1, stdout: "", stderr: "Error: no config" };
+    return ok({ path: inHome("rex/init.lua") });
+  }
   if (command.startsWith("rex config check ") && rex.cantLoad) {
     const report = { diagnostics: [{ severity: "error", message: rex.cantLoad }] };
     return {
@@ -1665,6 +1669,15 @@ describe("adding the list to Rex", () => {
     await checkAt(at(4, 8, 2));
     expect(await frame()).toContain("Bots start while the Rex app is open.");
     expect(await frame()).not.toContain("rex config reload");
+  });
+
+  it("isn't offered, and isn't said to have stopped, when Rex doesn't say where its config is", async () => {
+    rex.noConfig = true;
+    await reopen();
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).not.toContain("Add to Rex");
+    expect(await frame()).not.toContain("rex config reload");
+    expect(await frame()).toContain("Bots start while this list and the Rex app are open.");
   });
 
   it("changes nothing when Rex can't load it", async () => {

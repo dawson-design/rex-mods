@@ -133,11 +133,11 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   async function load() {
     setTooOld(await rexTooOld(computer.run));
     if (!addon) return;
-    const isAdded = await addon.isAdded();
-    setOffering(!isAdded);
-    setAdded(isAdded);
+    const state = await addon.state();
+    setOffering(state === "not added");
+    setAdded(state === "added");
     installSkill(home);
-    if (isAdded) await update(addon);
+    if (state === "added") await update(addon);
   }
 
   // Rex was told to start bots, but the program that does it isn't there.
