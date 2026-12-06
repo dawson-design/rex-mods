@@ -8,12 +8,13 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import { errorCode, Failure, readJson } from "../shared/program.ts";
 import { parseBots } from "./bot.ts";
@@ -67,13 +68,29 @@ function writeNew(path: string, text: string) {
   }
 }
 
-// Settings that are already there, even as a link to a file that isn't there yet, are someone's
-// own, so they stay as they are. A folder in their place is a mistake to say, not settings.
-function writeSettings(path: string) {
+// Where a link leads, when it's a link to nothing, as to a folder not made yet, or null.
+function linkToNothing(path: string) {
   try {
-    if (!existsSync(dirname(path))) mkdirSync(dirname(path));
+    return lstatSync(path).isSymbolicLink() && !existsSync(path) ? readlinkSync(path) : null;
+  } catch {
+    return null; // and what went wrong before is said
+  }
+}
+
+// Settings that are already there, even as a link to a file that isn't there yet, are someone's
+// own, so they stay as they are. A folder in their place is a mistake to say, not settings, and
+// so is a link to nothing in place of the folder they go in.
+function writeSettings(path: string) {
+  const folder = dirname(path);
+  try {
+    if (!existsSync(folder)) mkdirSync(folder);
     writeNew(path, `${JSON.stringify(EXAMPLE_ALLOWS, null, 2)}\n`);
   } catch (e) {
+    const link = errorCode(e) === "EEXIST" ? linkToNothing(folder) : null;
+    if (link)
+      throw new Failure(
+        `${path} can't be written, as ${basename(folder)} links to ${link}, which isn't there.`,
+      );
     const found = errorCode(e) === "EEXIST" ? lstatSync(path, { throwIfNoEntry: false }) : null;
     if (found?.isDirectory()) throw new Failure(`${path} can't be written (EISDIR).`);
     if (!found) throw new Failure(`${path} can't be written (${reason(e)}).`);

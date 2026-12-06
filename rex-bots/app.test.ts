@@ -1427,6 +1427,17 @@ describe("the example bot", () => {
     expect(await frame()).toContain("Next: Fri Dec 04 13:00");
   });
 
+  it("says where .claude links to when that isn't there, rather than that something is", async () => {
+    await offered(240);
+    mkdirSync(inHome(".config/rex-bots"));
+    symlinkSync(inHome("dotfiles/claude"), inHome(".config/rex-bots/.claude"));
+    await click("  Add  ");
+    const shown = (await frame()).replace(/\s+/g, ""); // wherever the paths wrap
+    expect(shown).not.toContain("EEXIST");
+    const why = `settings.local.json can't be written, as .claude links to ${inHome("dotfiles/claude")},`;
+    expect(shown).toContain(why.replace(/\s+/g, ""));
+  });
+
   // A disk that fills up as a file is written leaves it there, empty. Here a limit on how big a
   // file the program may write does it.
   it("keeps no settings it couldn't finish writing, so adding it again works", async () => {
