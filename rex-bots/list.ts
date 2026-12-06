@@ -67,14 +67,25 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     });
   }
 
+  // A check and a Run now each read the runs and then show them, so they take turns. Otherwise
+  // one that read the runs first could show them last, and undo what the other showed.
+  let turn: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(job: () => Promise<T>) {
+    const mine = turn.then(job);
+    turn = mine.catch(() => {});
+    return mine;
+  }
+
   // Everything a check finds changes at once, so Rex's tab never shows a problem halfway through.
   async function check() {
     try {
-      const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
-      batch(() => {
-        show(found);
-        setRunning(isUp);
-        report({ check: null });
+      await inTurn(async () => {
+        const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
+        batch(() => {
+          show(found);
+          setRunning(isUp);
+          report({ check: null });
+        });
       });
     } catch (e) {
       report({ check: explain(e) });
@@ -137,7 +148,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),
-    runNow: (file: string) => click(async () => show(await runBot(computer, file))),
+    runNow: (file: string) => click(() => inTurn(async () => show(await runBot(computer, file)))),
     newBot: () => click(() => askForBot(computer, makeBotsFolder(home), null)),
     edit: (file: string) => ask(`Edit ${file}`, `help me edit the bot in ${file}.`),
   };

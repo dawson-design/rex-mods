@@ -56,6 +56,7 @@ let rex: {
   error?: string;
   starting?: PromiseWithResolvers<void>;
   slowToMake?: boolean; // Rex takes a while to make a session
+  finding?: Promise<void>; // what looking for programs waits for
 };
 // The background programs Rex started, by PID, with the first line of the rex-bots.lua each was
 // started from.
@@ -148,6 +149,11 @@ async function answer(argv: readonly string[]) {
     return { code: 0, stdout: "rex 0.1.0-preview.25\ncommit: abc\n", stderr: "" };
   if (rex.old && argv.includes("--env"))
     return { code: 2, stdout: "", stderr: "Error: unknown flag: --env\n\nUsage:\n" };
+  if (argv[0] === "pgrep" && rex.finding) {
+    pending--; // nothing to wait for until the test says
+    await rex.finding;
+    pending++;
+  }
   if (argv[0] === "pgrep") {
     const found = running(argv).filter(({ line }) => new RegExp(argv.at(-1) ?? "").test(line));
     const pids = found.map(({ pid }) => `${pid}\n`).join("");
@@ -517,6 +523,19 @@ describe("Run now", () => {
     now = at(4, 9, 1);
     await click("Run now");
     expect(started()).toEqual(["Check GitHub"]);
+  });
+
+  it("isn't undone by a check that read the runs before it", async () => {
+    const found = Promise.withResolvers<void>();
+    rex.finding = found.promise;
+    const checking = checkAt(at(4, 8)); // reads the runs, then looks for the background program
+    await settle();
+    await click("Run now");
+    found.resolve();
+    await checking;
+    await settle();
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(await frame()).toContain("Last: Fri Dec 04 08:00");
   });
 
   it("leaves the run it started alone when the bot's time comes moments later", async () => {
