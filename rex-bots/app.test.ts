@@ -806,10 +806,16 @@ describe("a Rex that's too old to start Claude", () => {
     expect(await frame()).toContain("Update Rex");
   });
 
-  it("is the reason a bot gives for not starting", async () => {
-    await click("Run now");
+  // The list was open before Rex was found too old, so what's shown is the bot's own reason.
+  it.each([
+    ["at its time", () => checkAt(at(4, 9))],
+    ["by Run now", () => click("Run now")],
+  ])("is the reason a bot gives for not starting %s", async (_how, startIt) => {
+    await startIt();
     expect(await frame()).toContain("needs a newer Rex than 0.1.0-preview.25");
     expect(await frame()).not.toContain("unknown flag");
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]?.error).toStartWith("This needs a newer Rex than 0.1.0-preview.25.");
   });
 });
 
