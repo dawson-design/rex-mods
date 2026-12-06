@@ -44,12 +44,7 @@ export function BotsPage(props: { list: List }) {
           </For>
           <Show when={list.checked() && files().length === 0}>
             <Row actions={[{ text: "Add", press: list.addExample }]}>
-              <Label content="No bots yet. Here's one to start with:" />
-              <Label content="Check GitHub" fg={COLOR.text} />
-              <Label
-                content="Lists what's waiting for you on GitHub, weekdays at 09:00 and 13:00"
-                wrapMode="word"
-              />
+              <Example />
             </Row>
           </Show>
         </scrollbox>
@@ -57,6 +52,20 @@ export function BotsPage(props: { list: List }) {
     </box>
   );
 }
+
+// Each line fits beside the button at 80 columns, so none breaks in the middle of a command.
+const Example = () => (
+  <>
+    <Label content="No bots yet. Here's one to start with:" />
+    <Across gap={2}>
+      <Label content="Check GitHub" fg={COLOR.text} />
+      <Label content="Weekdays at 09:00, 13:00" />
+    </Across>
+    <Label content="Lists what's waiting for you on GitHub." />
+    <Label content="Adding it lets Claude in ~/.config/rex-bots run" />
+    <Label content="gh search prs and gh pr view without asking." />
+  </>
+);
 
 const Header = (props: { list: List }) => (
   <Across justifyContent="space-between" alignItems="center" paddingX={2}>

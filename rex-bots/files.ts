@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { readJson } from "../shared/program.ts";
+import { errorCode, Failure, readJson } from "../shared/program.ts";
 import { parseBots } from "./bot.ts";
 import EXAMPLE from "./example/check-github.md" with { type: "text" };
 import { Runs } from "./schedule.ts";
@@ -36,8 +36,22 @@ export function readBots(home: string) {
   return parseBots(files, home);
 }
 
-export const addExample = (home: string) =>
-  writeFileSync(join(makeBotsFolder(home), "check-github.md"), EXAMPLE, { flag: "wx" });
+// What the example may run without asking: the two gh commands its prompt starts with.
+const EXAMPLE_ALLOWS = { permissions: { allow: ["Bash(gh search prs:*)", "Bash(gh pr view:*)"] } };
+
+// The settings go first, as the offer says the example comes with them. Settings that are already
+// there are someone's own, so they stay as they are.
+export function addExample(home: string) {
+  const folder = makeBotsFolder(home);
+  const settings = join(folder, ".claude/settings.local.json");
+  try {
+    mkdirSync(dirname(settings), { recursive: true });
+    writeFileSync(settings, `${JSON.stringify(EXAMPLE_ALLOWS, null, 2)}\n`, { flag: "wx" });
+  } catch (e) {
+    if (!existsSync(settings)) throw new Failure(`${settings} can't be written (${errorCode(e)}).`);
+  }
+  writeFileSync(join(folder, "check-github.md"), EXAMPLE, { flag: "wx" });
+}
 
 export function installSkill(home: string) {
   for (const folder of SKILL_FOLDERS) {
