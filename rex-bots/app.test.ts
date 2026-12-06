@@ -925,6 +925,14 @@ describe("with the list closed", () => {
     expect(started()).toEqual(["Inbox"]);
   });
 
+  // A folder in place of the file stops it being written, even for root.
+  it("the program still starts bots when it can't record its PID", async () => {
+    mkdirSync(inHome(".local/state/rex-bots/background.pid"), { recursive: true });
+    const program = await background();
+    await program.tickAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+  });
+
   it("the program ends when Rex's server stops, and doesn't start it again", async () => {
     const program = await background();
     rex.stopped = true;

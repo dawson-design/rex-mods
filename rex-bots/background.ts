@@ -77,6 +77,7 @@ async function openList({ run: given, home }: Computer, reason: string, stop: Ab
  * Starts bots that are due, at once and then at each call from every, for as long as Rex's
  * server runs. A check that fails is written to stderr, and the next one tries again. The
  * program's PID is recorded first, so an upgrade knows Rex started it from rex-bots.lua as it is.
+ * When it can't be, that's written to stderr too, and the program starts bots all the same.
  * @param computer where the bots are, and how to reach Rex and Claude.
  * @param every calls the check again and again, until the function it returns is called.
  * @param told resolves when the program is told to stop, as an upgrade does. A bot that's
@@ -90,7 +91,11 @@ export async function startInBackground(
   every: Every,
   told: Promise<unknown> = new Promise(() => {}),
 ) {
-  recordProgram(computer.home, String(process.pid));
+  try {
+    recordProgram(computer.home, String(process.pid));
+  } catch (e) {
+    console.error(explain(e)); // an upgrade may take it for an old program, and swap it
+  }
   const ended = Promise.withResolvers<void>();
   const stopping = new AbortController();
   const checking = new Set<Promise<void>>();
