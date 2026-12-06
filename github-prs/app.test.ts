@@ -841,6 +841,22 @@ describe("GitHub", () => {
     expect(await frame()).toContain("Sign in l");
   });
 
+  it("shows your PRs once you've signed in, even when a refresh was already under way", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.signInTab = Promise.withResolvers<void>();
+    await click("Refresh");
+    await press("l");
+    github.held = Promise.withResolvers<void>();
+    await press("r"); // gh is asked before it has the new sign-in
+    github.error = null;
+    github.review.push(pr("api", 1, "Fix the build"));
+    rex.signInTab.resolve();
+    await frame();
+    github.held.resolve();
+    expect(await frame()).toContain("Fix the build");
+    expect(await frame()).not.toContain("Sign in");
+  });
+
   it("offers to sign in again when the tab closes and a refresh still finds gh signed out", async () => {
     github.error = ANONYMOUS_LIMIT;
     rex.signInTab = Promise.withResolvers<void>();

@@ -191,15 +191,23 @@ function refresher(context: Context) {
     if (!signedOut) say(`Refresh failed: ${error}`, true, "refresh");
   }
 
+  // One load at a time, so an older answer can't replace a newer one. A refresh asked for during
+  // a load runs once it ends, as after signing in, when the load under way may have asked gh
+  // before it had the new sign-in.
+  let again = false;
   return async () => {
+    again = true;
     if (state.refreshing) return;
     set({ refreshing: true });
-    try {
-      const feed = await loadFeed();
-      if (closed) return;
-      loaded(feed);
-    } catch (e) {
-      failed(e);
+    while (again) {
+      again = false;
+      try {
+        const feed = await loadFeed();
+        if (closed) return;
+        loaded(feed);
+      } catch (e) {
+        failed(e);
+      }
     }
     await updateTabs();
     set({ refreshing: false });
