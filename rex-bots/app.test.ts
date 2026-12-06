@@ -1,8 +1,17 @@
 // Runs the whole list, and the background program, with a pretend rex and clock.
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
 import type { Run } from "../shared/program.ts";
@@ -37,10 +46,17 @@ let rex: {
   cantClose?: string; // the ID of a tab Rex can't find to close, as when you just closed it
   background?: boolean; // the background program is running
   processes?: string[]; // the command lines of the other programs running
+  others?: string[]; // the command lines of other people's programs
+  installedIn?: string; // rex-bots's folder, so Rex can start it from a PATH that has it
+  cantLoad?: string; // why Rex can't load a config file it's asked to check
   old?: boolean; // Rex is from before it could start Claude this way
   error?: string;
   starting?: PromiseWithResolvers<void>;
 };
+// The background programs Rex started, by PID, with the first line of the rex-bots.lua each was
+// started from.
+let programs: Map<string, string>;
+let nextPid: number;
 let calls: (readonly string[])[];
 let check: () => unknown;
 let screen: Awaited<ReturnType<typeof createTestRenderer>>;
@@ -88,16 +104,25 @@ const run: Run = async (argv) => {
     return ok({ records: [{ state, app, effective_app: app }] });
   }
   if (command === "rex config check --json") return ok({ path: inHome("rex/init.lua") });
+  if (command.startsWith("rex config check ") && rex.cantLoad) {
+    const report = { diagnostics: [{ severity: "error", message: rex.cantLoad }] };
+    return {
+      code: 1,
+      stdout: JSON.stringify(report),
+      stderr: "Error: the configuration has errors",
+    };
+  }
   // An old Rex doesn't know the flag that gives Claude its PATH.
   if (rex.old && command === "rex version")
     return { code: 0, stdout: "rex 0.1.0-preview.25\ncommit: abc\n", stderr: "" };
   if (rex.old && argv.includes("--env"))
     return { code: 2, stdout: "", stderr: "Error: unknown flag: --env\n\nUsage:\n" };
   if (argv[0] === "pgrep") {
-    const running = [...(rex.background ? ["rex-bots background"] : []), ...(rex.processes ?? [])];
-    const found = running.some((commandLine) => new RegExp(argv.at(-1) ?? "").test(commandLine));
-    return { code: found ? 0 : 1, stdout: "", stderr: "" };
+    const found = running(argv).filter(({ line }) => new RegExp(argv.at(-1) ?? "").test(line));
+    const pids = found.map(({ pid }) => `${pid}\n`).join("");
+    return { code: found.length ? 0 : 1, stdout: pids, stderr: "" };
   }
+  if (argv[0] === "kill") return stop(argv.at(-1) ?? "");
   if (rex.starting) {
     rex.starting.resolve();
     return new Promise(() => {}); // never finishes
@@ -110,8 +135,46 @@ const run: Run = async (argv) => {
     return openTab(argv[3] ?? "", argv.includes("--json"));
   }
   if (command.startsWith("rex window close ")) return closeTabs(argv.slice(3));
+  if (command === "rex config reload") reloadConfig();
   return ok({});
 };
+
+// The programs running, by PID, and each one's command line. pgrep counts other people's only
+// when it isn't told whose to look for.
+function running(argv: readonly string[]) {
+  const mine = argv[argv.indexOf("-U") + 1] === String(userInfo().uid);
+  const others = mine
+    ? []
+    : (rex.others ?? []).map((line, at) => ({ pid: String(800 + at), line }));
+  return [
+    ...(rex.background ? [{ pid: "40", line: "rex-bots background" }] : []),
+    ...[...programs.keys()].map((pid) => ({ pid, line: "rex-bots background" })),
+    ...(rex.processes ?? []).map((line, at) => ({ pid: String(900 + at), line })),
+    ...others,
+  ];
+}
+
+function stop(pid: string) {
+  if (pid === "40") rex.background = false;
+  else if (!programs.delete(pid))
+    return { code: 1, stdout: "", stderr: `kill: ${pid}: No such process` };
+  return { code: 0, stdout: "", stderr: "" };
+}
+
+// Rex runs rex-bots.lua when init.lua loads it. Unless the program that starts bots is running,
+// the file starts it with the PATH saved there, which works only when rex-bots is on that PATH.
+function reloadConfig() {
+  const [init, addon] = [inHome("rex/init.lua"), inHome("rex/rex-bots.lua")];
+  if (!existsSync(init) || !existsSync(addon)) return;
+  if (!readFileSync(init, "utf8").includes('require("rex-bots")')) return;
+  const lua = readFileSync(addon, "utf8");
+  const saved: string = JSON.parse(lua.match(/PATH = ("(?:[^"\\]|\\.)*")/)?.[1] ?? '""');
+  if (!lua.includes("exec rex-bots background") || !rex.installedIn) return;
+  if (!saved.split(":").includes(rex.installedIn)) return;
+  const uid = String(userInfo().uid);
+  if (running(["-U", uid]).some(({ line }) => new RegExp(RUNNING).test(line))) return;
+  programs.set(String(nextPid++), lua.split("\n")[0] ?? "");
+}
 
 // A new tab in the Bots session. Rex prints its ID, or with --json, what it made.
 function openTab(label: string, json: boolean) {
@@ -155,7 +218,8 @@ const follow =
     };
   };
 
-async function open({ addable = false, width = 100 } = {}) {
+// path: the PATH of the terminal the list was opened from.
+async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/bin' } = {}) {
   screen = await createTestRenderer({ width, height: 30 });
   const every = (act: () => unknown) => {
     check = act;
@@ -169,7 +233,7 @@ async function open({ addable = false, width = 100 } = {}) {
     now: () => now,
     every,
     addable,
-    path: '/opt/it"s/bin:/usr/bin',
+    path,
     report: (status) => {
       statuses.push(status);
     },
@@ -257,12 +321,14 @@ async function background({ claude = "/bin/claude" as string | null } = {}) {
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "rex-bots-"));
   mkdirSync(join(home, ".config/rex-bots"), { recursive: true });
-  [now, rex, calls, statuses, followers] = [
+  [now, rex, calls, statuses, followers, programs, nextPid] = [
     at(4, 8),
     { apps: 1, session: true, tabs: {}, closed: [] },
     [],
     [],
     new Map(),
+    new Map(),
+    100,
   ];
   writeBot("github.md", bot("Check GitHub"));
   await open();
@@ -901,6 +967,141 @@ describe("adding the list to Rex", () => {
     expect(existsSync(inHome("rex/init.lua"))).toBe(false);
   });
 });
+
+describe("a new version of the list", () => {
+  const ADDON = "rex/rex-bots.lua";
+  const OLD_PATH = '/opt/homebrew/bin:/Users/me/it"s bin'; // the terminal's when you added it
+  const firstLine = () => read(ADDON).split("\n")[0] ?? "";
+  const savedPath = (lua: string) => lua.match(/PATH = ("(?:[^"\\]|\\.)*")/)?.[1];
+  const kills = () => calls.filter(([program]) => program === "kill");
+  const reloads = () => calls.filter((argv) => argv.join(" ") === "rex config reload");
+  const checks = () =>
+    calls.filter((argv) => argv.join(" ") === `rex config check --json ${inHome(ADDON)}`);
+  const sayingRunning = "Bots start while the Rex app is open.";
+
+  // Added to Rex by an older version, from a terminal with OLD_PATH, and Rex runs that version's
+  // program to start bots.
+  async function addedByOlderVersion() {
+    screen.renderer.destroy();
+    await open({ addable: true, path: OLD_PATH });
+    await click("Add to Rex");
+    const older = read(ADDON).replace(
+      /^-- Written by rex-bots dev /,
+      "-- Written by rex-bots 0.0.9 ",
+    );
+    writeFileSync(inHome(ADDON), older);
+    programs.set("41", older.split("\n")[0] ?? "");
+    rex.installedIn = "/opt/homebrew/bin";
+    screen.renderer.destroy();
+    calls = [];
+    return older;
+  }
+  // This version's list, opened from a terminal with this PATH.
+  const upgraded = (path = "/usr/local/elsewhere:/bin") => open({ addable: true, path });
+
+  it("writes rex-bots.lua again, and Rex swaps the program that starts bots for this one", async () => {
+    await addedByOlderVersion();
+    await upgraded();
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    expect(kills()).toEqual([["kill", "41"]]);
+    expect([...programs.values()]).toEqual([firstLine()]); // exactly one, from the new file
+    const stopped = calls.indexOf(kills()[0] ?? []);
+    expect(calls.indexOf(checks()[0] ?? [])).toBeLessThan(stopped);
+    expect(calls.indexOf(reloads().at(-1) ?? [])).toBeGreaterThan(stopped);
+    expect(await frame()).toContain(sayingRunning);
+  });
+
+  it("keeps the PATH saved in the file as it stands, not the terminal's", async () => {
+    const older = await addedByOlderVersion();
+    await upgraded();
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    expect(savedPath(read(ADDON))).toBe(savedPath(older));
+    expect(read(ADDON)).not.toContain("/usr/local/elsewhere");
+    expect([...programs.values()]).toEqual([firstLine()]); // Rex found rex-bots on the saved PATH
+  });
+
+  it("changes nothing when the file is this version's, whatever the terminal's PATH", async () => {
+    rex.installedIn = "/opt/homebrew/bin";
+    screen.renderer.destroy();
+    await open({ addable: true, path: OLD_PATH });
+    await click("Add to Rex");
+    expect(programs.size).toBe(1);
+    const past = new Date(2026, 0, 1);
+    utimesSync(inHome(ADDON), past, past);
+    const [before, running] = [readFileSync(inHome(ADDON)), [...programs]];
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect(readFileSync(inHome(ADDON)).equals(before)).toBe(true);
+    expect(statSync(inHome(ADDON)).mtime).toEqual(past);
+    expect([reloads(), kills()]).toEqual([[], []]);
+    expect([...programs]).toEqual(running);
+  });
+
+  it("stops only your own programs that start bots, each by its PID", async () => {
+    await addedByOlderVersion();
+    programs.set("42", "-- Written by rex-bots 0.0.8 when you added it to Rex.");
+    rex.processes = ["/bin/zsh -c pgrep -fl 'rex-bots background'", "rex-bots", "rex-bots list"];
+    rex.others = ["rex-bots background"];
+    await upgraded();
+    expect(kills()).toEqual([
+      ["kill", "41"],
+      ["kill", "42"],
+    ]);
+    expect([...programs.values()]).toEqual([firstLine()]);
+  });
+
+  it("puts the old file back, and leaves the old program running, when Rex can't load it", async () => {
+    const older = await addedByOlderVersion();
+    rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";
+    await upgraded();
+    expect(readFileSync(inHome(ADDON)).equals(Buffer.from(older))).toBe(true);
+    expect([reloads(), kills()]).toEqual([[], []]);
+    expect([...programs.keys()]).toEqual(["41"]);
+    const shown = await frame();
+    expect(shown).toContain("rex-bots.lua in Rex's config wasn't updated. Rex: rex-bots.lua:40:");
+    expect(shown).toContain(sayingRunning);
+  });
+
+  it("writes nothing and stops nothing while the list isn't added to Rex", async () => {
+    const older = await addedByOlderVersion();
+    writeFileSync(inHome("rex/init.lua"), "-- the require line was taken out\n");
+    await upgraded();
+    expect(read(ADDON)).toBe(older);
+    expect([reloads(), kills()]).toEqual([[], []]);
+  });
+
+  it("does none of this when it's run from source", async () => {
+    const older = await addedByOlderVersion();
+    await open({ addable: false, path: OLD_PATH });
+    expect(read(ADDON)).toBe(older);
+    expect([reloads(), kills()]).toEqual([[], []]);
+  });
+
+  it("replaces a file from before bots started without the list, and Rex starts them", async () => {
+    mkdirSync(inHome("rex"));
+    writeFileSync(inHome("rex/init.lua"), 'require("rex-bots")\n');
+    writeFileSync(inHome(ADDON), BEFORE_BACKGROUND);
+    rex.installedIn = "/opt/homebrew/bin";
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded(OLD_PATH);
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    expect(kills()).toEqual([]);
+    expect([...programs.values()]).toEqual([firstLine()]); // Rex found rex-bots on the list's PATH
+    expect(await frame()).toContain(sayingRunning);
+  });
+});
+
+// rex-bots.lua as the first version wrote it, with no program that starts bots, so no PATH.
+const BEFORE_BACKGROUND = `-- Written by rex-bots when you clicked "Add". To undo it, delete this file and the
+-- require("rex-bots") line in init.lua, then run: rex config reload
+
+local LABEL = "Bots"
+
+-- Brings the list back after the Rex server restarts.
+rex.set("resume.trust.rex-bots", { command = { "rex-bots" }, detect = true })
+`;
 
 // What the program prints and exits with, run as a person runs it, outside Rex.
 async function program(args: readonly string[], env: Record<string, string> = {}) {

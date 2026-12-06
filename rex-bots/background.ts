@@ -1,7 +1,7 @@
 // Starts bots that are due with no list on screen, for as long as Rex's server runs.
 
 import { userInfo } from "node:os";
-import { explain, type Run } from "../shared/program.ts";
+import { explain, Failure, type Run } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
 import { type Computer, checkBots } from "./check.ts";
 import { BOTS_SESSION, findBotsSession } from "./claude.ts";
@@ -13,10 +13,29 @@ import type { Every } from "./start.tsx";
 export const RUNNING = "^([^ ]*/)?rex-bots background$";
 const LIST_RUNNING = "^([^ ]*/)?rex-bots$"; // the list's, in the same way
 
-const running = async (run: Run, pattern: string) =>
-  (await run(["pgrep", "-U", String(userInfo().uid), "-f", pattern])).code === 0;
+// Only this user's programs, whose whole command line matches the pattern.
+const pgrep = (run: Run, pattern: string) =>
+  run(["pgrep", "-U", String(userInfo().uid), "-f", pattern]);
+const running = async (run: Run, pattern: string) => (await pgrep(run, pattern)).code === 0;
 
 export const isRunning = (run: Run) => running(run, RUNNING);
+
+// The PIDs of the programs that start bots.
+export async function findRunning(run: Run) {
+  const { stdout } = await pgrep(run, RUNNING);
+  return stdout.split("\n").filter((line) => /^\d+$/.test(line));
+}
+
+// Stops each of these programs by its PID, and waits until they've gone, for at most 5 seconds.
+export async function stopRunning(run: Run, pids: readonly string[]) {
+  await Promise.all(pids.map((pid) => run(["kill", pid])));
+  for (let tries = 0; tries < 50; tries++) {
+    const left = await findRunning(run);
+    if (!pids.some((pid) => left.includes(pid))) return;
+    await Bun.sleep(100);
+  }
+  throw new Failure("The program that started bots before didn't stop.");
+}
 
 const LIST_LABEL = "Bots"; // what Rex's palette action looks for
 

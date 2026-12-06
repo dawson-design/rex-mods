@@ -88,6 +88,15 @@ export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
   return true;
 }
 
+// What the mod's file beside init.lua holds, as it stands, so a mod can carry something saved
+// there over to the lua it writes next. null when the mod isn't added to Rex, Rex doesn't say
+// where its config is, or there's no file. Reads mod.name only.
+export async function readAddon(run: Run, mod: Mod): Promise<string | null> {
+  const init = await configPath(run);
+  if (init === null || !loadsFrom(init, mod)) return null;
+  return read(addonPath(init, mod));
+}
+
 const Checked = z.object({
   diagnostics: z.array(z.object({ severity: z.string(), message: z.string() })),
 });
