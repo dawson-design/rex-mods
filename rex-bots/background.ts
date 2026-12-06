@@ -3,6 +3,7 @@
 import { userInfo } from "node:os";
 import { explain, giveUpAfter, type Run } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
+import { VERSION } from "../shared/version.ts";
 import { ASKED_WAIT_MS, type Computer, checkBots, REX_ANSWER_MS } from "./check.ts";
 import { BOTS_SESSION, findBotsSession } from "./claude.ts";
 import { oneStartAtATime, readRuns, recordProgram, saveRuns } from "./files.ts";
@@ -92,7 +93,7 @@ export async function startInBackground(
   told: Promise<unknown> = new Promise(() => {}),
 ) {
   try {
-    recordProgram(computer.home, String(process.pid));
+    recordProgram(computer.home, { pid: String(process.pid), version: VERSION });
   } catch (e) {
     console.error(explain(e)); // an upgrade may take it for an old program, and swap it
   }

@@ -178,28 +178,34 @@ export function forgetOpening(home: string) {
   rmSync(openingPath(home), { force: true });
 }
 
+/** The program that starts bots, by its PID, and its version, as it recorded itself. */
+export type Program = Readonly<{ pid: string; version: string }>;
+
 /**
- * Records the PID of the program that starts bots as it starts, over the last one's, so an
- * upgrade can tell it from a program Rex started before rex-bots.lua last changed.
+ * Records the program that starts bots as it starts, over the last one, so an upgrade can tell
+ * it from a program Rex started before rex-bots.lua last changed, and an older version's list
+ * from a newer version's program.
  * @param home the person's home folder.
- * @param pid the program's PID.
+ * @param program the program's PID and version.
  * @throws an error from the file system when the file can't be written.
  */
-export function recordProgram(home: string, pid: string) {
+export function recordProgram(home: string, { pid, version }: Program) {
   const path = programPath(home);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, pid);
+  writeFileSync(path, `${pid} ${version}`);
 }
 
 /**
- * The PID the program that starts bots last recorded.
+ * The program that starts bots, as it last recorded itself.
  * @param home the person's home folder.
- * @returns the PID, or null when no program has recorded one since rex-bots.lua last changed.
+ * @returns the program, or null when none has recorded itself since rex-bots.lua last changed,
+ * or the file doesn't say.
  * @throws an error from the file system when the file is there but can't be read.
  */
-export function recordedProgram(home: string) {
+export function recordedProgram(home: string): Program | null {
   try {
-    return readFileSync(programPath(home), "utf8").trim();
+    const [, pid, version] = readFileSync(programPath(home), "utf8").match(/^(\d+) (\S+)$/) ?? [];
+    return pid && version ? { pid, version } : null;
   } catch (e) {
     if (errorCode(e) === "ENOENT") return null;
     throw e;

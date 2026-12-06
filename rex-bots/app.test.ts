@@ -255,7 +255,8 @@ function reloadConfig() {
   const startIt = () => {
     const pid = String(nextPid++);
     programs.set(pid, lua.split("\n")[0] ?? "");
-    const record = () => recordProgram(home, pid); // as the program does when it starts
+    const version = lua.match(/^-- Written by rex-bots (\S+) /)?.[1] ?? "dev";
+    const record = () => recordProgram(home, { pid, version }); // as the program does as it starts
     if (rex.recording) void rex.recording.then(record);
     else record();
   };
@@ -2105,6 +2106,17 @@ describe("a new version of the list", () => {
       expect(await (await addonOf("0.9.0")).update()).toBe("unchanged");
       expect(read(ADDON)).toBe(before);
       expect([reloads(), kills()]).toEqual([[], []]);
+    });
+
+    // As when you've gone back to the older version, and Rex has started it since.
+    it("writes the older one's file once Rex runs the older one's program", async () => {
+      await addedBy("0.10.0");
+      const [pid = ""] = [...programs.keys()];
+      recordProgram(home, { pid, version: "0.9.0" });
+      expect(await (await addonOf("0.9.0")).update()).toBe("updated");
+      expect(firstLine()).toStartWith("-- Written by rex-bots 0.9.0 ");
+      expect(kills()).toEqual([["kill", pid]]);
+      expect([...programs.values()]).toEqual([firstLine()]);
     });
 
     it("replaces an older version's file, and swaps its program", async () => {
