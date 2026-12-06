@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { errorCode, Failure, firstLine, type Run, readJson } from "../program.ts";
+import { errorCode, explain, Failure, firstLine, type Run, readJson } from "../program.ts";
 import { rexWith } from "./command.ts";
 
 export type Addon = Readonly<{ isAdded: () => Promise<boolean>; add: () => Promise<void> }>;
@@ -22,12 +22,23 @@ async function configPath(run: Run) {
 
 const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 
+const cantChange = (path: string, e: unknown) =>
+  new Failure(`${path} can't be changed (${errorCode(e)}).`);
+
 function save(path: string, text: string | Uint8Array) {
   try {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   } catch (e) {
-    throw new Failure(`${path} can't be changed (${errorCode(e)}).`);
+    throw cantChange(path, e);
+  }
+}
+
+function remove(path: string) {
+  try {
+    rmSync(path);
+  } catch (e) {
+    throw cantChange(path, e);
   }
 }
 
@@ -63,10 +74,18 @@ async function loadFrom(run: Run, init: string, line: string) {
   await reloadOrPutBack(run, init, before);
 }
 
-// before: what the file held, or null when there was none.
-function putBack(path: string, before: string | Uint8Array | null) {
-  if (before === null) rmSync(path);
-  else save(path, before);
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+// Puts the file back as it was, after Rex turned the change down for why. before: what it held,
+// or null when there was none. When it can't, throws a Failure that gives both reasons, so the
+// one Rex gave isn't lost.
+function putBack(path: string, before: string | Uint8Array | null, why: unknown) {
+  try {
+    if (before === null) remove(path);
+    else save(path, before);
+  } catch (e) {
+    throw new Failure(`${sentence(explain(why))} The old file couldn't be put back: ${explain(e)}`);
+  }
 }
 
 // Has Rex reload its config with the file as it now is. When Rex can't, the file goes back to
@@ -75,7 +94,7 @@ async function reloadOrPutBack(run: Run, path: string, before: string | Uint8Arr
   try {
     await rexWith(run)("config", "reload");
   } catch (e) {
-    putBack(path, before);
+    putBack(path, before, e);
     await run(["rex", "config", "reload"]);
     throw e;
   }
@@ -129,7 +148,7 @@ async function checkOrPutBack(run: Run, addon: string, before: Uint8Array | null
     const error = await loadError(run, addon);
     if (error !== null) throw new Failure(`Rex: ${error}`);
   } catch (e) {
-    putBack(addon, before);
+    putBack(addon, before, e);
     throw e;
   }
 }

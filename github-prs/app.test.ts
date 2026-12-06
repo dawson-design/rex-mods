@@ -83,6 +83,7 @@ let rex: {
   error?: string;
   checkError?: string; // what Rex says about a file it can't load
   checkHeld?: PromiseWithResolvers<void>; // holds Rex's answer about a file it's asked to check
+  checking?: () => void; // what else happens while Rex checks a file
   signInError?: string; // what Rex says when it can't open the tab for signing in
   waitError?: string; // what Rex says when it can't wait for that tab to close
   claude?: string;
@@ -122,7 +123,10 @@ const run: Run = async (argv) => {
   if (command.startsWith("gh auth status") && github.authError)
     return { code: 1, stdout: "", stderr: github.authError };
   if (command.startsWith("gh auth status")) return ok(JSON.stringify({ hosts: github.accounts }));
-  if (command.startsWith("rex config check --json /")) await rex.checkHeld?.promise;
+  if (command.startsWith("rex config check --json /")) {
+    await rex.checkHeld?.promise;
+    rex.checking?.();
+  }
   // As Rex does, the error is in the report, and stderr only says there was one.
   if (command.startsWith("rex config check --json /") && rex.checkError) {
     const diagnostics = [{ severity: "error", message: rex.checkError }];
@@ -1186,6 +1190,16 @@ describe("the list's file in Rex's config", () => {
     expect(await frame()).toContain("Rex: github-prs.lua:12: unexpected symbol near 'end'");
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
     expect(reloaded()).toBe(false);
+  });
+
+  it("says why Rex turned the new one down, and that it couldn't be put back", async () => {
+    asAdded(OLD);
+    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    rex.checking = () => chmodSync(addonLua(), 0o444);
+    await reopen({ addable: true });
+    const shown = (await frame()).replace(/\s+/g, " "); // as one line: the path's length sets the wrapping
+    expect(shown).toContain("Rex: github-prs.lua:12: unexpected symbol near 'end'");
+    expect(shown).toContain("github-prs.lua can't be changed (EACCES).");
   });
 
   it("is put back as it was when Rex can't reload with the new one, and tried again next time", async () => {
