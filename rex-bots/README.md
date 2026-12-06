@@ -8,7 +8,7 @@ Starts Claude on a schedule in [Rex](https://www.superlogical.com/rex), such as 
 brew install dawson-design/tap/rex-bots
 ```
 
-Bots need [Claude Code](https://claude.com/claude-code) and Rex Server 1.0.0 or newer. To see which Rex is running, run `rex server status` in a Rex terminal and read its `version:` line; after updating the Rex app, restart Rex so its new server runs. The 1.0.0 floor comes from Rex's changelog, which adds the `--env` flag the mods use; 1.0.0 itself hasn't been tried. On an older Rex, the list says it needs a newer one.
+Bots need [Claude Code](https://claude.com/claude-code) and Rex Server 0.1.0-preview.26 or newer. To see which Rex is running, run `rex server status` in a Rex terminal and read its `version:` line. After updating the Rex app, restart Rex so its new server runs. That oldest version comes from Rex's changelog, which adds the `--env` flag the mods use there; nobody has tried that version itself yet. On an older Rex, the list says it needs a newer one.
 
 Then run `rex-bots` in a Rex terminal to open the list of bots. With no bots yet, the list offers one to start with, named Check GitHub.
 
