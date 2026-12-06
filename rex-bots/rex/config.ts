@@ -1,6 +1,6 @@
 // What rex-bots adds to Rex's config, and how each new version of the list brings it up to date.
 
-import { statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { explain, Failure, type Run, readJson } from "../../shared/program.ts";
@@ -46,11 +46,11 @@ const luaString = (text: string) => `"${text.replace(/[\\"]/g, "\\$&").replace(/
 // background program has none.
 const savedPath = (lua: string) => lua.match(/\bPATH = ("(?:[^"\\\n]|\\.)*")/)?.[1] ?? null;
 
-// path: a Lua string.
-const modWith = (path: string): Mod => ({
+// path: a Lua string. version: this program's.
+const modWith = (path: string, version: string): Mod => ({
   name: "rex-bots",
   label: "Bots",
-  lua: ADDON.replace("@VERSION@", () => VERSION)
+  lua: ADDON.replace("@VERSION@", () => version)
     .replaceAll("@RUNNING@", () => RUNNING)
     .replace('"@PATH@"', () => path),
 });
@@ -70,6 +70,25 @@ async function write(run: Run, mod: Mod) {
     throw new Failure(`rex-bots.lua in Rex's config wasn't updated. ${explain(e)}`);
   }
 }
+
+// The version that wrote rex-bots.lua, or null for a file from before rex-bots said which.
+const writtenBy = (lua: string) => lua.match(/^-- Written by rex-bots (\S+) when /)?.[1] ?? null;
+
+const RELEASE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+// Whether version a is newer than version b, by their numbers. "dev", a program built without a
+// version, is newer than any release, and anything else that isn't a release is older.
+function isNewer(a: string | null, b: string) {
+  if (a === null || a === b || b === "dev") return false;
+  if (a === "dev") return true;
+  if (!RELEASE.test(a)) return false;
+  return !RELEASE.test(b) || Bun.semver.order(a, b) > 0;
+}
+
+// Two versions can be installed, and each list brings what's added to Rex up to date as it
+// starts, so an older one leaves a newer one's file as it is.
+const isNewerThan = (file: string, version: string) =>
+  existsSync(file) && isNewer(writtenBy(readFileSync(file, "utf8")), version);
 
 // rex-bots.lua beside Rex's init.lua, while the list is added to Rex, or null.
 async function addedFile(run: Run, addon: Addon) {
@@ -91,10 +110,10 @@ async function oldPrograms(run: Run, home: string, file: string) {
 // Rex starts the background program when it loads its config, but not while one is running, so
 // an old one is stopped once Rex has the new file, and Rex loads it again. One that didn't stop
 // before, or wasn't stopped as Rex couldn't reload, is stopped at the list's next start.
-async function update(run: Run, mod: Mod, { home, sleep }: Where): Promise<Updated> {
+async function update(run: Run, mod: Mod, { home, sleep, version }: Where): Promise<Updated> {
   const file = await addedFile(run, createAddon(run, mod));
   if (!file) return "unchanged";
-  const wrote = await write(run, mod);
+  const wrote = !isNewerThan(file, version) && (await write(run, mod));
   const old = await oldPrograms(run, home, file);
   if (!wrote && old.length === 0) return "unchanged";
   if (old.length === 0) return "updated";
@@ -106,26 +125,28 @@ async function update(run: Run, mod: Mod, { home, sleep }: Where): Promise<Updat
 }
 
 // home: the person's home folder, where the program that starts bots records its PID. sleep:
-// waits while the old program stops.
-type Where = Readonly<{ home: string; sleep: Sleep }>;
+// waits while the old program stops. version: this program's.
+type Where = Readonly<{ home: string; sleep: Sleep; version: string }>;
 
 /**
  * What rex-bots adds to Rex's config, and how to bring it up to date.
  * @param run runs rex, pgrep and kill.
  * @param path the list's own PATH. The PATH saved when the list was added stays, so where you
  * open the list from changes nothing.
- * @param where the person's home folder, and how to wait while an old program stops.
+ * @param where the person's home folder, how to wait while an old program stops, and this
+ * program's version, which tests can change.
  * @returns the addon, which reads Rex's config again each time it's asked.
  */
 export async function rexBotsAddon(
   run: Run,
   path: string,
-  { home, sleep = Bun.sleep }: Readonly<{ home: string; sleep?: Sleep | undefined }>,
+  options: Readonly<{ home: string; sleep?: Sleep | undefined; version?: string }>,
 ): Promise<RexBotsAddon> {
-  const own = modWith(luaString(path));
+  const { home, sleep = Bun.sleep, version = VERSION } = options;
+  const own = modWith(luaString(path), version);
   const saved = savedPath((await readAddon(run, own)) ?? "");
-  const mod = saved ? modWith(saved) : own;
+  const mod = saved ? modWith(saved, version) : own;
   const addon = createAddon(run, mod);
-  const where = { home, sleep };
+  const where = { home, sleep, version };
   return { ...addon, state: () => stateOf(run, mod), update: () => update(run, mod, where) };
 }

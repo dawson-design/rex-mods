@@ -19,6 +19,7 @@ import { type Run, runProgram, TIMED_OUT } from "../shared/program.ts";
 import { RUNNING, startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
 import { recordProgram } from "./files.ts";
+import { rexBotsAddon } from "./rex/config.ts";
 import type { Report } from "./rex/status.ts";
 import { start } from "./start.tsx";
 import type { Follow } from "./watch.ts";
@@ -1981,6 +1982,46 @@ describe("a new version of the list", () => {
     await upgraded();
     expect(kills()).toEqual([["kill", "41"]]);
     expect(await frame()).toContain("the old program that starts bots didn't stop.");
+  });
+
+  // Two versions can be installed, such as one from brew and one in ~/.local/bin, and each list
+  // that opens brings what's added to Rex up to date. This test's list is dev, which is newest.
+  describe("when another version is installed too", () => {
+    const addonOf = (version: string) =>
+      rexBotsAddon(run, OLD_PATH, { home, sleep: async () => {}, version });
+
+    // Added to Rex by this version, and Rex runs its program, started from the file.
+    async function addedBy(version: string) {
+      rex.installedIn = "/opt/homebrew/bin";
+      screen.renderer.destroy();
+      await open({ addable: true, path: OLD_PATH });
+      await click("Add to Rex");
+      const lua = read(ADDON).replace(
+        /^-- Written by rex-bots dev /,
+        `-- Written by rex-bots ${version} `,
+      );
+      writeFileSync(inHome(ADDON), lua);
+      programs.clear();
+      await run(["rex", "config", "reload"]);
+      calls = [];
+    }
+
+    it("leaves a newer version's file, and the program Rex started from it, as they are", async () => {
+      await addedBy("0.10.0");
+      const before = read(ADDON);
+      expect(await (await addonOf("0.9.0")).update()).toBe("unchanged");
+      expect(read(ADDON)).toBe(before);
+      expect([reloads(), kills()]).toEqual([[], []]);
+    });
+
+    it("replaces an older version's file, and swaps its program", async () => {
+      await addedBy("0.9.0");
+      const running = [...programs.keys()];
+      expect(await (await addonOf("0.10.0")).update()).toBe("updated");
+      expect(firstLine()).toStartWith("-- Written by rex-bots 0.10.0 ");
+      expect(kills()).toEqual(running.map((pid) => ["kill", pid]));
+      expect([...programs.values()]).toEqual([firstLine()]);
+    });
   });
 
   it("leaves alone the program Rex started from the file as it is now", async () => {
