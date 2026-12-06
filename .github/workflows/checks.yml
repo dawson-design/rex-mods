@@ -1,8 +1,11 @@
 name: Checks
 
-# Lints, typechecks and tests both mods on each push to a pull request.
+# Lints, typechecks and tests both mods on each push to a pull request, and on main after each
+# merge, since two PRs that pass alone can break main together.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions: {}
 
