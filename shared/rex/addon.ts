@@ -60,11 +60,22 @@ export const createAddon = (run: Run, mod: Mod): Addon => ({
 async function loadFrom(run: Run, init: string, line: string) {
   const before = read(init);
   save(init, `${line}\n${before ?? ""}`);
+  await reloadOrPutBack(run, init, before);
+}
+
+// before: what the file held, or null when there was none.
+function putBack(path: string, before: string | Uint8Array | null) {
+  if (before === null) rmSync(path);
+  else save(path, before);
+}
+
+// Has Rex reload its config with the file as it now is. When Rex can't, the file goes back to
+// what it held, and Rex reloads that, if it can.
+async function reloadOrPutBack(run: Run, path: string, before: string | Uint8Array | null) {
   try {
     await rexWith(run)("config", "reload");
   } catch (e) {
-    if (before === null) rmSync(init);
-    else save(init, before);
+    putBack(path, before);
     await run(["rex", "config", "reload"]);
     throw e;
   }
@@ -74,8 +85,9 @@ async function loadFrom(run: Run, init: string, line: string) {
 // holds something else, as after an upgrade, then has Rex reload its config. Does nothing when
 // the mod isn't added, or Rex doesn't say where its config is. Call it from the installed
 // program only, as with add. Resolves with whether it wrote the file. Throws a Failure that says
-// why when Rex can't load the new file, which is then put back as it was, byte for byte, without
-// a reload, or when the file can't be written or Rex can't reload.
+// why when the file can't be written, or when Rex can't load the new file or reload with it. The
+// file is then put back as it was, byte for byte, so the next start tries again; Rex reloads it
+// only when the reload was what failed.
 export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
   const init = await configPath(run);
   if (init === null || !loadsFrom(init, mod)) return false;
@@ -84,7 +96,7 @@ export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
   if (before?.equals(Buffer.from(mod.lua))) return false;
   save(addon, mod.lua);
   await checkOrPutBack(run, addon, before);
-  await rexWith(run)("config", "reload");
+  await reloadOrPutBack(run, addon, before);
   return true;
 }
 
@@ -117,8 +129,7 @@ async function checkOrPutBack(run: Run, addon: string, before: Uint8Array | null
     const error = await loadError(run, addon);
     if (error !== null) throw new Failure(`Rex: ${error}`);
   } catch (e) {
-    if (before === null) rmSync(addon);
-    else save(addon, before);
+    putBack(addon, before);
     throw e;
   }
 }

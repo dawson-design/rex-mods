@@ -1188,6 +1188,18 @@ describe("the list's file in Rex's config", () => {
     expect(reloaded()).toBe(false);
   });
 
+  it("is put back as it was when Rex can't reload with the new one, and tried again next time", async () => {
+    asAdded(OLD);
+    rex.error = `error: github-prs.lua:64: action "github_prs" is already defined`;
+    await reopen({ addable: true });
+    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated. Rex: error:");
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
+    delete rex.error;
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+  });
+
   it("says it wasn't updated until you've seen that, whatever refreshes come", async () => {
     asAdded(OLD);
     rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
