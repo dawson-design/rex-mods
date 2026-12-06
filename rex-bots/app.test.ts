@@ -391,14 +391,9 @@ async function background({
   return { tickAt, tick: () => act(), ended, ticking: () => ticking };
 }
 
-// Another rex-bots program, as a process of its own, in the middle of starting a bot.
-async function anotherStarting() {
-  const files = join(import.meta.dir, "files.ts");
-  const code = `import { oneStartAtATime } from ${JSON.stringify(files)};
-    await oneStartAtATime(process.env.HOME, 0, async () => {
-      console.log("starting");
-      await new Promise(() => {});
-    });`;
+// Another rex-bots program, as a process of its own, that runs this code, once the code has
+// printed "starting".
+async function anotherProgram(code: string) {
   const child = Bun.spawn([process.execPath, "-e", code], {
     env: { HOME: home, PATH: "/usr/bin:/bin" },
     stdout: "pipe",
@@ -408,6 +403,14 @@ async function anotherStarting() {
   }
   return child;
 }
+
+// Another rex-bots program in the middle of starting a bot.
+const anotherStarting = () =>
+  anotherProgram(`import { oneStartAtATime } from ${JSON.stringify(join(import.meta.dir, "files.ts"))};
+    await oneStartAtATime(process.env.HOME, 0, async () => {
+      console.log("starting");
+      await new Promise(() => {});
+    });`);
 
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "rex-bots-"));
@@ -917,6 +920,43 @@ describe("another program starting a bot", () => {
       other.kill("SIGKILL");
       await other.exited;
     }
+  });
+});
+
+describe("a program that stops while it starts a bot", () => {
+  // Another rex-bots program runs Check GitHub at 9:00, and is killed once it has asked Rex to
+  // open the bot's tab, as when you close the list's tab, or Rex's palette stops rex-bots run.
+  async function killedOpening() {
+    const other =
+      await anotherProgram(`import { runBot } from ${JSON.stringify(join(import.meta.dir, "check.ts"))};
+      const run = async (argv) => {
+        if (argv.includes("new")) {
+          console.log("starting");
+          await new Promise(() => {});
+        }
+        return { code: 0, stdout: "{}", stderr: "" };
+      };
+      const now = () => new Date(${at(4, 9).getTime()});
+      await runBot({ run, home: process.env.HOME, claude: "/bin/claude", now }, "github.md");`);
+    other.kill("SIGKILL");
+    await other.exited;
+  }
+
+  it("counts the run once the bot's tab has opened, so the bot doesn't start again", async () => {
+    await killedOpening();
+    rex.tabs = { "Check GitHub": "idle" }; // Rex opened it anyway
+    await checkAt(new Date(2026, 11, 4, 9, 0, 30));
+    expect(started()).toEqual([]);
+    await checkAt(at(4, 9, 2));
+    expect(started()).toEqual([]);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]).toMatchObject({ lastRun: at(4, 9).toISOString(), error: null });
+  });
+
+  it("doesn't count the run when the bot's tab didn't open, so the bot still starts", async () => {
+    await killedOpening();
+    await checkAt(new Date(2026, 11, 4, 9, 0, 30));
+    expect(started()).toEqual(["Check GitHub"]);
   });
 });
 

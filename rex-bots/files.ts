@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import { errorCode, Failure, readJson } from "../shared/program.ts";
 import { parseBots } from "./bot.ts";
 import EXAMPLE from "./example/check-github.md" with { type: "text" };
@@ -23,6 +24,7 @@ const SKILL_FOLDERS = [".claude/skills/rex-bots", ".agents/skills/rex-bots"];
 const botsFolder = (home: string) => join(home, ".config/rex-bots");
 const runsPath = (home: string) => join(home, ".local/state/rex-bots/runs.json");
 const lockPath = (home: string) => join(home, ".local/state/rex-bots/starting.lock");
+const openingPath = (home: string) => join(home, ".local/state/rex-bots/opening.json");
 
 export function makeBotsFolder(home: string) {
   mkdirSync(botsFolder(home), { recursive: true });
@@ -69,11 +71,54 @@ export function readRuns(home: string): Runs {
   return (existsSync(path) && readJson(Runs, readFileSync(path, "utf8"))) || {};
 }
 
-export function saveRuns(home: string, runs: Runs) {
-  const path = runsPath(home);
+// Whoever reads the file finds it as it was or as it is now, never half written.
+function replaceFile(path: string, text: string) {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(`${path}.${process.pid}.tmp`, JSON.stringify(runs));
+  writeFileSync(`${path}.${process.pid}.tmp`, text);
   renameSync(`${path}.${process.pid}.tmp`, path);
+}
+
+export function saveRuns(home: string, runs: Runs) {
+  replaceFile(runsPath(home), JSON.stringify(runs));
+}
+
+// file: the bot's file. at: when it started. tabs: the IDs of the bot's tabs before it started.
+const Opening = z
+  .object({ file: z.string(), at: z.iso.datetime(), tabs: z.array(z.string()).readonly() })
+  .readonly();
+
+/** The bot a start is opening a tab for, which a later start looks for if this one stops. */
+export type Opening = z.infer<typeof Opening>;
+
+/**
+ * Notes the bot a start is about to open a tab for, so that if its program stops before it has
+ * saved the run, as when it's killed, the next start can tell whether the tab opened. Only a
+ * start that holds the lock, in oneStartAtATime, may note or forget one.
+ * @param home the person's home folder.
+ * @param opening the bot, when it started, and its tabs before.
+ * @throws an error from the file system when the note can't be written.
+ */
+export function noteOpening(home: string, opening: Opening) {
+  replaceFile(openingPath(home), JSON.stringify(opening));
+}
+
+/**
+ * The bot a start that stopped halfway was opening a tab for.
+ * @param home the person's home folder.
+ * @returns what noteOpening noted, or null when no start left one, or it can't be read.
+ */
+export function readOpening(home: string): Opening | null {
+  const path = openingPath(home);
+  return (existsSync(path) && readJson(Opening, readFileSync(path, "utf8"))) || null;
+}
+
+/**
+ * Forgets the bot a start was opening a tab for, once its run, or why it didn't start, is saved.
+ * @param home the person's home folder.
+ * @throws an error from the file system when the note is there but can't be removed.
+ */
+export function forgetOpening(home: string) {
+  rmSync(openingPath(home), { force: true });
 }
 
 // A start makes only a few rex calls one after another, and each gives up after 10 seconds, so a

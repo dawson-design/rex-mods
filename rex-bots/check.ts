@@ -6,7 +6,16 @@ import { explain, Failure, giveUpAfter, type Run, readJson } from "../shared/pro
 import { rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
-import { oneStartAtATime, readBots, readRuns, saveRuns } from "./files.ts";
+import {
+  forgetOpening,
+  noteOpening,
+  type Opening,
+  oneStartAtATime,
+  readBots,
+  readOpening,
+  readRuns,
+  saveRuns,
+} from "./files.ts";
 import { dueBot, justStarted, type Runs, recordError, recordRun, trackRuns } from "./schedule.ts";
 
 export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
@@ -59,20 +68,25 @@ async function check(given: Computer, asked: string | null): Promise<Checked> {
   return { at: now, files, runs: tracked, rex, activity, failed: false };
 }
 
-// The bots, their runs, and the Bots session with what Claude says in its tabs.
+// The bots, their runs, and the Bots session with its tabs and what Claude says in them.
 async function look({ run, home, now }: Computer, rex: RexState) {
   const session = rex === "stopped" ? null : await findBotsSession(run);
-  const activity: Activity = session ? await activityIn(run, session, readBots(home)) : new Map();
+  const tabs = session ? await botTabs(run, session, readBots(home)) : [];
   const files = readBots(home);
   const at = now();
-  return { session, activity, now: at, files, tracked: trackRuns(files, readRuns(home), at) };
+  const tracked = trackRuns(files, readRuns(home), at);
+  return { session, tabs, activity: activityOf(tabs), now: at, files, tracked };
 }
+type Looked = Awaited<ReturnType<typeof look>>;
 
-// The run is saved once the bot's tab is open, so a start that's stopped halfway isn't counted,
-// as when Rex's palette stops rex-bots run after 30 seconds. Nothing else starts a bot meanwhile.
+// The run is saved once the bot's tab is open, so a start that's stopped halfway before the tab
+// opens isn't counted, as when Rex's palette stops rex-bots run after 30 seconds. One stopped
+// after it opened is counted by the next start. Nothing else starts a bot meanwhile.
 async function start(computer: Computer, rex: RexState, asked: string | null): Promise<Checked> {
   const { home } = computer;
-  const { session, activity, now, files, tracked } = await look(computer, rex);
+  const looked = await look(computer, rex);
+  const { session, tabs, activity, now, files } = looked;
+  const tracked = countLeftOpening(home, rex, looked);
   const starting = files.flatMap((file) =>
     file.ok && justStarted(tracked[file.file], now) ? [file.bot.name] : [],
   );
@@ -81,10 +95,41 @@ async function start(computer: Computer, rex: RexState, asked: string | null): P
   const due = asked ? askedBot(files, { busy, starting }, asked, rex) : scheduled();
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
   if (!due) saveRuns(home, runs);
-  const error = due && (await open(computer, due.bot, session, () => saveRuns(home, runs)));
+  if (due) noteOpening(home, { file: due.file, at: now.toISOString(), tabs: idsOf(tabs, due) });
+  const saveRun = (kept: Runs) => {
+    saveRuns(home, kept);
+    forgetOpening(home); // as the run is saved
+  };
+  const error = due && (await open(computer, due.bot, session, () => saveRun(runs)));
   const saved = error ? recordError(runs, due.file, error) : runs;
-  if (error) saveRuns(home, saved);
+  if (error) saveRun(saved);
   return { at: now, files, runs: saved, rex, activity, failed: Boolean(error) };
+}
+
+// The IDs of the tabs a bot has in the Bots session.
+const idsOf = (tabs: readonly Tab[], { bot }: Readonly<{ bot: Bot }>) =>
+  tabs.filter(({ label }) => label === bot.name).map(({ id }) => id);
+
+// The runs, counting the run of a start that stopped halfway, as when its program was killed,
+// once the bot's tab it was opening is there, so the bot doesn't start twice. Its tabs can't be
+// seen while Rex's server is stopped, so it's left for a later start.
+function countLeftOpening(home: string, rex: RexState, { files, tabs, tracked }: Looked) {
+  const left = rex === "stopped" ? null : readOpening(home);
+  if (!left) return tracked;
+  const runs = countOpened(tracked, left, files, tabs);
+  saveRuns(home, runs);
+  forgetOpening(home);
+  return runs;
+}
+
+// A run saved since the start that stopped halfway is newer, and stays.
+function countOpened(runs: Runs, left: Opening, files: readonly BotFile[], tabs: readonly Tab[]) {
+  const found = files.find(({ file }) => file === left.file);
+  if (!found?.ok) return runs;
+  const opened = idsOf(tabs, found).some((id) => !left.tabs.includes(id));
+  const lastRun = runs[left.file]?.lastRun;
+  const newer = lastRun ? new Date(lastRun).getTime() >= new Date(left.at).getTime() : false;
+  return opened && !newer ? recordRun(runs, left.file, new Date(left.at)) : runs;
 }
 
 // busy: the names of bots whose last run hasn't finished, or has only just started.
@@ -152,15 +197,16 @@ function activityOf(tabs: readonly Tab[]): Activity {
   return activity;
 }
 
-async function activityIn(run: Run, session: string, files: readonly BotFile[]) {
+// The Bots session's tabs, with what Claude says in each of the bots'.
+function botTabs(run: Run, session: string, files: readonly BotFile[]) {
   const names = files.flatMap((file) => (file.ok ? [file.bot.name] : []));
-  return activityOf(await readTabs(run, (label) => names.includes(label), session));
+  return readTabs(run, (label) => names.includes(label), session);
 }
 
 // What Claude says in each bot's tabs, and nothing while there's no Bots session.
 export async function readActivity(run: Run, files: readonly BotFile[]): Promise<Activity> {
   const session = await findBotsSession(run);
-  return session ? activityIn(run, session, files) : new Map();
+  return session ? activityOf(await botTabs(run, session, files)) : new Map();
 }
 
 // Claude says it's idle while it waits for your next message, and also before it starts on its
