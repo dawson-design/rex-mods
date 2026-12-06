@@ -13,10 +13,33 @@ import type { Every } from "./start.tsx";
 export const RUNNING = "^([^ ]*/)?rex-bots background$";
 const LIST_RUNNING = "^([^ ]*/)?rex-bots$"; // the list's, in the same way
 
-const running = async (run: Run, pattern: string) =>
-  (await run(["pgrep", "-U", String(userInfo().uid), "-f", pattern])).code === 0;
+// Only this user's programs, whose whole command line matches the pattern.
+const pgrep = (run: Run, pattern: string) =>
+  run(["pgrep", "-U", String(userInfo().uid), "-f", pattern]);
+const running = async (run: Run, pattern: string) => (await pgrep(run, pattern)).code === 0;
 
 export const isRunning = (run: Run) => running(run, RUNNING);
+
+// The PIDs of the programs that start bots.
+export async function findRunning(run: Run) {
+  const { stdout } = await pgrep(run, RUNNING);
+  return stdout.split("\n").filter((line) => /^\d+$/.test(line));
+}
+
+// Waits this many milliseconds. Tests pass one that doesn't.
+export type Sleep = (ms: number) => Promise<unknown>;
+
+// Stops each of these programs by its PID, and waits until they've gone, for at most 5 seconds.
+// Resolves with whether they all stopped.
+export async function stopRunning(run: Run, pids: readonly string[], sleep: Sleep = Bun.sleep) {
+  await Promise.all(pids.map((pid) => run(["kill", pid])));
+  for (let tries = 0; tries < 50; tries++) {
+    const left = await findRunning(run);
+    if (!pids.some((pid) => left.includes(pid))) return true;
+    await sleep(100);
+  }
+  return false;
+}
 
 const LIST_LABEL = "Bots"; // what Rex's palette action looks for
 

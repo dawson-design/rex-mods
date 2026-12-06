@@ -24,6 +24,8 @@ The first time, the list asks whether to add bots to Rex. Press `y` to add them,
 
 Rex starts bots with the `PATH` your terminal had when you added them, and the palette runs `rex-bots` with it too. If `claude` or `rex-bots` moves later, undo this and add them again.
 
+Each new version of rex-bots writes `rex-bots.lua` again when the list starts, so it replaces changes you made to that file by hand. It keeps the `PATH`, and Rex swaps the program that starts bots for the new version's.
+
 ## Bots
 
 A bot is a Markdown file in `~/.config/rex-bots`:
@@ -73,7 +75,7 @@ Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude ha
 - Your bots, in `~/.config/rex-bots`.
 - When each bot last started, in `~/.local/state/rex-bots`.
 - A skill named `rex-bots`, in `~/.claude/skills` and `~/.agents/skills`, each time the list starts. The skill tells your agents how to make and run bots.
-- When you add bots to Rex, a file named `rex-bots.lua` beside Rex's `init.lua`, and a line in `init.lua` that loads it.
+- When you add bots to Rex, a file named `rex-bots.lua` beside Rex's `init.lua`, and a line in `init.lua` that loads it. Each new version of the list writes `rex-bots.lua` again, which replaces changes made by hand.
 
 To undo adding bots to Rex, delete `rex-bots.lua` and the `require("rex-bots")` line, then run `rex config reload`. The program that starts bots keeps running until Rex's server stops. To stop it now:
 

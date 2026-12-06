@@ -1,8 +1,7 @@
 // The list's state, and what each click does to it.
 
 import { batch, createSignal } from "solid-js";
-import { explain } from "../shared/program.ts";
-import type { Addon } from "../shared/rex/addon.ts";
+import { explain, Failure } from "../shared/program.ts";
 import { rexTooOld } from "../shared/rex/command.ts";
 import { isRunning } from "./background.ts";
 import {
@@ -16,6 +15,7 @@ import {
 } from "./check.ts";
 import { askClaude, askForBot } from "./claude.ts";
 import { addExample, installSkill, makeBotsFolder } from "./files.ts";
+import type { RexBotsAddon, Updated } from "./rex/config.ts";
 import { oneAtATime } from "./watch.ts";
 
 // What went wrong in the last click and the last check.
@@ -27,10 +27,25 @@ function startError(checked: Checked | null) {
   return checked.files.map((file) => whyNotStarted(checked, file)).find(Boolean) ?? null;
 }
 
+// The old program ignored being told to stop, so the remedy kills it.
+const OLD_PROGRAM_RUNNING =
+  "rex-bots.lua is up to date, but the old program that starts bots didn't stop. It runs until " +
+  "Rex's server stops. To swap it now, run: pkill -KILL -f '^rex-bots background$'; rex config reload";
+
+async function update(addon: RexBotsAddon) {
+  let updated: Updated;
+  try {
+    updated = await addon.update();
+  } catch (e) {
+    throw new Failure(`rex-bots.lua in Rex's config wasn't updated. ${explain(e)}`);
+  }
+  if (updated === "old program running") throw new Failure(OLD_PROGRAM_RUNNING);
+}
+
 export type List = ReturnType<typeof createList>;
 
 // addon: null when the list can't be added to Rex.
-export function createList(computer: Computer, addon: Addon | null) {
+export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const { home } = computer;
   const [checked, setChecked] = createSignal<Checked | null>(null);
   const [errors, setErrors] = createSignal<Errors>({ click: null, check: null });
@@ -78,7 +93,8 @@ export function createList(computer: Computer, addon: Addon | null) {
   }
 
   // Agents need the skill whether or not the list is added to Rex, and an upgrade can change
-  // it, so the installed program writes it again at each start.
+  // it, so the installed program writes it again at each start. An upgrade can change what's
+  // added to Rex too.
   async function load() {
     setTooOld(await rexTooOld(computer.run));
     if (!addon) return;
@@ -86,6 +102,7 @@ export function createList(computer: Computer, addon: Addon | null) {
     setOffering(!isAdded);
     setAdded(isAdded);
     installSkill(home);
+    if (isAdded) await update(addon);
   }
 
   // Rex was told to start bots, but the program that does it isn't there.

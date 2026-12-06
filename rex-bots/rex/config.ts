@@ -1,0 +1,59 @@
+// What rex-bots adds to Rex's config, and how each new version of the list brings it up to date.
+
+import type { Run } from "../../shared/program.ts";
+import {
+  type Addon,
+  createAddon,
+  type Mod,
+  readAddon,
+  updateAddon,
+} from "../../shared/rex/addon.ts";
+import { rexWith } from "../../shared/rex/command.ts";
+import { VERSION } from "../../shared/version.ts";
+import { findRunning, RUNNING, type Sleep, stopRunning } from "../background.ts";
+import ADDON from "./rex-bots.lua" with { type: "text" };
+
+// What an update did. "old program running": it wrote rex-bots.lua, but the program that
+// started bots before didn't stop, so Rex can't start this version's.
+export type Updated = "unchanged" | "updated" | "old program running";
+
+export type RexBotsAddon = Addon & Readonly<{ update: () => Promise<Updated> }>;
+
+const luaString = (text: string) => `"${text.replace(/[\\"]/g, "\\$&").replace(/\n/g, "\\n")}"`;
+
+// The PATH saved in rex-bots.lua, as the Lua string it's written as. A file from before the
+// background program has none.
+const savedPath = (lua: string) => lua.match(/\bPATH = ("(?:[^"\\\n]|\\.)*")/)?.[1] ?? null;
+
+// path: a Lua string.
+const modWith = (path: string): Mod => ({
+  name: "rex-bots",
+  label: "Bots",
+  lua: ADDON.replace("@VERSION@", () => VERSION)
+    .replace("@RUNNING@", () => RUNNING)
+    .replace('"@PATH@"', () => path),
+});
+
+// Rex starts the background program when it loads its config, but not while one is running, so
+// the old one is stopped once Rex has the new file, and Rex loads it again.
+async function update(run: Run, mod: Mod, sleep: Sleep): Promise<Updated> {
+  const old = await findRunning(run);
+  if (!(await updateAddon(run, mod))) return "unchanged";
+  if (old.length === 0) return "updated";
+  if (!(await stopRunning(run, old, sleep))) return "old program running";
+  await rexWith(run)("config", "reload");
+  return "updated";
+}
+
+// path: the list's own PATH. The PATH saved when the list was added stays, so where you open the
+// list from changes nothing. sleep: waits while the old program stops.
+export async function rexBotsAddon(
+  run: Run,
+  path: string,
+  sleep: Sleep = Bun.sleep,
+): Promise<RexBotsAddon> {
+  const own = modWith(luaString(path));
+  const saved = savedPath((await readAddon(run, own)) ?? "");
+  const mod = saved ? modWith(saved) : own;
+  return { ...createAddon(run, mod), update: () => update(run, mod, sleep) };
+}

@@ -1,5 +1,6 @@
--- Written by rex-bots when you added it to Rex. To undo that, delete this file and the
--- require("rex-bots") line in init.lua, then run: rex config reload
+-- Written by rex-bots @VERSION@ when you added it to Rex. Each new version of the list writes this
+-- file again when it starts, so changes you make here are lost. To undo adding it, delete this
+-- file and the require("rex-bots") line in init.lua, then run: rex config reload
 -- The program that starts bots keeps running until Rex's server stops. To stop it now, run:
 -- pkill -f '^rex-bots background$'
 
