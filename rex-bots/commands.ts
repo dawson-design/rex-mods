@@ -34,19 +34,32 @@ export type Command = Readonly<
   | { kind: "answer"; answer: Answer }
 >;
 
+// A flag, such as --help, as opposed to the words of WHAT, which Rex's palette passes as one.
+const isFlag = (arg: string | undefined) => arg !== undefined && /^--?[A-Za-z][\w-]*$/.test(arg);
+
+/**
+ * Reads what rex-bots was asked to do from its arguments.
+ * @param args the arguments after the program's name.
+ * @returns open for none; background or list alone; run with one FILE; new with any words of
+ * WHAT, or none; and otherwise answer, with what to print and exit with: the usage and 0 for
+ * --help or -h, also after new or run, the version and 0 for --version, and the usage and 2 for
+ * anything else, such as a flag where FILE or WHAT goes.
+ */
 export function readCommand(args: readonly string[]): Command {
   const [name, ...rest] = args;
   if (name === undefined) return { kind: "open" };
+  if ((name === "new" || name === "run") && isFlag(rest[0])) {
+    return { kind: "answer", answer: answerFlags("rex-bots", USAGE, rest) ?? usageError };
+  }
   if (name === "new") return { kind: "new", what: rest.join(" ").trim() || null };
   if (name === "run" && rest[0] !== undefined && rest.length === 1) {
     return { kind: "run", file: rest[0] };
   }
   if ((name === "list" || name === "background") && rest.length === 0) return { kind: name };
-  return {
-    kind: "answer",
-    answer: answerFlags("rex-bots", USAGE, args) ?? { text: USAGE, code: 2 },
-  };
+  return { kind: "answer", answer: answerFlags("rex-bots", USAGE, args) ?? usageError };
 }
+
+const usageError = { text: USAGE, code: 2 };
 
 // Rex's picker shows each bot's schedule as the bot's row in the list does.
 function listBots(home: string) {

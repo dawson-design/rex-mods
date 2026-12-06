@@ -1897,6 +1897,13 @@ anything else           the usage on stderr, exit 2
     expect(await program([flag])).toEqual({ stdout: USAGE, stderr: "", code: 0 });
   });
 
+  it.each([[["new", "--help"]], [["new", "-h"]], [["run", "--help"]]])(
+    "prints how to use it, and opens nothing, for %p",
+    async (args) => {
+      expect(await program(args)).toEqual({ stdout: USAGE, stderr: "", code: 0 });
+    },
+  );
+
   it("prints its version", async () => {
     expect(await program(["--version"])).toEqual({ stdout: "rex-bots dev\n", stderr: "", code: 0 });
   });
@@ -1909,6 +1916,8 @@ anything else           the usage on stderr, exit 2
     [["list", "--json"]],
     [["background", "now"]],
     [["--help", "run"]],
+    [["run", "--nope"]],
+    [["new", "--nope"]],
   ])("prints how to use it on stderr for anything else: %p", async (args) => {
     expect(await program(args)).toEqual({ stdout: "", stderr: USAGE, code: 2 });
   });
