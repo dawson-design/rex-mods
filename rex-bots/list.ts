@@ -15,7 +15,7 @@ import {
 } from "./check.ts";
 import { askClaude, askForBot } from "./claude.ts";
 import { addExample, installSkill, makeBotsFolder } from "./files.ts";
-import type { RexBotsAddon } from "./rex/config.ts";
+import type { RexBotsAddon, Updated } from "./rex/config.ts";
 import { oneAtATime } from "./watch.ts";
 
 // What went wrong in the last click and the last check.
@@ -27,12 +27,19 @@ function startError(checked: Checked | null) {
   return checked.files.map((file) => whyNotStarted(checked, file)).find(Boolean) ?? null;
 }
 
+// The old program ignored being told to stop, so the remedy kills it.
+const OLD_PROGRAM_RUNNING =
+  "rex-bots.lua is up to date, but the old program that starts bots didn't stop. It runs until " +
+  "Rex's server stops. To swap it now, run: pkill -KILL -f '^rex-bots background$'; rex config reload";
+
 async function update(addon: RexBotsAddon) {
+  let updated: Updated;
   try {
-    await addon.update();
+    updated = await addon.update();
   } catch (e) {
     throw new Failure(`rex-bots.lua in Rex's config wasn't updated. ${explain(e)}`);
   }
+  if (updated === "old program running") throw new Failure(OLD_PROGRAM_RUNNING);
 }
 
 export type List = ReturnType<typeof createList>;

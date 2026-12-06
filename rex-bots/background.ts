@@ -1,7 +1,7 @@
 // Starts bots that are due with no list on screen, for as long as Rex's server runs.
 
 import { userInfo } from "node:os";
-import { explain, Failure, type Run } from "../shared/program.ts";
+import { explain, type Run } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
 import { type Computer, checkBots } from "./check.ts";
 import { BOTS_SESSION, findBotsSession } from "./claude.ts";
@@ -26,15 +26,19 @@ export async function findRunning(run: Run) {
   return stdout.split("\n").filter((line) => /^\d+$/.test(line));
 }
 
+// Waits this many milliseconds. Tests pass one that doesn't.
+export type Sleep = (ms: number) => Promise<unknown>;
+
 // Stops each of these programs by its PID, and waits until they've gone, for at most 5 seconds.
-export async function stopRunning(run: Run, pids: readonly string[]) {
+// Resolves with whether they all stopped.
+export async function stopRunning(run: Run, pids: readonly string[], sleep: Sleep = Bun.sleep) {
   await Promise.all(pids.map((pid) => run(["kill", pid])));
   for (let tries = 0; tries < 50; tries++) {
     const left = await findRunning(run);
-    if (!pids.some((pid) => left.includes(pid))) return;
-    await Bun.sleep(100);
+    if (!pids.some((pid) => left.includes(pid))) return true;
+    await sleep(100);
   }
-  throw new Failure("The program that started bots before didn't stop.");
+  return false;
 }
 
 const LIST_LABEL = "Bots"; // what Rex's palette action looks for

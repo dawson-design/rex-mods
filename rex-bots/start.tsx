@@ -5,6 +5,7 @@ import type { CliRenderer } from "@opentui/core";
 import { render } from "@opentui/solid";
 import { createEffect, createRoot } from "solid-js";
 import type { Follow } from "../shared/rex/command.ts";
+import type { Sleep } from "./background.ts";
 import type { Computer } from "./check.ts";
 import { createList, type List } from "./list.ts";
 import { rexBotsAddon } from "./rex/config.ts";
@@ -24,6 +25,7 @@ export const everyHalfMinute: Every = (act) => {
 // path: the PATH the background program gets, which finds rex, claude and rex-bots.
 // report: tells Rex what the list's own tab shows.
 // follow: Rex's events in a session, or the server's own when it's null.
+// sleep: waits while an upgrade stops the old background program.
 type Options = Computer &
   Readonly<{
     renderer: CliRenderer;
@@ -32,6 +34,7 @@ type Options = Computer &
     path: string;
     report: Report;
     follow: (session: string | null) => Follow;
+    sleep?: Sleep;
   }>;
 
 // Until the function it returns is called, which leaves the tab unmarked.
@@ -48,8 +51,9 @@ function markTab(list: List, report: Report) {
 }
 
 export async function start(options: Options) {
-  const { renderer, every, addable, path, report, follow, ...computer } = options;
-  const list = createList(computer, addable ? await rexBotsAddon(computer.run, path) : null);
+  const { renderer, every, addable, path, report, follow, sleep, ...computer } = options;
+  const addon = addable ? await rexBotsAddon(computer.run, path, sleep) : null;
+  const list = createList(computer, addon);
   await list.load();
   await list.check();
   renderer.once("destroy", every(list.check));

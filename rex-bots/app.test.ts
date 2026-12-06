@@ -49,6 +49,7 @@ let rex: {
   others?: string[]; // the command lines of other people's programs
   installedIn?: string; // rex-bots's folder, so Rex can start it from a PATH that has it
   cantLoad?: string; // why Rex can't load a config file it's asked to check
+  ignoresKill?: boolean; // the background program keeps running when it's told to stop
   old?: boolean; // Rex is from before it could start Claude this way
   error?: string;
   starting?: PromiseWithResolvers<void>;
@@ -155,6 +156,7 @@ function running(argv: readonly string[]) {
 }
 
 function stop(pid: string) {
+  if (rex.ignoresKill) return { code: 0, stdout: "", stderr: "" };
   if (pid === "40") rex.background = false;
   else if (!programs.delete(pid))
     return { code: 1, stdout: "", stderr: `kill: ${pid}: No such process` };
@@ -238,6 +240,7 @@ async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/b
       statuses.push(status);
     },
     follow,
+    sleep: async () => {}, // the old background program stops at once, or never
   });
   await Bun.sleep(5); // lets the list find the Bots session
 }
@@ -1049,6 +1052,23 @@ describe("a new version of the list", () => {
       ["kill", "42"],
     ]);
     expect([...programs.values()]).toEqual([firstLine()]);
+  });
+
+  it("says the file is up to date but the old program still runs, when that doesn't stop", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    expect(kills()).toEqual([["kill", "41"]]);
+    expect([...programs.keys()]).toEqual(["41"]); // no second program beside it
+    const shown = (await frame()).replace(/\s+/g, " "); // as one line, wherever it wraps
+    expect(shown).not.toContain("wasn't updated");
+    expect(shown).toContain(
+      "rex-bots.lua is up to date, but the old program that starts bots didn't stop. It runs until Rex's server stops.",
+    );
+    expect(shown).toContain(
+      "To swap it now, run: pkill -KILL -f '^rex-bots background$'; rex config reload",
+    );
   });
 
   it("puts the old file back, and leaves the old program running, when Rex can't load it", async () => {

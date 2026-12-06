@@ -10,11 +10,14 @@ import {
 } from "../../shared/rex/addon.ts";
 import { rexWith } from "../../shared/rex/command.ts";
 import { VERSION } from "../../shared/version.ts";
-import { findRunning, RUNNING, stopRunning } from "../background.ts";
+import { findRunning, RUNNING, type Sleep, stopRunning } from "../background.ts";
 import ADDON from "./rex-bots.lua" with { type: "text" };
 
-// update: resolves with whether it wrote rex-bots.lua.
-export type RexBotsAddon = Addon & Readonly<{ update: () => Promise<boolean> }>;
+// What an update did. "old program running": it wrote rex-bots.lua, but the program that
+// started bots before didn't stop, so Rex can't start this version's.
+export type Updated = "unchanged" | "updated" | "old program running";
+
+export type RexBotsAddon = Addon & Readonly<{ update: () => Promise<Updated> }>;
 
 const luaString = (text: string) => `"${text.replace(/[\\"]/g, "\\$&").replace(/\n/g, "\\n")}"`;
 
@@ -33,20 +36,24 @@ const modWith = (path: string): Mod => ({
 
 // Rex starts the background program when it loads its config, but not while one is running, so
 // the old one is stopped once Rex has the new file, and Rex loads it again.
-async function update(run: Run, mod: Mod) {
+async function update(run: Run, mod: Mod, sleep: Sleep): Promise<Updated> {
   const old = await findRunning(run);
-  if (!(await updateAddon(run, mod))) return false;
-  if (old.length === 0) return true;
-  await stopRunning(run, old);
+  if (!(await updateAddon(run, mod))) return "unchanged";
+  if (old.length === 0) return "updated";
+  if (!(await stopRunning(run, old, sleep))) return "old program running";
   await rexWith(run)("config", "reload");
-  return true;
+  return "updated";
 }
 
 // path: the list's own PATH. The PATH saved when the list was added stays, so where you open the
-// list from changes nothing.
-export async function rexBotsAddon(run: Run, path: string): Promise<RexBotsAddon> {
+// list from changes nothing. sleep: waits while the old program stops.
+export async function rexBotsAddon(
+  run: Run,
+  path: string,
+  sleep: Sleep = Bun.sleep,
+): Promise<RexBotsAddon> {
   const own = modWith(luaString(path));
   const saved = savedPath((await readAddon(run, own)) ?? "");
   const mod = saved ? modWith(saved) : own;
-  return { ...createAddon(run, mod), update: () => update(run, mod) };
+  return { ...createAddon(run, mod), update: () => update(run, mod, sleep) };
 }
