@@ -10,6 +10,7 @@ rex.action{
   name = "github_prs",
   title = LABEL,
   description = "Go to your list of GitHub PRs, or open it",
+  keywords = "pull requests reviews",
   run = function()
     local view, err = rex.session.view{}
     if err ~= nil then error(err, 0) end

@@ -5,7 +5,7 @@ import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
 import type { Tab } from "../shared/claude/tabs.ts";
 import { explain } from "../shared/program.ts";
 import type { Addon } from "../shared/rex/addon.ts";
-import { canStart, findTab, tabName } from "./claude/tab.ts";
+import { claudeAction, tabName, whyNot } from "./claude/tab.ts";
 import { type Loaded, REFRESH_MS } from "./pulls/feed.ts";
 import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.ts";
 import { forgetStale, isNew, type MarksFile, markItems, status } from "./pulls/marks.ts";
@@ -190,8 +190,10 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
 
     // Only one PR is set up at a time, but an open tab can always be returned to.
     async claude(item: Pull) {
-      const starts = !findTab(state.tabs, item);
-      if (!canStart(item) || (starts && state.preparing)) return;
+      const action = claudeAction(item, state.tabs, state.preparing);
+      const refused = whyNot(action);
+      if (refused) return say(refused);
+      const starts = action === "start";
       if (starts) set({ preparing: item.id, message: null });
       try {
         await openClaude(item);
