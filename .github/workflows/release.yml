@@ -62,23 +62,31 @@ jobs:
           merge-multiple: true
       - name: Read the mod and version from the tag
         run: printf 'MOD=%s\nVERSION=%s\n' "${TAG%-v*}" "${TAG##*-v}" >> "$GITHUB_ENV"
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$TAG" built/*.tar.gz --verify-tag --title "$MOD $VERSION" --generate-notes
       - name: Write the formula
         run: |
           sha() { shasum -a 256 "built/$MOD-$VERSION-$1.tar.gz" | cut -d ' ' -f 1; }
           sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHA_ARM64@/$(sha arm64)/" -e "s/@SHA_X86_64@/$(sha x86_64)/" \
             "$MOD/formula.rb" > "tap/Formula/$MOD.rb"
-      # Only a formula that installs and works is pushed to the tap.
-      - name: Test the formula, then publish it
+      # Nothing is published until the formula installs and works, so a failed test leaves the tag
+      # free to run again. The release isn't there to download yet, so Homebrew takes this
+      # runner's build from its download cache. brew tap clones the tap, so the formula is
+      # committed first, and pushed only at the end.
+      - name: Test the formula
         working-directory: tap
         run: |
           git add "Formula/$MOD.rb"
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "$MOD $VERSION"
           brew tap dawson-design/tap "$PWD"
+          cache="$(brew --cache "dawson-design/tap/$MOD")"
+          mkdir -p "$(dirname "$cache")"
+          cp "../built/$MOD-$VERSION-$(uname -m).tar.gz" "$cache"
           brew install "dawson-design/tap/$MOD"
           brew test "dawson-design/tap/$MOD"
-          git push
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" built/*.tar.gz --verify-tag --title "$MOD $VERSION" --generate-notes
+      - name: Publish the formula
+        working-directory: tap
+        run: git push
