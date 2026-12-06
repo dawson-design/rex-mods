@@ -76,7 +76,7 @@ Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude sa
 
 - Your bots, in `~/.config/rex-bots`.
 - When you add Check GitHub, `~/.config/rex-bots/.claude/settings.local.json`, unless it's already there.
-- When each bot last started, in `~/.local/state/rex-bots`.
+- When each bot last started, in `~/.local/state/rex-bots`, and a file there while a bot starts, so two programs don't start bots at once.
 - A skill named `rex-bots`, in `~/.claude/skills` and `~/.agents/skills`, each time the list starts. The skill tells your agents how to make and run bots.
 - When you add bots to Rex, a file named `rex-bots.lua` beside Rex's `init.lua`, and a line in `init.lua` that loads it. Each new version of the list writes `rex-bots.lua` again, which replaces changes made by hand.
 

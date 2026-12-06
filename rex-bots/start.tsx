@@ -50,6 +50,13 @@ function markTab(list: List, report: Report) {
   };
 }
 
+/**
+ * Puts the list on screen, and keeps it and the list's tab in Rex up to date until the renderer
+ * is destroyed.
+ * @param options what the list needs, as Options says.
+ * @returns a function that resolves once the list has finished any check or Run now it started,
+ * which the program waits for before it ends.
+ */
 export async function start(options: Options) {
   const { renderer, every, addable, path, report, follow, sleep, ...computer } = options;
   const addon = addable ? await rexBotsAddon(computer.run, path, sleep) : null;
@@ -60,4 +67,5 @@ export async function start(options: Options) {
   renderer.once("destroy", markTab(list, report));
   renderer.once("destroy", watchBots(computer.run, follow, list.lookAtTabs, sleep));
   await render(() => <BotsPage list={list} />, renderer);
+  return list.finished;
 }

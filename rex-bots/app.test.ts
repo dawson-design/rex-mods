@@ -57,6 +57,7 @@ let rex: {
   starting?: PromiseWithResolvers<void>;
   slowToMake?: boolean; // Rex takes a while to make a session
   finding?: Promise<void>; // what looking for programs waits for
+  opening?: PromiseWithResolvers<void>; // what opening a tab or session waits for
 };
 // The background programs Rex started, by PID, with the first line of the rex-bots.lua each was
 // started from.
@@ -165,6 +166,11 @@ async function answer(argv: readonly string[]) {
     pending--; // nothing waits for it
     return new Promise<never>(() => {}); // never finishes
   }
+  if (rex.opening && argv.includes("new")) {
+    pending--; // nothing to wait for until the test says
+    await rex.opening.promise;
+    pending++;
+  }
   if (rex.error) return { code: 1, stdout: "", stderr: rex.error };
   if (command.startsWith("rex new Bots ")) {
     if (rex.slowToMake) await Bun.sleep(20);
@@ -268,14 +274,15 @@ async function eventsEnd(followed: string) {
   await settle();
 }
 
-// path: the PATH of the terminal the list was opened from.
+// path: the PATH of the terminal the list was opened from. Resolves with what the list's program
+// waits for before it ends.
 async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/bin' } = {}) {
   screen = await createTestRenderer({ width, height: 30 });
   const every = (act: () => unknown) => {
     check = act;
     return () => {};
   };
-  await start({
+  const finished = await start({
     renderer: screen.renderer,
     run,
     home,
@@ -291,6 +298,7 @@ async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/b
     sleep: async () => {}, // the old background program stops at once, or never
   });
   await settle(); // the list finds the Bots session
+  return finished;
 }
 
 // Rex tells whoever follows the server that a session was made, renamed or closed.
@@ -349,7 +357,11 @@ const started = () =>
     .map(([, , , name]) => name);
 
 // The program with no list, and what it does when each time comes. claude: where it finds Claude.
-async function background({ claude = "/bin/claude" as string | null } = {}) {
+// told: resolves when the program is told to stop, as an upgrade does.
+async function background({
+  claude = "/bin/claude" as string | null,
+  told = new Promise<void>(() => {}),
+} = {}) {
   let act: () => unknown = () => {};
   let ticking = true;
   const every = (tick: () => unknown) => {
@@ -359,7 +371,7 @@ async function background({ claude = "/bin/claude" as string | null } = {}) {
     };
   };
   const computer = { run, home, claude, now: () => now };
-  const ended = startInBackground(computer, every);
+  const ended = startInBackground(computer, every, told);
   await settle(); // its first check
   async function tickAt(time: Date) {
     now = time;
@@ -443,6 +455,26 @@ describe("a bot", () => {
     rex.tabs = { "Check GitHub": "done" };
     await checkAt(at(4, 10));
     expect(started()).toEqual(["Check GitHub"]);
+  });
+
+  it("finishes starting when the list closes in the middle, before the list's program ends", async () => {
+    screen.renderer.destroy();
+    const finished = await open();
+    rex.opening = Promise.withResolvers();
+    void checkAt(at(4, 9));
+    await settle(); // Rex is opening the tab
+    screen.renderer.destroy();
+    let done = false;
+    void finished().then(() => {
+      done = true;
+    });
+    await settle();
+    expect(done).toBe(false);
+    rex.opening.resolve();
+    await settle();
+    expect(done).toBe(true);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]).toMatchObject({ lastRun: at(4, 9).toISOString(), error: null });
   });
 
   it("doesn't start again when the list is reopened while it's starting", async () => {
@@ -665,6 +697,28 @@ describe("with the list closed", () => {
     await program.tickAt(at(4, 9));
     expect(started()).toEqual(["Check GitHub"]);
     expect(program.ticking()).toBe(true);
+  });
+
+  it("the program finishes starting a bot before it stops when it's told to", async () => {
+    const told = Promise.withResolvers<void>();
+    const program = await background({ told: told.promise });
+    rex.opening = Promise.withResolvers();
+    const ticked = program.tickAt(at(4, 9));
+    await settle(); // Rex is opening the tab
+    told.resolve();
+    let ended = false;
+    void program.ended.then(() => {
+      ended = true;
+    });
+    await settle();
+    expect(ended).toBe(false);
+    rex.opening.resolve();
+    await ticked;
+    await program.ended;
+    expect(started()).toEqual(["Check GitHub"]);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]).toMatchObject({ lastRun: at(4, 9).toISOString(), error: null });
+    expect(program.ticking()).toBe(false);
   });
 
   it("the program ends when Rex's server stops, and doesn't start it again", async () => {
@@ -1566,6 +1620,14 @@ describe("rex-bots run", () => {
     expect(await command("run", file)).toEqual({ text: why, code: 1 });
     expect(started()).toEqual([]);
     expect(calls.filter(([, verb]) => verb === "new")).toEqual([]);
+  });
+
+  // Rex's palette stops rex-bots run after 30 seconds, which may be before the tab opens.
+  it("counts the run only once the bot's tab is open", async () => {
+    rex.starting = Promise.withResolvers();
+    void command("run", "github.md"); // Rex never opens the tab
+    await rex.starting.promise;
+    expect(runs()["github.md"]?.lastRun ?? null).toBeNull();
   });
 
   it("says why the bot didn't start, as the list does", async () => {

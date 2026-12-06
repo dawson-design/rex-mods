@@ -143,6 +143,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     problem,
     error: () => errors().click ?? problem(),
     check,
+    finished: () => turn, // once the check or Run now that's going on is done
     lookAtTabs,
     load: () => click(load),
     add: () => click(add),

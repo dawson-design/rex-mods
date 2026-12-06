@@ -58,7 +58,8 @@ async function look({ run, home, now }: Computer, rex: RexState) {
   return { session, activity, now: at, files, tracked: trackRuns(files, readRuns(home), at) };
 }
 
-// The run is saved before the bot starts, so a restart doesn't start it twice.
+// The run is saved once the bot's tab is open, so a start that's stopped halfway isn't counted,
+// as when Rex's palette stops rex-bots run after 30 seconds. Nothing else starts a bot meanwhile.
 async function start(computer: Computer, rex: RexState, asked: string | null): Promise<Checked> {
   const { home } = computer;
   const { session, activity, now, files, tracked } = await look(computer, rex);
@@ -69,8 +70,8 @@ async function start(computer: Computer, rex: RexState, asked: string | null): P
   const scheduled = () => (rex === "open" ? dueBot(files, tracked, busy, now) : null);
   const due = asked ? askedBot(files, { busy, starting }, asked, rex) : scheduled();
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
-  saveRuns(home, runs);
-  const error = due && (await open(computer, due.bot, session));
+  if (!due) saveRuns(home, runs);
+  const error = due && (await open(computer, due.bot, session, () => saveRuns(home, runs)));
   const saved = error ? recordError(runs, due.file, error) : runs;
   if (error) saveRuns(home, saved);
   return { at: now, files, runs: saved, rex, activity, failed: Boolean(error) };
@@ -183,10 +184,12 @@ async function closeFinished(run: Run, session: string, name: string, opened: st
   await Promise.all(finishedTabs(tabs, name, [opened, active]).map(close));
 }
 
-// Opens the bot's tab, and closes its finished ones. Gives why it didn't start, or null.
-async function open(computer: Computer, bot: Bot, session: string | null) {
+// Opens the bot's tab, and closes its finished ones. saveRun: saves the run, once the tab is
+// open. Gives why the bot didn't start, or null.
+async function open(computer: Computer, bot: Bot, session: string | null, saveRun: () => void) {
   try {
     const opened = await startBot(computer, bot, session);
+    saveRun();
     if (session && opened) await closeFinished(computer.run, session, bot.name, opened);
     return null;
   } catch (e) {

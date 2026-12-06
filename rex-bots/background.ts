@@ -58,9 +58,24 @@ async function openList({ run, home }: Computer) {
   });
 }
 
-// Ends when Rex's server stops. Rex starts the program again with its server.
-export async function startInBackground(computer: Computer, every: Every) {
+/**
+ * Starts bots that are due, at once and then at each call from every, for as long as Rex's
+ * server runs. A check that fails is written to stderr, and the next one tries again.
+ * @param computer where the bots are, and how to reach Rex and Claude.
+ * @param every calls the check again and again, until the function it returns is called.
+ * @param told resolves when the program is told to stop, as an upgrade does. A bot that's
+ * starting then finishes starting, so its run isn't lost.
+ * @returns a promise that resolves once Rex's server has stopped, or the program was told to
+ * stop, and no check is left running. Rex starts the program again with its server.
+ */
+export async function startInBackground(
+  computer: Computer,
+  every: Every,
+  told: Promise<unknown> = new Promise(() => {}),
+) {
   const ended = Promise.withResolvers<void>();
+  const checking = new Set<Promise<void>>();
+  let over = false;
   async function check() {
     try {
       const { rex, failed } = await checkBots(computer);
@@ -70,8 +85,16 @@ export async function startInBackground(computer: Computer, every: Every) {
       console.error(explain(e)); // the next check may work
     }
   }
-  await check();
-  const stop = every(check);
-  await ended.promise;
+  function tick() {
+    if (over) return;
+    const one = check();
+    checking.add(one);
+    return one.finally(() => checking.delete(one));
+  }
+  await tick();
+  const stop = every(tick);
+  await Promise.race([ended.promise, told]);
+  over = true;
   stop();
+  await Promise.all(checking);
 }
