@@ -103,7 +103,7 @@ jobs:
           brew test "dawson-design/tap/$MOD"
       # A run that failed after this step can run again: it adds any build the release is
       # missing, and keeps those it has. Both mods' tags share this repo, so the notes start at
-      # this mod's last release.
+      # this mod's tag just below this one, with each prerelease sorted before its release.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,8 +115,8 @@ jobs:
             done
             exit 0
           fi
-          last="$(git ls-remote --tags --refs --sort=-version:refname origin "refs/tags/$MOD-v*" |
-            sed 's|.*refs/tags/||' | { grep -vxF "$TAG" || true; } | head -n 1)"
+          last="$(git -c versionsort.suffix=- ls-remote --tags --refs --sort=version:refname origin "refs/tags/$MOD-v*" |
+            sed 's|.*refs/tags/||' | awk -v tag="$TAG" '$0 == tag { print previous; exit } { previous = $0 }')"
           notes=(--generate-notes)
           if [ -n "$last" ]; then notes+=(--notes-start-tag "$last"); fi
           gh release create "$TAG" built/*.tar.gz --verify-tag --title "$MOD $VERSION" "${notes[@]}"
