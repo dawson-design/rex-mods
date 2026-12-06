@@ -452,6 +452,16 @@ describe("Claude", () => {
     expect(rexCall("new")).toBeUndefined();
   });
 
+  it("is returned to when its tab is open, even with a mistake in the settings", async () => {
+    tabs = [reviewTab];
+    emit({ type: "session_view_changed", payload: {} });
+    write(inHome(".config/github-prs/settings.json"), `{ "checkouts": ["/src"], }`);
+    await point("api #12");
+    await click("Resume");
+    expect((await frame()).replace(/\s+/g, " ")).not.toContain("not valid"); // wherever it wraps
+    expect(rexCall("focus")).toEqual(["rex", "window", "focus", "window:7"]);
+  });
+
   describe("in its tab", () => {
     const step = async (state: string) => {
       rex.claude = state;

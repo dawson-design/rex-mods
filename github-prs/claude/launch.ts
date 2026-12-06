@@ -16,10 +16,13 @@ import {
 import { revisePrompt } from "./revise.ts";
 import { findTab, isClaudeTab, tabName } from "./tab.ts";
 
+// What openClaude needs from outside the list.
 export type Launcher = Readonly<{
   run: Run;
   host: string;
-  checkouts: readonly string[]; // the folders that hold the person's clones
+  // The folders that hold the person's clones, read from the settings only when a clone is
+  // needed, so a mistake there doesn't stop the list going back to an open tab.
+  checkouts: () => readonly string[];
   claude: string | null; // where the claude program is
 }>;
 
@@ -38,7 +41,8 @@ export async function openClaude(launcher: Launcher, item: Pull) {
 }
 
 // Each repo's clone is at <folder>/<repo name>, with its origin on the host.
-async function findCheckout({ run, host, checkouts }: Launcher, repo: string) {
+async function findCheckout({ run, host, checkouts: readCheckouts }: Launcher, repo: string) {
+  const checkouts = readCheckouts();
   if (checkouts.length === 0) {
     throw new Failure(
       `Claude needs "checkouts" in ~/.config/github-prs/settings.json: the folders that hold your clones, such as ["~/src"].`,

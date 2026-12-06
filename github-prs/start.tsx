@@ -41,7 +41,7 @@ function servicesFor(host: string, options: Options): Services {
     readTabs: () => readTabs(run, isClaudeTab),
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
-    openClaude: (item) => openClaude({ run, host, checkouts: checkouts(), claude }, item),
+    openClaude: (item) => openClaude({ run, host, checkouts, claude }, item),
     openSignIn: () => signInTo(run, host),
     marks: marksFile(`${home}/.local/state/github-prs/${host}.json`),
     report: options.report,
