@@ -1,8 +1,23 @@
+// The github-prs program: answers --help and --version, or opens the list in this terminal.
+
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { createCliRenderer } from "@opentui/core";
+import { answerFlags, give } from "../shared/usage.ts";
+import { VERSION } from "../shared/version.ts";
 import { settingsFile } from "./settings.ts";
 import { start } from "./start.tsx";
+
+const USAGE = `github-prs lists your open GitHub PRs and the ones waiting for your review, in a Rex tab.
+
+github-prs              open the list
+github-prs --help | -h  print the usage, exit 0
+github-prs --version    print "github-prs ${VERSION}", exit 0
+anything else           the usage on stderr, exit 2`;
+
+// Before anything else, so a broken settings file, or a terminal outside Rex, can't get in the way.
+const answer = answerFlags("github-prs", USAGE, process.argv.slice(2));
+if (answer) give(answer);
 
 const home = homedir();
 const inRex = Boolean(process.env.REX_BLOCK);
