@@ -1,5 +1,6 @@
--- Written by github-prs when you clicked "Add". To undo it, delete this file and the
--- require("github-prs") line in init.lua, then run: rex config reload
+-- Written by github-prs when you clicked "Add". Each new version of the list writes this file
+-- again when it starts, so changes you make here are lost. To undo adding the list, delete this
+-- file and the require("github-prs") line in init.lua, then run: rex config reload
 
 local LABEL = "GitHub PRs"
 
