@@ -83,6 +83,7 @@ let rex: {
   claude?: string;
   signInTab?: PromiseWithResolvers<void>;
   old?: boolean; // Rex is from before it could start Claude this way
+  unknownFlag?: string; // a flag Rex turns down when it opens a tab
 };
 let tabs: TabFixture[];
 let calls: (readonly string[])[];
@@ -122,6 +123,8 @@ const run: Run = async (argv) => {
   if (rex.old && command === "rex version") return ok("rex 0.1.0-preview.25\ncommit: abc\n");
   if (rex.old && argv[0] === "rex" && argv.includes("--env"))
     return { code: 2, stdout: "", stderr: "Error: unknown flag: --env\n\nUsage:\n" };
+  if (rex.unknownFlag && command.startsWith("rex window new"))
+    return { code: 1, stdout: "", stderr: `Error: unknown flag: ${rex.unknownFlag}\n` };
   if (command.startsWith("rex open") && rex.refuses)
     return { code: 1, stdout: "", stderr: "Rex.app is not accepting actions." };
   if (command.startsWith("rex config reload") && rex.error)
@@ -439,6 +442,14 @@ describe("Claude", () => {
     await click("Review  ");
     expect(await frame()).toContain("This needs a newer Rex than 0.1.0-preview.25. Update Rex");
     expect(await frame()).not.toContain("unknown flag");
+  });
+
+  it("shows Rex's own error for a flag that a newer Rex wouldn't know either", async () => {
+    rex.unknownFlag = "--cwdd";
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain("Rex: Error: unknown flag: --cwdd");
+    expect(await frame()).not.toContain("newer Rex");
   });
 
   it("is returned to when its tab is already open", async () => {

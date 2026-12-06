@@ -14,9 +14,11 @@ export const rexWith =
     return result.stdout;
   };
 
-// What Rex says about a flag or command it learned after its own version, such as --env.
-const NOT_KNOWN = /unknown (?:shorthand )?(?:flag|command)/;
-const isTooOld = ({ code, stderr }: Result) => code !== 0 && NOT_KNOWN.test(firstLine(stderr));
+// What a rex command too old for these mods says about --env, the one flag they pass that it
+// doesn't know. Any other unknown flag is a mistake in the call, not an old Rex, so Rex's own
+// error shows.
+const isTooOld = ({ code, stderr }: Result) =>
+  code !== 0 && firstLine(stderr) === "Error: unknown flag: --env";
 
 async function tooOldMessage(run: Run) {
   const version = firstLine((await run(["rex", "version"])).stdout).replace(/^rex /, "");
