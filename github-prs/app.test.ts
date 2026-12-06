@@ -84,6 +84,7 @@ let rex: {
   checkError?: string; // what Rex says about a file it can't load
   checkHeld?: PromiseWithResolvers<void>; // holds Rex's answer about a file it's asked to check
   signInError?: string; // what Rex says when it can't open the tab for signing in
+  waitError?: string; // what Rex says when it can't wait for that tab to close
   claude?: string;
   signInTab?: PromiseWithResolvers<void>;
   old?: boolean; // Rex is from before it could start Claude this way
@@ -147,6 +148,8 @@ const run: Run = async (argv) => {
     return { code: 1, stdout: "", stderr: rex.signInError };
   if (command.startsWith("rex window new Sign in"))
     return ok(JSON.stringify({ window_id: "window:9" }));
+  if (command === "rex wait window:9" && rex.waitError)
+    return { code: 1, stdout: "", stderr: rex.waitError };
   if (command === "rex wait window:9") await rex.signInTab?.promise;
   if (command.endsWith("program_status"))
     return ok(
@@ -839,6 +842,14 @@ describe("GitHub", () => {
     await press("l");
     expect(await frame()).toContain("Rex: Error: session not found");
     expect(await frame()).toContain("Sign in l");
+  });
+
+  it("says why when Rex can't wait for the tab for signing in to close", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.waitError = "Error: lost the connection to the server";
+    await click("Refresh");
+    await press("l");
+    expect(await frame()).toContain("Rex: Error: lost the connection to the server");
   });
 
   it("shows your PRs once you've signed in, even when a refresh was already under way", async () => {

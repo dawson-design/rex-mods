@@ -1,7 +1,7 @@
 // Settles which GitHub account the list shows, and asks only when gh doesn't settle it.
 
 import { z } from "zod";
-import { explain, Failure, type Run, readJson } from "../shared/program.ts";
+import { explain, Failure, firstLine, type Run, readJson } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
 import { findAccounts } from "./pulls/github.ts";
 
@@ -39,13 +39,20 @@ const ghLogin = (path: string | undefined, host: string | null) => [
   ...(host ? ["--hostname", host] : []),
 ];
 
+// rex wait's answer for a tab that closed before the wait began: not found.
+const CLOSED_ALREADY = 3;
+
 // Opens gh's sign-in in a new tab, to host or to whichever host the person picks when it's
-// null. Ends when the tab closes, whether or not the person signed in.
+// null. Ends when the tab closes, whether or not the person signed in. Throws a Failure that
+// says why when Rex can't open the tab, or can't wait for it to close.
 export async function signInTo(run: Run, host: string | null) {
   const login = ghLogin(process.env.PATH, host);
   const tab = readJson(Opened, await rexWith(run)("window", "new", ...SIGN_IN_TAB, ...login));
   if (!tab) throw new Failure("Rex didn't say which tab it opened.");
-  await run(["rex", "wait", tab.window_id]);
+  const { code, stdout, stderr } = await run(["rex", "wait", tab.window_id]);
+  if (code === 0 || code === CLOSED_ALREADY) return;
+  const said = firstLine(stderr || stdout);
+  throw new Failure(said ? `Rex: ${said}` : `rex wait exited with code ${code}.`);
 }
 
 async function signIn(run: Run, ask: Ask) {
