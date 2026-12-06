@@ -16,10 +16,13 @@ Then run `rex-bots` in a Rex terminal to open the list of bots. With no bots yet
 
 The first time, the list asks whether to add bots to Rex. Press `y` to add them, or `n` to decide later.
 
-- **Added:** Rex starts bots whenever the Rex app is open, even with the list closed. The list is in the command palette as **Bots**, and it comes back after Rex restarts.
+- **Added:** Rex starts bots whenever the Rex app is open, even with the list closed. The list comes back after Rex restarts. The command palette has:
+  - **Bots**, which goes to the list in any session, or opens it.
+  - **Run a Bot…**, which starts the bot you pick.
+  - **New Bot…**, which asks what the bot should do, then opens Claude to make it.
 - **Not added:** bots start only while the list is open. The list asks again the next time it starts.
 
-Rex starts bots with the `PATH` your terminal had when you added them. If `claude` or `rex-bots` moves later, undo this and add them again.
+Rex starts bots with the `PATH` your terminal had when you added them, and the palette runs `rex-bots` with it too. If `claude` or `rex-bots` moves later, undo this and add them again.
 
 ## Bots
 
