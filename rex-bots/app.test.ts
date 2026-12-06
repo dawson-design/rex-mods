@@ -2192,6 +2192,19 @@ describe("a new version of the list", () => {
     expect(statuses.at(-1)).toEqual(marked);
   });
 
+  it("stops marking the list's tab once you've swapped the old program as it says", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    statuses = [];
+    await upgraded();
+    expect(statuses.at(-1)).toMatchObject({ state: "error" });
+    programs.delete("41"); // pkill -KILL
+    await run(["rex", "config", "reload"]);
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).not.toContain("didn't stop");
+    expect(statuses.at(-1)).toEqual({ state: "idle", app: "rex-bots" });
+  });
+
   it("marks the list's tab when Rex can't load the new file", async () => {
     await addedByOlderVersion();
     rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";

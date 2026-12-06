@@ -34,9 +34,14 @@ export type Updated = "unchanged" | "updated" | "old program running";
 export type AddonState = "added" | "not added" | "can't be added";
 
 // state: where the list stands in Rex's config. update: brings what it added up to date, and
-// throws a Failure that says whether rex-bots.lua was updated when it can't.
+// throws a Failure that says whether rex-bots.lua was updated when it can't. swapped: whether a
+// swap an update began and couldn't finish is done since, as when you've run what the list said.
 export type RexBotsAddon = Addon &
-  Readonly<{ state: () => Promise<AddonState>; update: () => Promise<Updated> }>;
+  Readonly<{
+    state: () => Promise<AddonState>;
+    update: () => Promise<Updated>;
+    swapped: () => Promise<boolean>;
+  }>;
 
 const Config = z.object({ path: z.string() });
 
@@ -167,6 +172,16 @@ async function swap(
   return "updated";
 }
 
+// Whether the swap is done: the only program that starts bots is one Rex started from
+// rex-bots.lua since the list wrote it. The swap is then forgotten.
+async function hasSwapped(run: Run, home: string) {
+  if (!isSwapping(home)) return false;
+  const [running, current] = [await findRunning(run), recordedProgram(home)?.pid];
+  if (running.length !== 1 || running[0] !== current) return false;
+  forgetSwap(home);
+  return true;
+}
+
 // home: the person's home folder, where the program that starts bots records its PID. sleep:
 // waits while the old program stops. version: this program's.
 type Where = Readonly<{ home: string; sleep: Sleep; version: string }>;
@@ -191,5 +206,10 @@ export async function rexBotsAddon(
   const mod = saved ? modWith(saved, version) : own;
   const addon = createAddon(run, mod);
   const where = { home, sleep, version };
-  return { ...addon, state: () => stateOf(run, mod), update: () => update(run, mod, where) };
+  return {
+    ...addon,
+    state: () => stateOf(run, mod),
+    update: () => update(run, mod, where),
+    swapped: () => hasSwapped(run, home),
+  };
 }

@@ -95,12 +95,13 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
       await inTurn(async () => {
         const begun = looks;
         const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
+        const swapped = await isSwapDone();
         const settings = hasSettings(home);
         batch(() => {
           show(found, begun);
           setRunning(isUp);
           setSettingsThere(settings);
-          report({ check: null });
+          report(swapped ? { check: null, upgrade: null } : { check: null });
         });
       });
     } catch (e) {
@@ -154,8 +155,13 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     if ((await update(addon)) === "updated") setRunning(true);
   }
 
-  // What goes wrong in an upgrade stays until the list starts again.
+  // What goes wrong in an upgrade stays until the list starts again, or a check finds that the
+  // swap it began is done, as when you've run what it said.
   const upgrading = () => upgrade().catch((e: unknown) => report({ upgrade: explain(e) }));
+  async function isSwapDone() {
+    if (!addon || errors().upgrade === null) return false;
+    return addon.swapped().catch(() => false); // and what went wrong stays
+  }
 
   // Rex was told to start bots, but the program that does it isn't there.
   const stopped = () =>
