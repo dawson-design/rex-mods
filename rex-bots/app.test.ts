@@ -1346,6 +1346,15 @@ describe("the example bot", () => {
     await checkAt(at(4, 10));
   }
 
+  it("shows the whole warning about gh in a narrow pane", async () => {
+    await offered(50);
+    // As one line, wherever it wraps, which can be after a / in the folder's path.
+    const shown = (await frame()).replace(/\s+/g, " ").replaceAll("/ ", "/");
+    expect(shown).toContain(
+      "Adding it lets Claude in ~/.config/rex-bots run gh search prs and gh pr view without asking.",
+    );
+  });
+
   it("says before you add it that Claude may run its gh commands without asking", async () => {
     await offered(80);
     const shown = await frame();

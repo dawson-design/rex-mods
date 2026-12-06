@@ -60,17 +60,18 @@ export function BotsPage(props: { list: List }) {
   );
 }
 
-// Each line fits beside the button at 80 columns, so none breaks in the middle of a command.
+// Each line fits beside the button at 80 columns, so none breaks in the middle of a command. In
+// a narrower pane they wrap, so what Claude may run without asking is all there before you add it.
 const Example = () => (
   <>
-    <Label content="No bots yet. Here's one to start with:" />
+    <Label content="No bots yet. Here's one to start with:" wrapMode="word" />
     <Across gap={2}>
       <Label content="Check GitHub" fg={COLOR.text} />
       <Label content="Weekdays at 09:00, 13:00" />
     </Across>
-    <Label content="Lists what's waiting for you on GitHub." />
-    <Label content="Adding it lets Claude in ~/.config/rex-bots run" />
-    <Label content="gh search prs and gh pr view without asking." />
+    <Label content="Lists what's waiting for you on GitHub." wrapMode="word" />
+    <Label content="Adding it lets Claude in ~/.config/rex-bots run" wrapMode="word" />
+    <Label content="gh search prs and gh pr view without asking." wrapMode="word" />
   </>
 );
 
