@@ -1989,7 +1989,6 @@ anything else           the usage on stderr, exit 2
     [["background", "now"]],
     [["--help", "run"]],
     [["run", "--nope"]],
-    [["new", "--nope"]],
   ])("prints how to use it on stderr for anything else: %p", async (args) => {
     expect(await program(args)).toEqual({ stdout: "", stderr: USAGE, code: 2 });
   });
@@ -2162,6 +2161,15 @@ describe("rex-bots new", () => {
       code: 0,
     });
     expect(asked()?.slice(3, 6)).toEqual(["New bot", "--cwd", inHome(".config/rex-bots")]);
+  });
+
+  // As the palette's New Bot… passes what you type.
+  it("takes words that start with a dash as what the bot should do", async () => {
+    calls = [];
+    expect(await command("new", "--daily-standup")).toEqual({ text: "", code: 0 });
+    expect(asked()?.at(-1)).toBe(
+      "Use the rex-bots skill to help me create a bot. Here's what it should do, in my words: --daily-standup",
+    );
   });
 
   it("tells Claude what the bot should do, in your words", async () => {

@@ -36,8 +36,13 @@ export type Command = Readonly<
   | { kind: "answer"; answer: Answer }
 >;
 
-// A flag, such as --help, as opposed to the words of WHAT, which Rex's palette passes as one.
+// A flag where FILE goes, such as --help.
 const isFlag = (arg: string | undefined) => arg !== undefined && /^--?[A-Za-z][\w-]*$/.test(arg);
+
+// WHAT is your own words, which Rex's palette passes as one and may start with a dash, so only
+// the flags rex-bots answers count where it goes.
+const isOwnFlag = (arg: string | undefined) =>
+  arg !== undefined && ["--help", "-h", "--version"].includes(arg);
 
 /**
  * Reads what rex-bots was asked to do from its arguments.
@@ -45,12 +50,13 @@ const isFlag = (arg: string | undefined) => arg !== undefined && /^--?[A-Za-z][\
  * @returns open for none; background or list alone; run with one FILE; new with any words of
  * WHAT, or none; and otherwise answer, with what to print and exit with: the usage and 0 for
  * --help or -h, also after new or run, the version and 0 for --version, and the usage and 2 for
- * anything else, such as a flag where FILE or WHAT goes.
+ * anything else, such as a flag where FILE goes. After new, only --help, -h and --version are
+ * flags, and other words that start with a dash are WHAT.
  */
 export function readCommand(args: readonly string[]): Command {
   const [name, ...rest] = args;
   if (name === undefined) return { kind: "open" };
-  if ((name === "new" || name === "run") && isFlag(rest[0])) {
+  if ((name === "new" && isOwnFlag(rest[0])) || (name === "run" && isFlag(rest[0]))) {
     return { kind: "answer", answer: answerFlags("rex-bots", USAGE, rest) ?? usageError };
   }
   if (name === "new") return { kind: "new", what: rest.join(" ").trim() || null };
