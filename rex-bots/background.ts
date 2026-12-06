@@ -45,9 +45,10 @@ export async function stopRunning(run: Run, pids: readonly string[], sleep: Slee
 const LIST_LABEL = "Bots"; // what Rex's palette action looks for
 
 // With no screen of its own, this program can't say why a bot didn't start, but the list can, and
-// Rex marks its tab. It starts the way Rex's config starts this program: no shell, and this PATH
-// to find it. A bot that starts meanwhile could make the Bots session too, so it waits for that,
-// unless it's told to stop.
+// Rex marks its tab. It's opened once for each reason, so a bot that keeps failing the same way
+// doesn't open it again after you close it. It starts the way Rex's config starts this program:
+// no shell, and this PATH to find it. A bot that starts meanwhile could make the Bots session
+// too, so it waits for that, unless it's told to stop.
 async function openList({ run: given, home }: Computer, stop: AbortSignal) {
   const run = giveUpAfter(REX_ANSWER_MS, given);
   if (await running(run, LIST_RUNNING)) return;
@@ -82,9 +83,9 @@ export async function startInBackground(
   const checking = new Set<Promise<void>>();
   async function check() {
     try {
-      const { rex, failed } = await checkBots(computer);
+      const { rex, newReason } = await checkBots(computer);
       if (rex === "stopped") ended.resolve();
-      if (failed && !stopping.signal.aborted) await openList(computer, stopping.signal);
+      if (newReason && !stopping.signal.aborted) await openList(computer, stopping.signal);
     } catch (e) {
       console.error(explain(e)); // the next check may work
     }

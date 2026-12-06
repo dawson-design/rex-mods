@@ -1134,6 +1134,16 @@ describe("a bot that can't start with the list closed", () => {
     expect(listOpened()).toEqual([]);
   });
 
+  it("opens it once for each reason, not each time the bot fails the same way", async () => {
+    writeBot("github.md", bot("Check GitHub", "*/5 * * * *"));
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 8, 5));
+    expect(listOpened()).toHaveLength(1);
+    await program.tickAt(at(4, 8, 10));
+    expect(calls.filter(([, noun, verb]) => noun === "window" && verb === "new")).toEqual([]);
+    expect(reason()).toBe("claude is not on PATH.");
+  });
+
   it("carries on when the list can't open either, and keeps why the bot didn't start", async () => {
     rex.old = true; // too old to give the list its PATH
     writeBot("inbox.md", bot("Inbox", "30 9 * * *"));

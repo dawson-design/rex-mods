@@ -26,6 +26,7 @@ export type RexState = "open" | "closed" | "stopped";
 
 // activity: what Claude said in each bot's tabs before any bot started.
 // failed: whether this check tried to start a bot and couldn't.
+// newReason: whether it couldn't for a reason other than the one saved from the bot's last start.
 export type Checked = Readonly<{
   at: Date;
   files: readonly BotFile[];
@@ -33,6 +34,7 @@ export type Checked = Readonly<{
   rex: RexState;
   activity: Activity;
   failed: boolean;
+  newReason: boolean;
 }>;
 
 // Starts a bot that's due.
@@ -65,7 +67,7 @@ async function check(given: Computer, asked: string | null): Promise<Checked> {
   if (asked) throw new Failure("Another bot is still starting. Try again in a moment.");
   const rex = await rexState(computer.run);
   const { now, files, tracked, activity } = await look(computer, rex);
-  return { at: now, files, runs: tracked, rex, activity, failed: false };
+  return { at: now, files, runs: tracked, rex, activity, failed: false, newReason: false };
 }
 
 // The bots, their runs, and the Bots session with its tabs and what Claude says in them. When
@@ -107,7 +109,8 @@ async function start(computer: Computer, rex: RexState, asked: string | null): P
   const error = due && (await open(computer, due.bot, where, () => saveRun(runs)));
   const saved = error ? recordError(runs, due.file, error) : runs;
   if (error) saveRun(saved);
-  return { at: now, files, runs: saved, rex, activity, failed: Boolean(error) };
+  const newReason = Boolean(error) && error !== tracked[due?.file ?? ""]?.error;
+  return { at: now, files, runs: saved, rex, activity, failed: Boolean(error), newReason };
 }
 
 // The IDs of the tabs a bot has in the Bots session.
