@@ -58,13 +58,10 @@ function listBots(home: string) {
   return JSON.stringify(bots);
 }
 
-// file is only ever compared with the names of the bots' files, so it can't lead anywhere else.
 async function runFile(computer: Computer, file: string) {
   const checked = await runBot(computer, file);
   const found = checked.files.find((botFile) => botFile.file === file);
-  if (!found) throw new Failure(`There's no bot in ${file}.`);
-  if (!found.ok) throw new Failure(`${file} has a mistake: ${found.error}`);
-  const why = checked.failed ? whyNotStarted(checked, found) : null;
+  const why = checked.failed && found ? whyNotStarted(checked, found) : null;
   if (why) throw new Failure(why);
 }
 

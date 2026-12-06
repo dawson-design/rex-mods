@@ -140,7 +140,9 @@ function countOpened(runs: Runs, left: Opening, files: readonly BotFile[], tabs:
 type Busy = Readonly<{ busy: readonly string[]; starting: readonly string[] }>;
 
 // Like a scheduled run, one that's asked for waits for the bot's last run, and isn't counted as
-// a run while Rex can't be reached. null when the file has gone or has a mistake.
+// a run while Rex can't be reached. The file may have gone or have a mistake since the list or
+// the palette listed the bots. asked is only ever compared with the names of the bots' files, so
+// it can't lead anywhere else.
 function askedBot(
   files: readonly BotFile[],
   { busy, starting }: Busy,
@@ -148,7 +150,8 @@ function askedBot(
   rex: RexState,
 ) {
   const found = files.find(({ file }) => file === asked);
-  if (!found?.ok) return null;
+  if (!found) throw new Failure(`There's no bot in ${asked}.`);
+  if (!found.ok) throw new Failure(`${asked} has a mistake: ${found.error}`);
   const { name } = found.bot;
   if (rex === "stopped") throw new Failure(`Rex can't be reached, so ${name} didn't start.`);
   if (starting.includes(name)) throw new Failure(`${name} started less than a minute ago.`);

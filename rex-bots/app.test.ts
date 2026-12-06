@@ -682,6 +682,18 @@ describe("Run now", () => {
     expect(rex.closed).toEqual([]);
   });
 
+  it("says so when the bot's file has a mistake or has gone since the list last looked", async () => {
+    writeBot("github.md", "Check my PRs.");
+    await click("Run now");
+    expect(started()).toEqual([]);
+    expect(await frame()).toContain(
+      "github.md has a mistake: The file must start with its settings, between two --- lines.",
+    );
+    rmSync(inHome(".config/rex-bots/github.md"));
+    await click("Run now");
+    expect(await frame()).toContain("There's no bot in github.md.");
+  });
+
   it("isn't offered for a file with a mistake", async () => {
     writeBot("github.md", "Check my PRs.");
     await checkAt(at(4, 8));
