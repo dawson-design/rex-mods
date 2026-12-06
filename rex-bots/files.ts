@@ -1,8 +1,11 @@
 // The files the bots and their skill are in, and the one that remembers when each bot started.
 
 import {
+  closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -48,18 +51,49 @@ export function readBots(home: string) {
 // What the example may run without asking: the two gh commands its prompt starts with.
 const EXAMPLE_ALLOWS = { permissions: { allow: ["Bash(gh search prs:*)", "Bash(gh pr view:*)"] } };
 
-// The settings go first, as the offer says the example comes with them. Settings that are already
-// there are someone's own, so they stay as they are.
+// Writes a file that isn't there yet, whole or not at all: one it made and couldn't finish, as
+// when the disk fills up, goes, so trying again works. Throws EEXIST when something is there.
+function writeNew(path: string, text: string) {
+  const file = openSync(path, "wx");
+  try {
+    writeFileSync(file, text);
+  } catch (e) {
+    rmSync(path, { force: true });
+    throw e;
+  } finally {
+    closeSync(file);
+  }
+}
+
+// Settings that are already there, even as a link to a file that isn't there yet, are someone's
+// own, so they stay as they are. A folder in their place is a mistake to say, not settings.
+function writeSettings(path: string) {
+  try {
+    if (!existsSync(dirname(path))) mkdirSync(dirname(path));
+    writeNew(path, `${JSON.stringify(EXAMPLE_ALLOWS, null, 2)}\n`);
+  } catch (e) {
+    const found = errorCode(e) === "EEXIST" ? lstatSync(path, { throwIfNoEntry: false }) : null;
+    if (found?.isDirectory()) throw new Failure(`${path} can't be written (EISDIR).`);
+    if (!found) throw new Failure(`${path} can't be written (${reason(e)}).`);
+  }
+}
+
+// An error's code, such as EACCES, or what it says when it has none.
+const reason = (e: unknown) =>
+  String(errorCode(e) ?? (e instanceof Error ? e.message : e)).replace(/\.$/, "");
+
+/**
+ * Adds the example bot, Check GitHub, and settings in the bots' folder that let Claude run its
+ * two gh commands without asking. The settings go first, as the offer says the example comes
+ * with them.
+ * @param home the person's home folder.
+ * @throws a Failure that says why when the settings can't be written, and an error from the file
+ * system when the bot's file can't be, or is already there.
+ */
 export function addExample(home: string) {
   const folder = makeBotsFolder(home);
-  const settings = join(folder, ".claude/settings.local.json");
-  try {
-    mkdirSync(dirname(settings), { recursive: true });
-    writeFileSync(settings, `${JSON.stringify(EXAMPLE_ALLOWS, null, 2)}\n`, { flag: "wx" });
-  } catch (e) {
-    if (!existsSync(settings)) throw new Failure(`${settings} can't be written (${errorCode(e)}).`);
-  }
-  writeFileSync(join(folder, "check-github.md"), EXAMPLE, { flag: "wx" });
+  writeSettings(join(folder, ".claude/settings.local.json"));
+  writeNew(join(folder, "check-github.md"), EXAMPLE);
 }
 
 // Writes the skill where Claude looks for skills, and where other agents do, over what's there.

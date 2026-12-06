@@ -2,13 +2,14 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -1386,12 +1387,56 @@ describe("the example bot", () => {
     expect(await frame()).toContain("Next: Fri Dec 04 13:00");
   });
 
+  // A file in place of the settings' folder stops them being written, even for root.
   it("says why when its settings can't be written, and can be added again", async () => {
     await offered();
-    mkdirSync(inHome(".config/rex-bots/.claude"), { recursive: true });
-    chmodSync(inHome(".config/rex-bots/.claude"), 0o555); // read-only
+    mkdirSync(inHome(".config/rex-bots"));
+    writeFileSync(inHome(".config/rex-bots/.claude"), "");
     await click("  Add  ");
-    expect(await frame()).toContain("settings.local.json can't be written (EACCES).");
+    expect(await frame()).toContain("settings.local.json can't be written (ENOTDIR).");
+    expect(await frame()).toContain("No bots yet.");
+    rmSync(inHome(".config/rex-bots/.claude"));
+    await click("  Add  ");
+    expect(read(SETTINGS)).toBe(ALLOWED);
+    expect(await frame()).toContain("Next: Fri Dec 04 13:00");
+  });
+
+  // A disk that fills up as a file is written leaves it there, empty. Here a limit on how big a
+  // file the program may write does it.
+  it("keeps no settings it couldn't finish writing, so adding it again works", async () => {
+    await offered();
+    const script = `import { addExample } from "./files.ts";
+      import { explain } from "../shared/program.ts";
+      try { addExample(${JSON.stringify(home)}); } catch (e) { console.log(explain(e)); }`;
+    const limited = 'trap "" XFSZ; ulimit -f 0; exec "$0" -e "$1"';
+    const child = Bun.spawn(["/bin/sh", "-c", limited, process.execPath, script], {
+      cwd: import.meta.dir,
+      stdout: "pipe",
+    });
+    expect(await new Response(child.stdout).text()).toContain(
+      "settings.local.json can't be written (EFBIG).",
+    );
+    expect(existsSync(inHome(SETTINGS))).toBe(false);
+    expect(existsSync(inHome(".config/rex-bots/check-github.md"))).toBe(false);
+    await click("  Add  ");
+    expect(read(SETTINGS)).toBe(ALLOWED);
+    expect(await frame()).toContain("Next: Fri Dec 04 13:00");
+  });
+
+  it("is added, and leaves its settings alone, when they link to a file that isn't there yet", async () => {
+    await offered();
+    mkdirSync(inHome(".config/rex-bots/.claude"), { recursive: true });
+    symlinkSync(inHome("dotfiles/settings.local.json"), inHome(SETTINGS));
+    await click("  Add  ");
+    expect(readlinkSync(inHome(SETTINGS))).toBe(inHome("dotfiles/settings.local.json"));
+    expect(await frame()).toContain("Next: Fri Dec 04 13:00");
+  });
+
+  it("says why, and isn't added, when a folder is where its settings go", async () => {
+    await offered();
+    mkdirSync(inHome(SETTINGS), { recursive: true });
+    await click("  Add  ");
+    expect(await frame()).toContain("settings.local.json can't be written (EISDIR).");
     expect(await frame()).toContain("No bots yet.");
   });
 });
