@@ -11,7 +11,7 @@ import { type Pull, shortRepo } from "../pulls/pull.ts";
 
 const TONE: Readonly<Record<Badge["tone"], string>> = {
   bad: COLOR.bad,
-  warn: "#e3b341",
+  warn: COLOR.warn,
   good: "#56d364",
   quiet: COLOR.muted,
   claude: COLOR.accent,

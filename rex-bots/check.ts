@@ -1,7 +1,7 @@
 // Reads the bots, and starts one that's due.
 
 import { z } from "zod";
-import { readTabs } from "../shared/claude/tabs.ts";
+import { readTabs, type Tab } from "../shared/claude/tabs.ts";
 import { explain, Failure, type Run, readJson } from "../shared/program.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
@@ -83,13 +83,33 @@ async function rexState(run: Run): Promise<RexState> {
   return appOpen ? "open" : "closed";
 }
 
-async function busyBots(run: Run, session: string, files: readonly BotFile[]) {
-  const names = files.flatMap((file) => (file.ok ? [file.bot.name] : []));
-  const tabs = await readTabs(run, (label) => names.includes(label), session);
-  return tabs
-    .filter(({ claude }) => claude === "working" || claude === "blocked")
-    .map(({ label }) => label);
+// What Claude says in a bot's tabs, by the bot's name, while it's working or waiting for the
+// person. A bot is busy while it has either, and waiting wins, because it needs the person.
+export type Doing = "working" | "blocked";
+export type Activity = Readonly<Record<string, Doing>>;
+
+function activityOf(tabs: readonly Tab[]): Activity {
+  const activity: Record<string, Doing> = {};
+  for (const { label, claude } of tabs) {
+    if (claude === "blocked" || (claude === "working" && !activity[label]))
+      activity[label] = claude;
+  }
+  return activity;
 }
+
+async function activityIn(run: Run, session: string, files: readonly BotFile[]) {
+  const names = files.flatMap((file) => (file.ok ? [file.bot.name] : []));
+  return activityOf(await readTabs(run, (label) => names.includes(label), session));
+}
+
+// What Claude says in each bot's tabs, and nothing while there's no Bots session.
+export async function readActivity(run: Run, files: readonly BotFile[]): Promise<Activity> {
+  const session = await findBotsSession(run);
+  return session ? activityIn(run, session, files) : {};
+}
+
+const busyBots = async (run: Run, session: string, files: readonly BotFile[]) =>
+  Object.keys(await activityIn(run, session, files));
 
 async function start(computer: Computer, bot: Bot, session: string | null) {
   try {

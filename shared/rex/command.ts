@@ -34,17 +34,27 @@ export async function rexTooOld(run: Run) {
 // Passes on lines until the function it returns is called.
 export type Follow = (onLine: (line: string) => void) => () => void;
 
+// What `rex ARGS --json` prints, line by line. Without rex there are no lines, and a list still
+// refreshes on its own.
+const lines =
+  (args: readonly string[]): Follow =>
+  (onLine) => {
+    const child = spawn("rex", [...args, "--json"], { stdio: ["ignore", "pipe", "ignore"] });
+    child.on("error", () => {});
+    createInterface({ input: child.stdout }).on("line", onLine);
+    return () => child.kill();
+  };
+
 // Each event in this list's Rex session, as a line of JSON. Outside Rex there are none.
 export const followRex: Follow = (onLine) => {
   const session = process.env.REX_BLOCK; // a block's ID also names its session
-  if (!session) return () => {};
-  const child = spawn("rex", ["events", "-s", session, "--json"], {
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  child.on("error", () => {}); // without rex, the list still refreshes
-  createInterface({ input: child.stdout }).on("line", onLine);
-  return () => child.kill();
+  return session ? lines(["events", "-s", session])(onLine) : () => {};
 };
+
+// Each event in this Rex session, as a line of JSON, or each of the server's own when session
+// is null, such as a session being made or closed. Asking never starts Rex's server.
+export const followEvents = (session: string | null): Follow =>
+  lines(["--autostart=false", "events", ...(session ? ["-s", session] : [])]);
 
 // Rex opens a link on the computer you're at, but only when its Remote Control setting is on.
 export async function openUrl(run: Run, url: string) {
