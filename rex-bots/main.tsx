@@ -2,11 +2,11 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { createCliRenderer } from "@opentui/core";
 import { runProgram } from "../shared/program.ts";
-import { followEvents } from "../shared/rex/command.ts";
 import { type Answer, give } from "../shared/usage.ts";
 import { startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
 import { everyHalfMinute, start } from "./start.tsx";
+import { followEvents } from "./watch.ts";
 
 const computer = {
   run: runProgram,

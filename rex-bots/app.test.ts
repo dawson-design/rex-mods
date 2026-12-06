@@ -16,11 +16,11 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
 import type { Run } from "../shared/program.ts";
-import type { Follow } from "../shared/rex/command.ts";
 import { RUNNING, startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
 import type { Report } from "./rex/status.ts";
 import { start } from "./start.tsx";
+import type { Follow } from "./watch.ts";
 
 // December 2026: the 4th is a Friday.
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute);
@@ -65,6 +65,7 @@ let screen: Awaited<ReturnType<typeof createTestRenderer>>;
 let statuses: ProgramStatus[]; // what the list told Rex about its own tab
 // Who follows Rex's events: the server's, or a session's, by its ID.
 let followers: Map<string, (line: string) => void>;
+let enders: Map<string, () => void>; // what each follower calls when its rex ends by itself
 
 const botsId = () => rex.id ?? "session:bots";
 
@@ -239,13 +240,23 @@ const bot = (name: string, schedule = "0 9 * * 1-5") =>
 // session: the session whose events to follow, or null for the server's own.
 const follow =
   (session: string | null): Follow =>
-  (onLine) => {
+  (onLine, ended) => {
     const followed = session ?? "server";
     followers.set(followed, onLine);
+    enders.set(followed, ended);
     return () => {
       if (followers.get(followed) === onLine) followers.delete(followed);
     };
   };
+
+// The rex that follows these events ends by itself, as when it crashes. followed: the session's
+// ID, or "server".
+async function eventsEnd(followed: string) {
+  const ended = enders.get(followed);
+  followers.delete(followed);
+  ended?.();
+  await settle();
+}
 
 // path: the PATH of the terminal the list was opened from.
 async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/bin' } = {}) {
@@ -351,11 +362,12 @@ async function background({ claude = "/bin/claude" as string | null } = {}) {
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "rex-bots-"));
   mkdirSync(join(home, ".config/rex-bots"), { recursive: true });
-  [now, rex, calls, statuses, followers, programs, nextPid] = [
+  [now, rex, calls, statuses, followers, enders, programs, nextPid] = [
     at(4, 8),
     { apps: 1, session: true, tabs: {}, closed: [] },
     [],
     [],
+    new Map(),
     new Map(),
     new Map(),
     100,
@@ -862,6 +874,19 @@ describe("a bot's row", () => {
     expect(followers.has("session:bots")).toBe(false);
     [rex.session, rex.id] = [true, "session:bots2"];
     await sessionEvent(made("session:bots2"));
+    await claudeSays({ "Check GitHub": "blocked" });
+    expect(await frame()).toContain("Waiting for you");
+  });
+
+  it("follows Rex's events again when the rex that follows them ends", async () => {
+    await eventsEnd("session:bots");
+    expect(followers.has("session:bots")).toBe(true);
+    await claudeSays({ "Check GitHub": "working" });
+    expect(await frame()).toContain("Working");
+    await eventsEnd("server");
+    expect(followers.has("server")).toBe(true);
+    [rex.session, rex.id] = [true, "session:bots2"];
+    await sessionEvent({ type: "session_created", payload: { session: { label: "Bots" } } });
     await claudeSays({ "Check GitHub": "blocked" });
     expect(await frame()).toContain("Waiting for you");
   });

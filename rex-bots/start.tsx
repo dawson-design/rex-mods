@@ -4,14 +4,13 @@
 import type { CliRenderer } from "@opentui/core";
 import { render } from "@opentui/solid";
 import { createEffect, createRoot } from "solid-js";
-import type { Follow } from "../shared/rex/command.ts";
 import type { Sleep } from "./background.ts";
 import type { Computer } from "./check.ts";
 import { createList, type List } from "./list.ts";
 import { rexBotsAddon } from "./rex/config.ts";
 import { changesOnly, type Report, tabStatus } from "./rex/status.ts";
 import { BotsPage } from "./screen/list.tsx";
-import { watchBots } from "./watch.ts";
+import { type Follow, watchBots } from "./watch.ts";
 
 // Keeps calling until the function it returns is called.
 export type Every = (act: () => unknown) => () => void;
@@ -25,7 +24,8 @@ export const everyHalfMinute: Every = (act) => {
 // path: the PATH the background program gets, which finds rex, claude and rex-bots.
 // report: tells Rex what the list's own tab shows.
 // follow: Rex's events in a session, or the server's own when it's null.
-// sleep: waits while an upgrade stops the old background program.
+// sleep: waits while an upgrade stops the old background program, and before the list follows
+// Rex's events again.
 type Options = Computer &
   Readonly<{
     renderer: CliRenderer;
@@ -58,6 +58,6 @@ export async function start(options: Options) {
   await list.check();
   renderer.once("destroy", every(list.check));
   renderer.once("destroy", markTab(list, report));
-  renderer.once("destroy", watchBots(computer.run, follow, list.lookAtTabs));
+  renderer.once("destroy", watchBots(computer.run, follow, list.lookAtTabs, sleep));
   await render(() => <BotsPage list={list} />, renderer);
 }
