@@ -20,8 +20,9 @@ export type Services = Readonly<{
   readTabs: () => Promise<readonly Tab[]>;
   watchTabs: (changed: () => void) => () => void;
   openUrl: (url: string) => Promise<unknown>;
-  // Returns to Claude's tab for the PR, or with starts, opens one when there's none.
-  openClaude: (item: Pull, starts: boolean) => Promise<unknown>;
+  // Returns to Claude's tab for the PR, or with starts, opens one when there's none. Resolves
+  // with whether it did either: without starts, a tab that has closed opens nothing.
+  openClaude: (item: Pull, starts: boolean) => Promise<boolean>;
   openSignIn: () => Promise<unknown>; // ends when the tab for signing in to the list's host closes
   marks: MarksFile;
   report: Report;
@@ -267,6 +268,29 @@ function choosing({ state, set, visible }: Context) {
 }
 
 function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) {
+  // Only one PR is set up at a time, but an open tab can always be returned to. A tab that has
+  // closed since the list looked is started again only once the list has looked again and
+  // checked the PR, as for any start.
+  async function claude(item: Pull): Promise<void> {
+    const action = claudeAction(item, state.tabs, state.preparing);
+    const refused = whyNot(action);
+    if (refused) return say(refused, false, "pick");
+    const starts = action === "start";
+    if (starts) set({ preparing: item.id });
+    let closed = false;
+    try {
+      closed = !(await openClaude(item, starts));
+    } catch (e) {
+      const could = starts ? "Could not start" : "Could not go back to";
+      say(`${could} "${tabName(item)}": ${explain(e)}`, true, "seen");
+    }
+    if (starts) set({ preparing: null });
+    await updateTabs();
+    if (!closed) return;
+    if (claudeAction(item, state.tabs, state.preparing) === "start") return claude(item);
+    say(`Could not go back to "${tabName(item)}": Its tab has closed.`, true, "seen");
+  }
+
   return {
     async open(item: Pull) {
       try {
@@ -275,24 +299,7 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
         say(explain(e), true, "seen");
       }
     },
-
-    // Only one PR is set up at a time, but an open tab can always be returned to. A tab that
-    // has closed since the list looked isn't started again until the list has checked the PR.
-    async claude(item: Pull) {
-      const action = claudeAction(item, state.tabs, state.preparing);
-      const refused = whyNot(action);
-      if (refused) return say(refused, false, "pick");
-      const starts = action === "start";
-      if (starts) set({ preparing: item.id });
-      try {
-        await openClaude(item, starts);
-      } catch (e) {
-        const could = starts ? "Could not start" : "Could not go back to";
-        say(`${could} "${tabName(item)}": ${explain(e)}`, true, "seen");
-      }
-      if (starts) set({ preparing: null });
-      await updateTabs();
-    },
+    claude,
   };
 }
 

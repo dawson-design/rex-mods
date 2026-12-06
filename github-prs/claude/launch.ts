@@ -26,16 +26,20 @@ export type Launcher = Readonly<{
   claude: string | null; // where the claude program is
 }>;
 
-// Returns to Claude's tab for the PR, or with starts, opens one when there's none. Without
-// starts, a tab that has closed since the list looked is a Failure, so only a start the list
-// checked can open a tab. The prompt quotes the PR's title, which someone else wrote, so
-// --shell=none keeps every shell away from it. Claude gets the list's PATH with --env, which a
-// Rex too old to pass on would drop, so that Rex gets a Failure instead.
+// Returns to Claude's tab for the PR, or with starts, opens one when there's none. Resolves with
+// whether it did either. Without starts, a tab that has closed since the list looked opens
+// nothing, so only a start the list checked can open a tab. The prompt quotes the PR's title,
+// which someone else wrote, so --shell=none keeps every shell away from it. Claude gets the
+// list's PATH with --env, which a Rex too old to pass on would drop, so that Rex gets a Failure
+// instead. Throws a Failure that says why when Claude can't start or its tab can't be shown.
 export async function openClaude(launcher: Launcher, item: Pull, starts: boolean) {
   const rex = rexWith(launcher.run);
   const open = findTab(await readTabs(launcher.run, isClaudeTab), item);
-  if (open) return rex("window", "focus", open.id);
-  if (!starts) throw new Failure("Its tab has closed.");
+  if (open) {
+    await rex("window", "focus", open.id);
+    return true;
+  }
+  if (!starts) return false;
   if (!launcher.claude) throw new Failure("claude is not on PATH.");
   const tooOld = await rexTooOld(launcher.run);
   if (tooOld) throw new Failure(tooOld);
@@ -43,7 +47,8 @@ export async function openClaude(launcher: Launcher, item: Pull, starts: boolean
   const prepare = item.reason === "opened" ? prepareRevision : prepareReview;
   const prompt = await prepare(launcher, item, checkout);
   const tab = [tabName(item), "--cwd", checkout, "--shell=none", "--env", "PATH"];
-  return rex("window", "new", ...tab, "--", launcher.claude, prompt);
+  await rex("window", "new", ...tab, "--", launcher.claude, prompt);
+  return true;
 }
 
 // Each repo's clone is at <folder>/<repo name>, with its origin on the host.

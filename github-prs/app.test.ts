@@ -607,6 +607,18 @@ describe("Claude", () => {
     expect(await frame()).toContain(`Could not go back to "Revise docs#30": Its tab has closed.`);
   });
 
+  it("starts again on a PR it can start when its tab closed since the list looked", async () => {
+    tabs = [reviewTab];
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    expect(await frame()).toContain("Resume");
+    tabs = []; // and Rex hasn't said so yet
+    await click("Resume");
+    await frame();
+    expect(rexCall("new")?.[3]).toBe("Review api#12");
+    expect(await frame()).not.toContain("Its tab has closed.");
+  });
+
   it("says why when you ask it to revise a PR you opened that has no feedback, until a refresh", async () => {
     await click("My PRs");
     await point("docs #30");
