@@ -10,6 +10,8 @@ import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
 import { scheduleShown, when } from "../words.ts";
 
+// The whole screen: the header, the offer to add bots to Rex, what's wrong, and a row for each
+// bot, or the example when there are none.
 export function BotsPage(props: { list: List }) {
   const { list } = props;
   const files = () => list.checked()?.files ?? [];

@@ -10,6 +10,8 @@ import { askForBot } from "./claude.ts";
 import { installSkill, makeBotsFolder, readBots } from "./files.ts";
 import { scheduleShown } from "./words.ts";
 
+// What --help prints, and what goes to stderr with exit 2 for arguments rex-bots doesn't know.
+// A test pins every line, so a change to it is seen.
 export const USAGE = `rex-bots                open the list
 rex-bots background     start bots without the list
 rex-bots list           print the bots as JSON, for Rex's picker:

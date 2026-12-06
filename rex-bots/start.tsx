@@ -14,6 +14,7 @@ import { type Follow, watchBots } from "./watch.ts";
 
 // Keeps calling until the function it returns is called.
 export type Every = (act: () => unknown) => () => void;
+// How often the list and the background program check for bots that are due.
 export const everyHalfMinute: Every = (act) => {
   const timer = setInterval(act, 30 * 1000);
   return () => clearInterval(timer);

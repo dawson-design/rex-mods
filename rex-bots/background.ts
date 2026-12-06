@@ -19,6 +19,11 @@ const pgrep = (run: Run, pattern: string) =>
   run(["pgrep", "-U", String(userInfo().uid), "-f", pattern]);
 const running = async (run: Run, pattern: string) => (await pgrep(run, pattern)).code === 0;
 
+/**
+ * Whether this user's program that starts bots is running, as the list says in its first line.
+ * @param run runs pgrep.
+ * @returns true when it is, and false when it isn't or pgrep can't be run.
+ */
 export const isRunning = (run: Run) => running(run, RUNNING);
 
 // The PIDs of the programs that start bots.

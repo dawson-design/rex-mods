@@ -37,6 +37,8 @@ function trackRun(file: BotFile, run: Run | undefined, now: Date): Run | undefin
   return { schedule, since: now.toISOString(), ...kept };
 }
 
+// The bot in this file started now, so it waits for its next time, and any reason it didn't
+// start last time goes. Runs without the file are given back as they are.
 export function recordRun(runs: Runs, file: string, now: Date): Runs {
   const run = runs[file];
   if (!run) return runs;

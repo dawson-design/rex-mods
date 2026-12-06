@@ -26,11 +26,14 @@ const runsPath = (home: string) => join(home, ".local/state/rex-bots/runs.json")
 const lockPath = (home: string) => join(home, ".local/state/rex-bots/starting.lock");
 const openingPath = (home: string) => join(home, ".local/state/rex-bots/opening.json");
 
+// Makes the folder the bots are in, if it isn't there, and gives its path.
 export function makeBotsFolder(home: string) {
   mkdirSync(botsFolder(home), { recursive: true });
   return botsFolder(home);
 }
 
+// Every .md file in the bots' folder, by name, each read as a bot or with its mistake. None
+// when there's no folder.
 export function readBots(home: string) {
   const folder = botsFolder(home);
   if (!existsSync(folder)) return [];
@@ -58,6 +61,7 @@ export function addExample(home: string) {
   writeFileSync(join(folder, "check-github.md"), EXAMPLE, { flag: "wx" });
 }
 
+// Writes the skill where Claude looks for skills, and where other agents do, over what's there.
 export function installSkill(home: string) {
   for (const folder of SKILL_FOLDERS) {
     mkdirSync(join(home, folder), { recursive: true });
@@ -78,6 +82,7 @@ function replaceFile(path: string, text: string) {
   renameSync(`${path}.${process.pid}.tmp`, path);
 }
 
+// Saves the runs as a whole, so a program reading them never finds half a file.
 export function saveRuns(home: string, runs: Runs) {
   replaceFile(runsPath(home), JSON.stringify(runs));
 }

@@ -18,6 +18,7 @@ import {
 } from "./files.ts";
 import { dueBot, justStarted, type Runs, recordError, recordRun, trackRuns } from "./schedule.ts";
 
+// How to reach Rex and Claude, the home folder the bots and their runs are in, and the clock.
 export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
 
 // "open" when a Rex app is there to show a bot, "closed" when none is, and "stopped" when Rex's
