@@ -45,6 +45,8 @@ Read today.md and suggest what to do first. Don't change any files.
 
 At each scheduled time, the bot's prompt goes to Claude in a new tab. The tab opens in a Rex session named Bots, away from your other work.
 
+Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude has finished. This happens for **Run now** too. A tab where Claude is still working or waiting for you stays open, and so does a tab without Claude in it.
+
 - A run that came due with no Rex app open happens once, when one is open again.
 - A bot doesn't start again while its last run is still working or waiting for you. Until then, its row in the list says **Working** or **Waiting for you**.
 - A bot that needs your permission for a command waits in its tab until you answer. To let it run on its own, allow those commands in `.claude/settings.local.json` in the bot's folder.

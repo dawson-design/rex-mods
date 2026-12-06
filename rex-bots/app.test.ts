@@ -18,7 +18,10 @@ type ProgramStatus = Parameters<Report>[0];
 
 let now: Date;
 let home: string;
-type Tabs = Record<string, string | readonly string[]>;
+// What a tab shows Rex: what Claude says in it, nothing when no program in it reports, such as
+// a shell, or what a program other than Claude reports, such as the list.
+type Shown = string | null | Readonly<{ app: string; state: string }>;
+type Tabs = Record<string, Shown | readonly Shown[]>;
 // stopped: Rex's server isn't running. session: the Bots session is there. tabs: the tabs in it,
 // with what each shows, and a list for a name that has several tabs.
 let rex: {
@@ -27,6 +30,10 @@ let rex: {
   session: boolean;
   id?: string; // the Bots session's ID, when it was made again
   tabs: Tabs;
+  closed: string[]; // the IDs of the Bots session's tabs that were closed
+  opens?: string; // what Claude says as soon as its new tab opens, which is nothing at first
+  whileOpening?: Tabs; // the tabs once you've answered Claude in some while a new tab opens
+  cantClose?: string; // the ID of a tab Rex can't find to close, as when you just closed it
   background?: boolean; // the background program is running
   old?: boolean; // Rex is from before it could start Claude this way
   error?: string;
@@ -65,7 +72,7 @@ const run: Run = async (argv) => {
         layers: [{ blocks: [{ block_id: `${label}:${at}` }] }],
       })),
     );
-    return ok({ windows });
+    return ok({ windows: windows.filter(({ window_id }) => !rex.closed.includes(window_id)) });
   }
   if (command.endsWith("program_status")) {
     // In a Rex terminal, rex looks for a block only in the terminal's own session unless told.
@@ -73,8 +80,10 @@ const run: Run = async (argv) => {
       return { code: 3, stdout: "", stderr: `Error: block target "${argv.at(-2)}" not found` };
     const block = argv.at(-2) ?? "";
     const label = block.slice(0, block.lastIndexOf(":"));
-    const state = [rex.tabs[label]].flat()[Number(block.slice(block.lastIndexOf(":") + 1))];
-    return ok({ records: [{ state, app: "claude-code", effective_app: "claude-code" }] });
+    const shown = [rex.tabs[label]].flat()[Number(block.slice(block.lastIndexOf(":") + 1))];
+    if (shown === null) return ok({ records: [] });
+    const { app, state } = typeof shown === "object" ? shown : { app: "claude-code", state: shown };
+    return ok({ records: [{ state, app, effective_app: app }] });
   }
   if (command === "rex config check --json") return ok({ path: inHome("rex/init.lua") });
   // An old Rex doesn't know the flag that gives Claude its PATH.
@@ -93,10 +102,38 @@ const run: Run = async (argv) => {
   }
   if (rex.error) return { code: 1, stdout: "", stderr: rex.error };
   if (command.startsWith("rex new Bots ")) {
-    rex.session = true;
+    [rex.session, rex.tabs, rex.closed] = [true, { [argv[4] ?? ""]: [rex.opens ?? null] }, []];
   }
+  if (command.startsWith("rex window new ") && command.includes(` -s ${botsId()} `)) {
+    return openTab(argv[3] ?? "", argv.includes("--json"));
+  }
+  if (command.startsWith("rex window close ")) return closeTabs(argv.slice(3));
   return ok({});
 };
+
+// A new tab in the Bots session. Rex prints its ID, or with --json, what it made.
+function openTab(label: string, json: boolean) {
+  rex.tabs = rex.whileOpening ?? rex.tabs;
+  delete rex.whileOpening;
+  const tabs = rex.tabs[label] === undefined ? [] : [rex.tabs[label]].flat();
+  rex.tabs = { ...rex.tabs, [label]: [...tabs, rex.opens ?? null] };
+  const [window_id, block_id] = [`window:${label}:${tabs.length}`, `${label}:${tabs.length}`];
+  const made = { window_id, block_ids: [block_id], revision: 2 };
+  return { code: 0, stdout: json ? JSON.stringify(made) : `${window_id}\n`, stderr: "" };
+}
+
+// In a Rex terminal, rex finds a tab of another session only when told which. Rex closes none of
+// the tabs when it can't find one of them.
+function closeTabs(args: readonly string[]) {
+  const scope = args.indexOf("-s");
+  const session = scope === -1 ? null : args[scope + 1];
+  const windows = scope === -1 ? args : args.filter((_, at) => at !== scope && at !== scope + 1);
+  const missing = windows.find((id) => session !== botsId() || id === rex.cantClose);
+  if (missing)
+    return { code: 3, stdout: "", stderr: `Error: window target "${missing}" not found` };
+  rex.closed.push(...windows);
+  return { code: 0, stdout: "", stderr: "" };
+}
 
 const inHome = (path: string) => join(home, path);
 const read = (path: string) => readFileSync(inHome(path), "utf8");
@@ -220,7 +257,7 @@ beforeEach(async () => {
   mkdirSync(join(home, ".config/rex-bots"), { recursive: true });
   [now, rex, calls, statuses, followers] = [
     at(4, 8),
-    { apps: 1, session: true, tabs: {} },
+    { apps: 1, session: true, tabs: {}, closed: [] },
     [],
     [],
     new Map(),
@@ -341,6 +378,69 @@ describe("Run now", () => {
     await checkAt(at(4, 8));
     expect(await frame()).toContain("Edit");
     expect(await frame()).not.toContain("Run now");
+  });
+});
+
+describe("a bot's new run", () => {
+  const tab = (at: number) => `window:Check GitHub:${at}`;
+  const closes = () => calls.filter(([, noun, verb]) => noun === "window" && verb === "close");
+  const LIST = { app: "rex-bots", state: "idle" }; // the list reports to Rex too, but isn't Claude
+
+  it("closes the bot's earlier tabs where Claude has finished, once its new tab is open", async () => {
+    rex.tabs = { "Check GitHub": ["done", "idle", "error"] };
+    rex.opens = "idle"; // Claude in the new tab can say so before it starts on the prompt
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([tab(0), tab(1), tab(2)]);
+    const opened = calls.findIndex(([, noun, verb]) => noun === "window" && verb === "new");
+    expect(calls.indexOf(closes()[0] ?? [])).toBeGreaterThan(opened);
+  });
+
+  it("leaves tabs where Claude is busy or isn't there, and other bots' tabs", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    rex.tabs = { "Check GitHub": ["done", "done", null, LIST, "done"], Inbox: "done", Bots: LIST };
+    // While the new tab opens, you answer Claude in two of the earlier ones.
+    rex.whileOpening = { ...rex.tabs, "Check GitHub": ["working", "blocked", null, LIST, "done"] };
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([tab(4)]);
+  });
+
+  it("closes nothing when it can't start", async () => {
+    rex.tabs = { "Check GitHub": "done" };
+    rex.error = "no such folder";
+    await checkAt(at(4, 9));
+    expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
+    expect(closes()).toEqual([]);
+  });
+
+  it("still counts as started when a tab can't be closed, and closes the rest", async () => {
+    rex.tabs = { "Check GitHub": ["done", "done"] };
+    rex.cantClose = tab(0);
+    await checkAt(at(4, 9));
+    expect(closes().some((argv) => argv.includes(tab(0)))).toBe(true);
+    expect(rex.closed).toEqual([tab(1)]);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]).toMatchObject({ lastRun: at(4, 9).toISOString(), error: null });
+    expect(await frame()).not.toContain("didn't start");
+    expect(statuses.at(-1)).toEqual({ state: "idle", app: "rex-bots" });
+  });
+
+  it.each([
+    ["at its time", () => checkAt(at(4, 9))],
+    ["by Run now", () => click("Run now")],
+    [
+      "at its time with the list closed",
+      async () => {
+        screen.renderer.destroy();
+        await (await background()).tickAt(at(4, 9));
+      },
+    ],
+  ])("closes them the same way when it starts %s", async (_how, startIt) => {
+    rex.tabs = { "Check GitHub": ["done", null] };
+    await startIt();
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([tab(0)]);
   });
 });
 
