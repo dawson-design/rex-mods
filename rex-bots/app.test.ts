@@ -2306,6 +2306,32 @@ describe("a new version of the list", () => {
     );
   });
 
+  // A folder in place of a file stops it being read or removed, even for root.
+  it("says rex-bots.lua wasn't updated when what went wrong before was unexpected", async () => {
+    await addedByOlderVersion();
+    mkdirSync(inHome(".local/state/rex-bots/background.pid"), { recursive: true });
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).toContain(
+      "rex-bots.lua in Rex's config wasn't updated. Unexpected error: EISDIR",
+    );
+  });
+
+  it("says rex-bots.lua is up to date when what went wrong in the swap was unexpected", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await upgraded();
+    rex.ignoresKill = false;
+    rmSync(inHome(".local/state/rex-bots/swapping"));
+    mkdirSync(inHome(".local/state/rex-bots/swapping/stuck"), { recursive: true });
+    screen.renderer.destroy();
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).toContain(
+      "rex-bots.lua is up to date, but the swap of the program that starts bots went wrong. Unexpected error:",
+    );
+  });
+
   it("writes nothing and stops nothing while the list isn't added to Rex", async () => {
     const older = await addedByOlderVersion();
     writeFileSync(inHome("rex/init.lua"), "-- the require line was taken out\n");

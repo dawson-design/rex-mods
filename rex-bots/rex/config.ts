@@ -73,6 +73,18 @@ const couldntReload = (e: unknown) =>
     `rex-bots.lua is up to date, but Rex couldn't reload it (${explain(e)}). To load it, run: rex config reload`,
   );
 
+const NOT_UPDATED = "rex-bots.lua in Rex's config wasn't updated.";
+const NOT_SWAPPED =
+  "rex-bots.lua is up to date, but the swap of the program that starts bots went wrong.";
+
+// An error the list didn't expect, such as from a file it couldn't read, is said as part of what
+// it was doing: said, a sentence.
+const unexpected =
+  (said: string) =>
+  (e: unknown): never => {
+    throw e instanceof Failure ? e : new Failure(`${said} ${explain(e)}`);
+  };
+
 // The swap is noted first, and the recorded program forgotten, so only a program Rex starts from
 // the new file records itself. When Rex can't load or reload the new file, it's put back, unless
 // that fails too, so what's there says which went wrong. With the old file back, the program Rex
@@ -87,7 +99,7 @@ async function write(run: Run, mod: Mod, home: string) {
     if ((await readAddon(run, mod)) === mod.lua) throw couldntReload(e);
     if (!swapping) forgetSwap(home);
     if (recorded !== null && recordedProgram(home) === null) recordProgram(home, recorded);
-    throw new Failure(`rex-bots.lua in Rex's config wasn't updated. ${explain(e)}`);
+    throw new Failure(`${NOT_UPDATED} ${explain(e)}`);
   }
 }
 
@@ -137,14 +149,23 @@ const isToChange = (file: string, mod: Mod, version: string, program: Program | 
 // from the file since has its PID recorded. File times can't tell which came first, as a clock
 // may tick only every few milliseconds, or go back.
 async function update(run: Run, mod: Mod, { home, sleep, version }: Where): Promise<Updated> {
+  const upToDate = await bringUpToDate(run, mod, { home, version }).catch(unexpected(NOT_UPDATED));
+  if (!upToDate || !isSwapping(home)) return "unchanged";
+  const { running, wrote } = upToDate;
+  return await swap(run, running, { home, sleep, wrote }).catch(unexpected(NOT_SWAPPED));
+}
+
+// Writes rex-bots.lua, unless it holds this version's text already, or a newer one's to keep.
+// Resolves with the programs that start bots as they were before, and whether it wrote the file,
+// or null when the list isn't added to Rex.
+async function bringUpToDate(run: Run, mod: Mod, { home, version }: Omit<Where, "sleep">) {
   const file = await addedFile(run, createAddon(run, mod));
-  if (!file) return "unchanged";
+  if (!file) return null;
   const running = await findRunning(run);
   const recorded = recordedProgram(home);
   const program = recorded && running.includes(recorded.pid) ? recorded : null;
   const wrote = isToChange(file, mod, version, program) && (await write(run, mod, home));
-  if (!isSwapping(home)) return "unchanged";
-  return await swap(run, running, { home, sleep, wrote });
+  return { running, wrote };
 }
 
 // Stops the programs that start bots and that Rex didn't start from rex-bots.lua as it is now,
