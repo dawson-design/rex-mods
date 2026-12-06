@@ -791,6 +791,21 @@ describe("a bot's row", () => {
     }
   });
 
+  it.each(["constructor", "toString"])(
+    "works for a bot named %s, a name every object has",
+    async (name) => {
+      writeBot("github.md", bot(name));
+      await checkAt(at(4, 8, 1));
+      expect(await frame()).toContain(name);
+      expect(await frame()).not.toMatch(BUSY);
+      await claudeSays({ [name]: "working" });
+      expect(await frame()).toContain("Working");
+      await click("Run now");
+      expect(started()).toEqual([]);
+      expect(await frame()).toContain(`${name}'s last run is still working or waiting for you.`);
+    },
+  );
+
   it("is brought up to date at each check too", async () => {
     rex.tabs = { "Check GitHub": "working" };
     await checkAt(at(4, 8, 1));

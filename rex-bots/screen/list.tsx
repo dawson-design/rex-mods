@@ -35,7 +35,11 @@ export function BotsPage(props: { list: List }) {
             {(file) => (
               <Row actions={actions(list, file)}>
                 {file.ok ? (
-                  <Bot {...file} checked={list.checked()} doing={list.activity()[file.bot.name]} />
+                  <Bot
+                    {...file}
+                    checked={list.checked()}
+                    doing={list.activity().get(file.bot.name)}
+                  />
                 ) : (
                   <Broken {...file} />
                 )}

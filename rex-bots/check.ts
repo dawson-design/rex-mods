@@ -102,15 +102,17 @@ async function rexState(run: Run): Promise<RexState> {
 }
 
 // What Claude says in a bot's tabs, by the bot's name, while it's working or waiting for the
-// person. A bot is busy while it has either, and waiting wins, because it needs the person.
+// person. A bot is busy while it has either, and waiting wins, because it needs the person. A
+// Map, because a bot's name is the person's text, and in a plain object a name such as
+// "constructor" would find what every object has.
 export type Doing = "working" | "blocked";
-export type Activity = Readonly<Record<string, Doing>>;
+export type Activity = ReadonlyMap<string, Doing>;
 
 function activityOf(tabs: readonly Tab[]): Activity {
-  const activity: Record<string, Doing> = {};
+  const activity = new Map<string, Doing>();
   for (const { label, claude } of tabs) {
-    if (claude === "blocked" || (claude === "working" && !activity[label]))
-      activity[label] = claude;
+    if (claude === "blocked" || (claude === "working" && !activity.has(label)))
+      activity.set(label, claude);
   }
   return activity;
 }
@@ -123,11 +125,12 @@ async function activityIn(run: Run, session: string, files: readonly BotFile[]) 
 // What Claude says in each bot's tabs, and nothing while there's no Bots session.
 export async function readActivity(run: Run, files: readonly BotFile[]): Promise<Activity> {
   const session = await findBotsSession(run);
-  return session ? activityIn(run, session, files) : {};
+  return session ? activityIn(run, session, files) : new Map();
 }
 
-const busyBots = async (run: Run, session: string, files: readonly BotFile[]) =>
-  Object.keys(await activityIn(run, session, files));
+const busyBots = async (run: Run, session: string, files: readonly BotFile[]) => [
+  ...(await activityIn(run, session, files)).keys(),
+];
 
 const FINISHED: readonly (ClaudeState | null)[] = ["idle", "done", "error"];
 

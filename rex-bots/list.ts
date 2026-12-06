@@ -53,7 +53,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const [added, setAdded] = createSignal(false); // so Rex starts bots without the list
   const [running, setRunning] = createSignal(false); // whether the program that starts them is
   const [tooOld, setTooOld] = createSignal<string | null>(null); // why this Rex can't start Claude
-  const [activity, setActivity] = createSignal<Activity>({});
+  const [activity, setActivity] = createSignal<Activity>(new Map());
   const report = (latest: Partial<Errors>) => setErrors((errors) => ({ ...errors, ...latest }));
   const lookAtTabs = oneAtATime(async () =>
     setActivity(await readActivity(computer.run, checked()?.files ?? [])),
