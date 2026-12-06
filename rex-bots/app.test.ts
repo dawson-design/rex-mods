@@ -1678,6 +1678,16 @@ describe("the list's tab in Rex", () => {
     expect(statuses).toEqual([IDLE, wrong("Check GitHub didn't start. Rex: no such folder"), IDLE]);
   });
 
+  // A file in place of the skill's folder stops it being written, even for root.
+  it("isn't marked when the skill can't be written as the list opens, which it says until you click", async () => {
+    writeFileSync(inHome(".agents"), "");
+    await reopen({ addable: true });
+    expect(statuses).toEqual([IDLE]);
+    expect(await frame()).toContain("ENOTDIR");
+    await click("New bot");
+    expect(await frame()).not.toContain("ENOTDIR");
+  });
+
   it("is marked as soon as the list opens on a Rex too old to start bots", async () => {
     rex.old = true;
     await reopen();

@@ -19,8 +19,8 @@ import { addExample, hasSettings, installSkill, makeBotsFolder } from "./files.t
 import type { RexBotsAddon } from "./rex/config.ts";
 import { oneAtATime } from "./watch.ts";
 
-// What went wrong in the last click, the last check, and as the list started.
-type Errors = Readonly<Record<"click" | "check" | "load", string | null>>;
+// What went wrong in the last click, the last check, and the upgrade as the list started.
+type Errors = Readonly<Record<"click" | "check" | "upgrade", string | null>>;
 
 // A bot's start fails wherever it was tried, so the reason is kept with its runs until it starts.
 function startError(checked: Checked | null) {
@@ -46,7 +46,7 @@ export type List = ReturnType<typeof createList>;
 export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const { home } = computer;
   const [checked, setChecked] = createSignal<Checked | null>(null);
-  const [errors, setErrors] = createSignal<Errors>({ click: null, check: null, load: null });
+  const [errors, setErrors] = createSignal<Errors>({ click: null, check: null, upgrade: null });
   const [offering, setOffering] = createSignal(false); // to be added to Rex
   const [added, setAdded] = createSignal(false); // so Rex starts bots without the list
   const [running, setRunning] = createSignal(false); // whether the program that starts them is
@@ -154,9 +154,8 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     if ((await update(addon)) === "updated") setRunning(true);
   }
 
-  // What goes wrong as the list starts stays until it starts again.
-  const starting = (job: () => Promise<void>) =>
-    job().catch((e: unknown) => report({ load: explain(e) }));
+  // What goes wrong in an upgrade stays until the list starts again.
+  const upgrading = () => upgrade().catch((e: unknown) => report({ upgrade: explain(e) }));
 
   // Rex was told to start bots, but the program that does it isn't there.
   const stopped = () =>
@@ -167,7 +166,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   // What stops bots from starting. A click that goes wrong isn't, as the person is looking, but
   // an upgrade that goes wrong as the list starts can leave the old program starting bots.
   const problem = () =>
-    tooOld() ?? errors().load ?? errors().check ?? startError(checked()) ?? stopped();
+    tooOld() ?? errors().upgrade ?? errors().check ?? startError(checked()) ?? stopped();
 
   const ask = (tab: string, request: string) =>
     click(() => askClaude(computer, makeBotsFolder(home), tab, request));
@@ -180,12 +179,12 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     activity,
     problem,
     // What the list says above the bots: each bot's row says why it didn't start, so not that.
-    error: () => errors().click ?? tooOld() ?? errors().load ?? errors().check ?? stopped(),
+    error: () => errors().click ?? tooOld() ?? errors().upgrade ?? errors().check ?? stopped(),
     check,
     finished: () => turn, // once the check or Run now that's going on is done
     lookAtTabs,
-    load: () => starting(load),
-    upgrade: () => starting(upgrade), // after a check, as it can wait for the old program
+    load: () => click(load), // what goes wrong is said, as for a click
+    upgrade: upgrading, // after a check, as it can wait for the old program
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),
