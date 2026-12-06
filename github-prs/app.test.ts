@@ -1191,6 +1191,8 @@ describe("the list's file in Rex's config", () => {
     write(addonLua(), lua);
   };
   const ran = (command: string) => calls.findIndex((argv) => argv.join(" ") === command);
+  // Without spaces, so a path matches wherever the screen wraps it, even at a hyphen.
+  const flat = (text: string) => text.replace(/\s/g, "");
   const reloaded = () => ran("rex config reload") >= 0;
 
   it("is brought up to date when a newer list starts, and Rex loads the new one", async () => {
@@ -1240,9 +1242,10 @@ describe("the list's file in Rex's config", () => {
     rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
     rex.checking = () => chmodSync(addonLua(), 0o444);
     await reopen({ addable: true });
-    const shown = (await frame()).replace(/\s+/g, " "); // as one line: the path's length sets the wrapping
-    expect(shown).toContain("Rex: github-prs.lua:12: unexpected symbol near 'end'");
-    expect(shown).toContain("github-prs.lua can't be changed (EACCES).");
+    const shown = flat(await frame());
+    expect(shown).toContain(flat("Rex: github-prs.lua:12: unexpected symbol near 'end'."));
+    const putBack = `The old file couldn't be put back: ${addonLua()} can't be changed (EACCES).`;
+    expect(shown).toContain(flat(putBack));
   });
 
   it("is put back as it was when Rex can't reload with the new one, and tried again next time", async () => {
