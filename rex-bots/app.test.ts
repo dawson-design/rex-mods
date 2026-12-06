@@ -68,7 +68,29 @@ let followers: Map<string, (line: string) => void>;
 
 const botsId = () => rex.id ?? "session:bots";
 
+// How many of the pretend rex's answers are still to come.
+let pending = 0;
+
+// Waits until the pretend rex has answered all it was asked, and what its answers led to has run.
+async function settle() {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setImmediate(resolve)); // once the promises waiting have run
+    if (pending === 0) return;
+  }
+  throw new Error("The pretend rex is still answering.");
+}
+
 const run: Run = async (argv) => {
+  pending++;
+  try {
+    return await answer(argv);
+  } finally {
+    pending--;
+  }
+};
+
+async function answer(argv: readonly string[]) {
   calls.push(argv);
   const command = argv.join(" ");
   const ok = (value: unknown) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
@@ -127,7 +149,8 @@ const run: Run = async (argv) => {
   if (argv[0] === "kill") return stop(argv.at(-1) ?? "");
   if (rex.starting) {
     rex.starting.resolve();
-    return new Promise(() => {}); // never finishes
+    pending--; // nothing waits for it
+    return new Promise<never>(() => {}); // never finishes
   }
   if (rex.error) return { code: 1, stdout: "", stderr: rex.error };
   if (command.startsWith("rex new Bots ")) {
@@ -139,7 +162,7 @@ const run: Run = async (argv) => {
   if (command.startsWith("rex window close ")) return closeTabs(argv.slice(3));
   if (command === "rex config reload") reloadConfig();
   return ok({});
-};
+}
 
 // The programs running, by PID, and each one's command line. pgrep counts other people's only
 // when it isn't told whose to look for.
@@ -243,13 +266,13 @@ async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/b
     follow,
     sleep: async () => {}, // the old background program stops at once, or never
   });
-  await Bun.sleep(5); // lets the list find the Bots session
+  await settle(); // the list finds the Bots session
 }
 
 // Rex tells whoever follows the server that a session was made, renamed or closed.
 async function sessionEvent(event: object) {
   followers.get("server")?.(JSON.stringify(event));
-  await Bun.sleep(5); // lets the pretend rex's answers arrive
+  await settle();
 }
 
 // Claude in each of these tabs of the Bots session reports what it's doing.
@@ -270,7 +293,7 @@ async function claudeSays(tabs: typeof rex.tabs) {
       );
     }
   }
-  await Bun.sleep(5); // lets the pretend rex's answers arrive
+  await settle();
 }
 const frame = async () => {
   await screen.flush();
@@ -280,12 +303,12 @@ async function click(text: string) {
   const lines = (await frame()).split("\n");
   const y = lines.findIndex((line) => line.includes(text));
   await screen.mockMouse.click(lines[y]?.indexOf(text) ?? -1, y);
-  await Bun.sleep(5); // lets the pretend rex's answers arrive
+  await settle();
 }
 async function press(key: Parameters<typeof screen.mockInput.pressKey>[0]) {
   await frame();
   screen.mockInput.pressKey(key);
-  await Bun.sleep(5); // lets the pretend rex's answers arrive
+  await settle();
 }
 // What the list does when this time comes.
 async function checkAt(time: Date) {
@@ -313,7 +336,7 @@ async function background({ claude = "/bin/claude" as string | null } = {}) {
   };
   const computer = { run, home, claude, now: () => now };
   const ended = startInBackground(computer, every);
-  await Bun.sleep(5); // its first check
+  await settle(); // its first check
   async function tickAt(time: Date) {
     now = time;
     calls = [];
