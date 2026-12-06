@@ -126,7 +126,8 @@ function takeLock(path: string) {
  * beside the runs that holds the PID of the program starting a bot. A lock whose program has gone,
  * or that is older than two minutes, is taken over.
  * @param home the person's home folder.
- * @param waitMs how long to wait for another start to finish, in milliseconds. 0 tries once.
+ * @param waitMs how long to wait for another start to finish, in milliseconds, from now, so a
+ * start in this program that goes on meanwhile counts. 0 tries once.
  * @param act what to do while no other start goes on.
  * @returns what act resolves with, or null when another start went on for longer than waitMs.
  * @throws what act throws, or an error from the file system when the lock can't be written.
@@ -137,10 +138,11 @@ export function oneStartAtATime<T>(
   act: () => Promise<T>,
 ): Promise<T | null> {
   const path = lockPath(home);
+  const until = Date.now() + waitMs;
   const here = turns.get(path) ?? { turn: Promise.resolve(), starting: false };
   turns.set(path, here);
   if (here.starting && waitMs === 0) return Promise.resolve(null);
-  const mine = here.turn.then(() => startHere(path, here, waitMs, act));
+  const mine = here.turn.then(() => startHere(path, here, until, act));
   here.turn = mine.catch(() => {});
   return mine;
 }
@@ -150,9 +152,10 @@ export function oneStartAtATime<T>(
 type Turns = { turn: Promise<unknown>; starting: boolean };
 const turns = new Map<string, Turns>();
 
-async function startHere<T>(path: string, here: Turns, waitMs: number, act: () => Promise<T>) {
+// until: when to stop waiting for another start, in milliseconds since 1970. The lock is tried
+// once even when that has passed.
+async function startHere<T>(path: string, here: Turns, until: number, act: () => Promise<T>) {
   mkdirSync(dirname(path), { recursive: true });
-  const until = Date.now() + waitMs;
   while (!takeLock(path)) {
     if (Date.now() >= until) return null;
     await Bun.sleep(POLL_MS);

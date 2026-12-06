@@ -43,15 +43,18 @@ export const ASKED_WAIT_MS = 10_000;
 export const REX_ANSWER_MS = 10_000;
 
 // The list, the background program and rex-bots run each start bots, so each start waits for
-// any other, and then sees the tab and the runs it left. A check that's due finds nothing to
-// start while another start goes on, and starts it at its next check.
+// any other, and then sees the tab and the runs it left, and asks how Rex is, which may have
+// changed meanwhile. A check that's due finds nothing to start while another start goes on, and
+// starts it at its next check.
 async function check(given: Computer, asked: string | null): Promise<Checked> {
   const computer = { ...given, run: giveUpAfter(REX_ANSWER_MS, given.run) };
-  const rex = await rexState(computer.run);
   const wait = asked ? ASKED_WAIT_MS : 0;
-  const started = await oneStartAtATime(computer.home, wait, () => start(computer, rex, asked));
+  const started = await oneStartAtATime(computer.home, wait, async () =>
+    start(computer, await rexState(computer.run), asked),
+  );
   if (started) return started;
   if (asked) throw new Failure("Another bot is still starting. Try again in a moment.");
+  const rex = await rexState(computer.run);
   const { now, files, tracked, activity } = await look(computer, rex);
   return { at: now, files, runs: tracked, rex, activity, failed: false };
 }

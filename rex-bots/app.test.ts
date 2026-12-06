@@ -880,6 +880,25 @@ describe("another program starting a bot", () => {
     await checkAt(at(4, 9, 1));
     expect(started()).toEqual(["Check GitHub"]);
   });
+
+  it("makes rex-bots run look at Rex again once it has finished", async () => {
+    const other = await anotherStarting();
+    try {
+      calls = [];
+      const asking = command("run", "github.md");
+      await settle(); // rex-bots run waits for the other start
+      rex.stopped = true; // Rex's server stops meanwhile
+      other.kill("SIGKILL");
+      expect(await asking).toEqual({
+        text: "Rex can't be reached, so Check GitHub didn't start.",
+        code: 1,
+      });
+      expect(calls.filter(([, verb]) => verb === "new")).toEqual([]);
+    } finally {
+      other.kill("SIGKILL");
+      await other.exited;
+    }
+  });
 });
 
 describe("a bot that can't start with the list closed", () => {
