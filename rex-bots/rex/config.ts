@@ -15,7 +15,14 @@ import {
 import { rexWith } from "../../shared/rex/command.ts";
 import { VERSION } from "../../shared/version.ts";
 import { findRunning, RUNNING, type Sleep, stopRunning } from "../background.ts";
-import { forgetProgram, forgetSwap, isSwapping, noteSwap, recordedProgram } from "../files.ts";
+import {
+  forgetProgram,
+  forgetSwap,
+  isSwapping,
+  noteSwap,
+  recordedProgram,
+  recordProgram,
+} from "../files.ts";
 import ADDON from "./rex-bots.lua" with { type: "text" };
 
 // What an update did. "old program running": it wrote rex-bots.lua, but the program that
@@ -60,13 +67,20 @@ const couldntReload = (e: unknown) =>
     `rex-bots.lua is up to date, but Rex couldn't reload it (${explain(e)}). To load it, run: rex config reload`,
   );
 
-// When Rex can't load or reload the new file, it's put back, unless that fails too, so what's
-// there says which went wrong.
-async function write(run: Run, mod: Mod) {
+// The swap is noted first, and the recorded program forgotten, so only a program Rex starts from
+// the new file records itself. When Rex can't load or reload the new file, it's put back, unless
+// that fails too, so what's there says which went wrong. With the old file back, the program Rex
+// started from it is current again, so what was noted goes back too.
+async function write(run: Run, mod: Mod, home: string) {
+  const [recorded, swapping] = [recordedProgram(home), isSwapping(home)];
+  noteSwap(home);
+  forgetProgram(home);
   try {
     return await updateAddon(run, mod);
   } catch (e) {
     if ((await readAddon(run, mod)) === mod.lua) throw couldntReload(e);
+    if (!swapping) forgetSwap(home);
+    if (recorded !== null && recordedProgram(home) === null) recordProgram(home, recorded);
     throw new Failure(`rex-bots.lua in Rex's config wasn't updated. ${explain(e)}`);
   }
 }
@@ -114,12 +128,7 @@ async function update(run: Run, mod: Mod, { home, sleep, version }: Where): Prom
   const file = await addedFile(run, createAddon(run, mod));
   if (!file) return "unchanged";
   const running = await findRunning(run);
-  const changing = isToChange(file, mod, version);
-  if (changing) {
-    noteSwap(home);
-    forgetProgram(home);
-  }
-  const wrote = changing && (await write(run, mod));
+  const wrote = isToChange(file, mod, version) && (await write(run, mod, home));
   if (!isSwapping(home)) return "unchanged";
   return await swap(run, running, { home, sleep, wrote });
 }

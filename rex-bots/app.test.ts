@@ -2116,6 +2116,19 @@ describe("a new version of the list", () => {
       expect([...programs.values()]).toEqual([firstLine()]);
     });
 
+    it("leaves the older one's program running when Rex turned the newer one's file down", async () => {
+      await addedBy("0.9.0");
+      const running = [...programs.keys()];
+      rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";
+      const newer = await addonOf("0.10.0");
+      await expect(newer.update()).rejects.toThrow("wasn't updated");
+      delete rex.cantLoad;
+      calls = [];
+      expect(await (await addonOf("0.9.0")).update()).toBe("unchanged");
+      expect([reloads(), kills()]).toEqual([[], []]);
+      expect([...programs.keys()]).toEqual(running);
+    });
+
     // A file's time comes from a clock that may tick only every few milliseconds, as on Linux,
     // or have gone back since the program started, so it can't tell which was first.
     it("swaps its program even when the clock says that started after the new file", async () => {
