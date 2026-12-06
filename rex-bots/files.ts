@@ -143,20 +143,23 @@ function takeLock(path: string) {
  * @param waitMs how long to wait for another start to finish, in milliseconds, from now, so a
  * start in this program that goes on meanwhile counts. 0 tries once.
  * @param act what to do while no other start goes on.
- * @returns what act resolves with, or null when another start went on for longer than waitMs.
+ * @param stop once it's aborted, a start that hasn't begun stops waiting, and doesn't begin.
+ * @returns what act resolves with, or null when another start went on for longer than waitMs, or
+ * stop was aborted first.
  * @throws what act throws, or an error from the file system when the lock can't be written.
  */
 export function oneStartAtATime<T>(
   home: string,
   waitMs: number,
   act: () => Promise<T>,
+  stop?: AbortSignal,
 ): Promise<T | null> {
   const path = lockPath(home);
   const until = Date.now() + waitMs;
   const here = turns.get(path) ?? { turn: Promise.resolve(), starting: false };
   turns.set(path, here);
   if (here.starting && waitMs === 0) return Promise.resolve(null);
-  const mine = here.turn.then(() => startHere(path, here, until, act));
+  const mine = here.turn.then(() => startHere(path, here, { until, stop }, act));
   here.turn = mine.catch(() => {});
   return mine;
 }
@@ -167,11 +170,19 @@ type Turns = { turn: Promise<unknown>; starting: boolean };
 const turns = new Map<string, Turns>();
 
 // until: when to stop waiting for another start, in milliseconds since 1970. The lock is tried
-// once even when that has passed.
-async function startHere<T>(path: string, here: Turns, until: number, act: () => Promise<T>) {
+// once even when that has passed. stop: once it's aborted, the start gives up.
+type Wait = Readonly<{ until: number; stop: AbortSignal | undefined }>;
+
+async function startHere<T>(
+  path: string,
+  here: Turns,
+  { until, stop }: Wait,
+  act: () => Promise<T>,
+) {
   mkdirSync(dirname(path), { recursive: true });
+  if (stop?.aborted) return null;
   while (!takeLock(path)) {
-    if (Date.now() >= until) return null;
+    if (Date.now() >= until || stop?.aborted) return null;
     await Bun.sleep(POLL_MS);
   }
   here.starting = true;

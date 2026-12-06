@@ -391,6 +391,24 @@ async function background({
   return { tickAt, tick: () => act(), ended, ticking: () => ticking };
 }
 
+// Another rex-bots program, as a process of its own, in the middle of starting a bot.
+async function anotherStarting() {
+  const files = join(import.meta.dir, "files.ts");
+  const code = `import { oneStartAtATime } from ${JSON.stringify(files)};
+    await oneStartAtATime(process.env.HOME, 0, async () => {
+      console.log("starting");
+      await new Promise(() => {});
+    });`;
+  const child = Bun.spawn([process.execPath, "-e", code], {
+    env: { HOME: home, PATH: "/usr/bin:/bin" },
+    stdout: "pipe",
+  });
+  for await (const piece of child.stdout) {
+    if (new TextDecoder().decode(piece).includes("starting")) break;
+  }
+  return child;
+}
+
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "rex-bots-"));
   mkdirSync(join(home, ".config/rex-bots"), { recursive: true });
@@ -850,24 +868,6 @@ describe("the list and the background program checking at once", () => {
 });
 
 describe("another program starting a bot", () => {
-  // Another rex-bots program, as a process of its own, in the middle of starting a bot.
-  async function anotherStarting() {
-    const files = join(import.meta.dir, "files.ts");
-    const code = `import { oneStartAtATime } from ${JSON.stringify(files)};
-      await oneStartAtATime(process.env.HOME, 0, async () => {
-        console.log("starting");
-        await new Promise(() => {});
-      });`;
-    const child = Bun.spawn([process.execPath, "-e", code], {
-      env: { HOME: home, PATH: "/usr/bin:/bin" },
-      stdout: "pipe",
-    });
-    for await (const piece of child.stdout) {
-      if (new TextDecoder().decode(piece).includes("starting")) break;
-    }
-    return child;
-  }
-
   it("holds off this one's starts until it has finished, even when it stops halfway", async () => {
     const other = await anotherStarting();
     try {
@@ -964,6 +964,30 @@ describe("a bot that can't start with the list closed", () => {
       await program.tickAt(at(4, 9, minute));
       expect(listOpened()).toEqual([]);
       expect(reason()).toBe("claude is not on PATH.");
+    }
+  });
+
+  it("doesn't keep the program waiting to open the list once it's told to stop", async () => {
+    const told = Promise.withResolvers<void>();
+    const program = await background({ claude: null, told: told.promise });
+    const found = Promise.withResolvers<void>();
+    rex.finding = found.promise; // the program looks for a list that's running first
+    void program.tickAt(at(4, 9));
+    await settle();
+    const other = await anotherStarting(); // and another program starts a bot meanwhile
+    try {
+      found.resolve();
+      await settle(); // the program waits for that start to finish
+      told.resolve();
+      const stopped = await Promise.race([
+        program.ended.then(() => true),
+        Bun.sleep(2000).then(() => false),
+      ]);
+      expect(stopped).toBe(true);
+      expect(listOpened()).toEqual([]);
+    } finally {
+      other.kill("SIGKILL");
+      await other.exited;
     }
   });
 
