@@ -131,21 +131,37 @@ function takeLock(path: string) {
  * @returns what act resolves with, or null when another start went on for longer than waitMs.
  * @throws what act throws, or an error from the file system when the lock can't be written.
  */
-export async function oneStartAtATime<T>(
+export function oneStartAtATime<T>(
   home: string,
   waitMs: number,
   act: () => Promise<T>,
 ): Promise<T | null> {
   const path = lockPath(home);
+  const here = turns.get(path) ?? { turn: Promise.resolve(), starting: false };
+  turns.set(path, here);
+  if (here.starting && waitMs === 0) return Promise.resolve(null);
+  const mine = here.turn.then(() => startHere(path, here, waitMs, act));
+  here.turn = mine.catch(() => {});
+  return mine;
+}
+
+// Starts in this program take turns, so only one at a time takes the lock, and the others wait
+// for it without looking at the file again and again. By the lock's path.
+type Turns = { turn: Promise<unknown>; starting: boolean };
+const turns = new Map<string, Turns>();
+
+async function startHere<T>(path: string, here: Turns, waitMs: number, act: () => Promise<T>) {
   mkdirSync(dirname(path), { recursive: true });
   const until = Date.now() + waitMs;
   while (!takeLock(path)) {
     if (Date.now() >= until) return null;
     await Bun.sleep(POLL_MS);
   }
+  here.starting = true;
   try {
     return await act();
   } finally {
+    here.starting = false;
     rmSync(path, { force: true });
   }
 }

@@ -44,13 +44,29 @@ export function recordRun(runs: Runs, file: string, now: Date): Runs {
   return { ...runs, [file]: { ...run, since: at, lastRun: at, error: null } };
 }
 
+// Claude takes a while to start, and until it starts on the prompt its tab doesn't say it's
+// busy, so a bot that started less than this long ago counts as busy.
+const STARTING_MS = 60_000;
+
+/**
+ * Whether a bot started too recently for its tab to say if it's still running.
+ * @param run the bot's run, if it has one.
+ * @param now the time now.
+ * @returns true when the bot started less than a minute ago. A start that failed doesn't count.
+ */
+export function justStarted(run: Run | undefined, now: Date) {
+  if (!run?.lastRun || run.error) return false;
+  return now.getTime() - new Date(run.lastRun).getTime() < STARTING_MS;
+}
+
 // The run stays recorded, so the bot waits for its next time.
 export function recordError(runs: Runs, file: string, error: string): Runs {
   const run = runs[file];
   return run ? { ...runs, [file]: { ...run, error } } : runs;
 }
 
-// The next bot to start, or null. busy: the names of bots whose last run hasn't finished.
+// The next bot to start, or null. busy: the names of bots whose last run hasn't finished, or
+// has only just started.
 export function dueBot(files: readonly BotFile[], runs: Runs, busy: readonly string[], now: Date) {
   const ready = files.filter((file) => file.ok);
   const due = ready.find(

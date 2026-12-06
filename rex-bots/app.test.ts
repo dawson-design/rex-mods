@@ -495,6 +495,40 @@ describe("Run now", () => {
     expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
   });
 
+  it("doesn't start the bot twice when it's pressed twice", async () => {
+    const lines = (await frame()).split("\n");
+    const y = lines.findIndex((line) => line.includes("Run now"));
+    const x = lines[y]?.indexOf("Run now") ?? -1;
+    await Promise.all([screen.mockMouse.click(x, y), screen.mockMouse.click(x, y)]);
+    await settle();
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(await frame()).toContain("Check GitHub started less than a minute ago.");
+  });
+
+  // Claude says nothing, or that it's idle, until it starts on the prompt.
+  it("waits for a bot that has only just started, before its tab says it's busy", async () => {
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    rex.tabs = { "Check GitHub": "idle" };
+    calls = [];
+    await click("Run now");
+    expect(started()).toEqual([]);
+    expect(await frame()).toContain("Check GitHub started less than a minute ago.");
+    now = at(4, 9, 1);
+    await click("Run now");
+    expect(started()).toEqual(["Check GitHub"]);
+  });
+
+  it("leaves the run it started alone when the bot's time comes moments later", async () => {
+    now = new Date(2026, 11, 4, 8, 59, 50);
+    await click("Run now");
+    expect(started()).toEqual(["Check GitHub"]);
+    rex.tabs = { "Check GitHub": "idle" };
+    await checkAt(at(4, 9));
+    expect(started()).toEqual([]);
+    expect(rex.closed).toEqual([]);
+  });
+
   it("isn't offered for a file with a mistake", async () => {
     writeBot("github.md", "Check my PRs.");
     await checkAt(at(4, 8));

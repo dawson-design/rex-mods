@@ -7,7 +7,7 @@ import { rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
 import { oneStartAtATime, readBots, readRuns, saveRuns } from "./files.ts";
-import { dueBot, type Runs, recordError, recordRun, trackRuns } from "./schedule.ts";
+import { dueBot, justStarted, type Runs, recordError, recordRun, trackRuns } from "./schedule.ts";
 
 export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
 
@@ -62,9 +62,12 @@ async function look({ run, home, now }: Computer, rex: RexState) {
 async function start(computer: Computer, rex: RexState, asked: string | null): Promise<Checked> {
   const { home } = computer;
   const { session, activity, now, files, tracked } = await look(computer, rex);
-  const busy = [...activity.keys()];
+  const starting = files.flatMap((file) =>
+    file.ok && justStarted(tracked[file.file], now) ? [file.bot.name] : [],
+  );
+  const busy = [...activity.keys(), ...starting];
   const scheduled = () => (rex === "open" ? dueBot(files, tracked, busy, now) : null);
-  const due = asked ? askedBot(files, busy, asked, rex) : scheduled();
+  const due = asked ? askedBot(files, { busy, starting }, asked, rex) : scheduled();
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
   saveRuns(home, runs);
   const error = due && (await open(computer, due.bot, session));
@@ -73,20 +76,25 @@ async function start(computer: Computer, rex: RexState, asked: string | null): P
   return { at: now, files, runs: saved, rex, activity, failed: Boolean(error) };
 }
 
+// busy: the names of bots whose last run hasn't finished, or has only just started.
+// starting: the names of bots that have only just started.
+type Busy = Readonly<{ busy: readonly string[]; starting: readonly string[] }>;
+
 // Like a scheduled run, one that's asked for waits for the bot's last run, and isn't counted as
 // a run while Rex can't be reached. null when the file has gone or has a mistake.
 function askedBot(
   files: readonly BotFile[],
-  busy: readonly string[],
+  { busy, starting }: Busy,
   asked: string,
   rex: RexState,
 ) {
   const found = files.find(({ file }) => file === asked);
   if (!found?.ok) return null;
-  if (rex === "stopped")
-    throw new Failure(`Rex can't be reached, so ${found.bot.name} didn't start.`);
-  if (!busy.includes(found.bot.name)) return found;
-  throw new Failure(`${found.bot.name}'s last run is still working or waiting for you.`);
+  const { name } = found.bot;
+  if (rex === "stopped") throw new Failure(`Rex can't be reached, so ${name} didn't start.`);
+  if (starting.includes(name)) throw new Failure(`${name} started less than a minute ago.`);
+  if (!busy.includes(name)) return found;
+  throw new Failure(`${name}'s last run is still working or waiting for you.`);
 }
 
 // Why the bot in this file didn't start, in the words the list uses, or null when it did.
