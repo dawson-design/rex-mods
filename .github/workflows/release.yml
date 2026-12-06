@@ -84,7 +84,8 @@ jobs:
           cp "../built/$MOD-$VERSION-$(uname -m).tar.gz" "$cache"
           brew install "dawson-design/tap/$MOD"
           brew test "dawson-design/tap/$MOD"
-      # A run that failed after this step can run again: it updates the release it made.
+      # A run that failed after this step can run again: it updates the release it made. Both
+      # mods' tags share this repo, so the notes start at this mod's last release.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,7 +94,11 @@ jobs:
             gh release upload "$TAG" built/*.tar.gz --clobber
             exit 0
           fi
-          gh release create "$TAG" built/*.tar.gz --verify-tag --title "$MOD $VERSION" --generate-notes
+          last="$(git ls-remote --tags --refs --sort=-version:refname origin "refs/tags/$MOD-v*" |
+            sed 's|.*refs/tags/||' | { grep -vxF "$TAG" || true; } | head -n 1)"
+          notes=(--generate-notes)
+          if [ -n "$last" ]; then notes+=(--notes-start-tag "$last"); fi
+          gh release create "$TAG" built/*.tar.gz --verify-tag --title "$MOD $VERSION" "${notes[@]}"
       - name: Publish the formula
         working-directory: tap
         run: git push
