@@ -5,11 +5,13 @@ import type { BotFile } from "./bot.ts";
 
 // since: when the bot last started, or when this schedule was first seen.
 // lastRun: when the bot last started, or null.
+// error: why the bot's last start failed, or null. A file from before this was kept has none.
 const Run = z
   .object({
     schedule: z.string(),
     since: z.iso.datetime(),
     lastRun: z.iso.datetime().nullable(),
+    error: z.string().nullable().default(null),
   })
   .readonly();
 type Run = z.infer<typeof Run>;
@@ -31,14 +33,21 @@ export function trackRuns(files: readonly BotFile[], runs: Runs, now: Date): Run
 function trackRun(file: BotFile, run: Run | undefined, now: Date): Run | undefined {
   if (!file.ok || run?.schedule === file.bot.schedule) return run;
   const { schedule } = file.bot;
-  return { schedule, since: now.toISOString(), lastRun: run?.lastRun ?? null };
+  const kept = { lastRun: run?.lastRun ?? null, error: run?.error ?? null };
+  return { schedule, since: now.toISOString(), ...kept };
 }
 
 export function recordRun(runs: Runs, file: string, now: Date): Runs {
   const run = runs[file];
   if (!run) return runs;
   const at = now.toISOString();
-  return { ...runs, [file]: { ...run, since: at, lastRun: at } };
+  return { ...runs, [file]: { ...run, since: at, lastRun: at, error: null } };
+}
+
+// The run stays recorded, so the bot waits for its next time.
+export function recordError(runs: Runs, file: string, error: string): Runs {
+  const run = runs[file];
+  return run ? { ...runs, [file]: { ...run, error } } : runs;
 }
 
 // The next bot to start, or null. busy: the names of bots whose last run hasn't finished.

@@ -1,31 +1,59 @@
 // Opens Claude in a Rex tab, as a bot or to help with one.
 
-import { Failure, type Run } from "../shared/program.ts";
+import { z } from "zod";
+import { Failure, type Run, readJson } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
 import type { Bot } from "./bot.ts";
 
 // claude: where the claude program is.
 export type Launcher = Readonly<{ run: Run; claude: string | null }>;
-type Tab = Readonly<{ name: string; folder: string; focus: boolean }>;
 
-// --shell=none keeps every shell away from the prompt.
-async function openClaude({ run, claude }: Launcher, tab: Tab, args: readonly string[]) {
-  if (!claude) throw new Failure("claude is not on PATH.");
-  const place = [tab.name, "--cwd", tab.folder, `--focus=${tab.focus}`];
-  const command = ["--shell=none", "--env", "PATH", "--", claude, ...args];
-  await rexWith(run)("window", "new", ...place, ...command);
+// Bots have a Rex session of their own, so a bot never opens in the middle of other work, and
+// starts the same way with or without the list.
+const BOTS_SESSION = "Bots";
+
+const Sessions = z.object({
+  sessions: z.array(z.object({ session_id: z.string(), label: z.string().nullish() })),
+});
+
+// The ID of the session bots open in, or null when it isn't there yet.
+export async function findBotsSession(run: Run) {
+  const { stdout } = await run(["rex", "ls", "--json"]);
+  const sessions = readJson(Sessions, stdout)?.sessions ?? [];
+  return sessions.find(({ label }) => label === BOTS_SESSION)?.session_id ?? null;
 }
 
-// Rex asks agents to name its session, but a bot's session is the one the user works in.
+// place: the rex command that makes the tab. --shell=none keeps every shell away from the prompt.
+async function openClaude(
+  { run, claude }: Launcher,
+  place: readonly string[],
+  args: readonly string[],
+) {
+  if (!claude) throw new Failure("claude is not on PATH.");
+  return rexWith(run)(...place, "--shell=none", "--env", "PATH", "--", claude, ...args);
+}
+
+// Rex asks agents to name its session, but rex-bots finds the Bots session by its name.
 const role = (name: string) =>
   `You're the "${name}" bot, and rex-bots started you on your schedule. Use the rex-bots skill before you begin. Don't rename the Rex session or this tab, even if you're asked to at the start.`;
 
-// The role is apart from the prompt, so the prompt can be a slash command.
-export function startBot(launcher: Launcher, { name, folder, prompt }: Bot) {
+// session: the Bots session, which is made with the bot's tab when it's null. The role is
+// apart from the prompt, so the prompt can be a slash command.
+export async function startBot(
+  launcher: Launcher,
+  { name, folder, prompt }: Bot,
+  session: string | null,
+) {
+  const place = session
+    ? ["window", "new", name, "--cwd", folder, "--focus=false", "-s", session]
+    : ["new", BOTS_SESSION, "--window", name, "--cwd", folder];
   const args = ["--append-system-prompt", role(name), "--", prompt];
-  return openClaude(launcher, { name, folder, focus: false }, args);
+  await openClaude(launcher, place, args);
 }
 
-// People create and edit bots by talking to Claude, and the skill tells it how.
-export const askClaude = (launcher: Launcher, folder: string, name: string, request: string) =>
-  openClaude(launcher, { name, folder, focus: true }, [`Use the rex-bots skill to ${request}`]);
+// People create and edit bots by talking to Claude, and the skill tells it how. This tab
+// opens where they clicked.
+export function askClaude(launcher: Launcher, folder: string, name: string, request: string) {
+  const place = ["window", "new", name, "--cwd", folder, "--focus=true"];
+  return openClaude(launcher, place, [`Use the rex-bots skill to ${request}`]);
+}

@@ -2,7 +2,21 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { createCliRenderer } from "@opentui/core";
 import { runProgram } from "../shared/program.ts";
+import { startInBackground } from "./background.ts";
 import { everyHalfMinute, start } from "./start.tsx";
+
+const computer = {
+  run: runProgram,
+  home: homedir(),
+  claude: Bun.which("claude"),
+  now: () => new Date(),
+};
+
+// Rex runs this when it loads its config, once the list has been added to it.
+if (process.argv[2] === "background") {
+  await startInBackground(computer, everyHalfMinute);
+  process.exit(0);
+}
 
 if (!process.env.REX_BLOCK) {
   console.error("rex-bots only works in a Rex terminal.");
@@ -11,13 +25,11 @@ if (!process.env.REX_BLOCK) {
 
 const renderer = await createCliRenderer({ exitOnCtrlC: true });
 await start({
+  ...computer,
   renderer,
-  run: runProgram,
-  home: homedir(),
-  claude: Bun.which("claude"),
-  now: () => new Date(),
   every: everyHalfMinute,
   addable: basename(process.execPath) === "rex-bots", // not when run as `bun main.tsx`
+  path: process.env.PATH ?? "",
 });
 
 // A check may still be running, and nothing is left to show it.

@@ -23,25 +23,33 @@ const StatusRecord = z.object({
 const Status = z.object({ records: z.array(StatusRecord) });
 
 // Outside Rex there are no tabs. isClaudeTab: whether a tab with this name is one Claude was
-// started in.
-export async function readTabs(run: Run, isClaudeTab: (label: string) => boolean): Promise<Tab[]> {
-  const result = await run(["rex", "window", "ls", "--json"]);
+// started in. session: the Rex session to read, which is this terminal's when left out. It
+// goes with every command, because in a Rex terminal rex looks for a block only in the
+// terminal's own session unless it's told which.
+export async function readTabs(
+  run: Run,
+  isClaudeTab: (label: string) => boolean,
+  session?: string,
+): Promise<Tab[]> {
+  const scope = session ? ["-s", session] : [];
+  const result = await run(["rex", "window", "ls", ...scope, "--json"]);
   const windows = readJson(Windows, result.stdout)?.windows ?? [];
   return Promise.all(
     windows.map(async (window) => ({
       id: window.window_id,
       label: window.label,
-      claude: isClaudeTab(window.label) ? await claudeState(run, window) : null,
+      claude: isClaudeTab(window.label) ? await claudeState(run, window, scope) : null,
     })),
   );
 }
 
 // The tab may have been split, so Claude can be in any of its blocks.
-async function claudeState(run: Run, { layers }: z.infer<typeof Window>) {
+async function claudeState(run: Run, { layers }: z.infer<typeof Window>, scope: readonly string[]) {
   const blocks = layers.flatMap((layer) => layer.blocks);
   const statuses = await Promise.all(
     blocks.map(async ({ block_id }) => {
-      const result = await run(["rex", "block", "call", "-b", block_id, "program_status"]);
+      const argv = ["rex", "block", "call", ...scope, "-b", block_id, "program_status"];
+      const result = await run(argv);
       return readJson(Status, result.stdout)?.records ?? [];
     }),
   );

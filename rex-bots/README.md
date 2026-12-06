@@ -1,0 +1,64 @@
+# rex-bots
+
+Starts Claude on a schedule in [Rex](https://www.superlogical.com/rex), such as to check GitHub every morning. Each bot is a prompt with a schedule, and you make and change bots by talking to your agent.
+
+## Install
+
+```sh
+brew install dawson-design/tap/rex-bots
+```
+
+Bots need [Claude Code](https://claude.com/claude-code). rex-bots works with the Rex 1.0.1 app. On a Rex too old to start bots, the list says it needs a newer one.
+
+Then run `rex-bots` in a Rex terminal to open the list of bots. With no bots yet, the list offers one to start with, named Check GitHub.
+
+## Add it to Rex
+
+The first time, the list asks whether to add bots to Rex. Press `y` to add them, or `n` to decide later.
+
+- **Added:** Rex starts bots whenever the Rex app is open, even with the list closed. The list is in the command palette as **Bots**, and it comes back after Rex restarts.
+- **Not added:** bots start only while the list is open. The list asks again the next time it starts.
+
+Rex starts bots with the `PATH` your terminal had when you added them. If `claude` or `rex-bots` moves later, undo this and add them again.
+
+## Bots
+
+A bot is a Markdown file in `~/.config/rex-bots`:
+
+```md
+---
+name: Plan my day
+schedule: "30 8 * * 1-5"
+folder: ~/notes
+---
+Read today.md and suggest what to do first. Don't change any files.
+```
+
+- `name` is also the name of the bot's tab, so each bot needs its own.
+- `schedule` is a cron schedule in your time zone.
+- `folder` is where Claude starts, so that folder's `CLAUDE.md` and permissions apply.
+- The rest is the prompt.
+
+**New bot** and **Edit** in the list open Claude to write the file with you. To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete the file.
+
+## When a bot runs
+
+At each scheduled time, the bot's prompt goes to Claude in a new tab. The tab opens in a Rex session named Bots, away from your other work.
+
+- A run that came due with no Rex app open happens once, when one is open again.
+- A bot doesn't start again while its last run is still working or waiting for you.
+- A bot that needs your permission for a command waits in its tab until you answer. To let it run on its own, allow those commands in `.claude/settings.local.json` in the bot's folder.
+- When something stops bots from starting, such as a bot that didn't start, the list says what's wrong.
+
+## What it writes
+
+- Your bots, in `~/.config/rex-bots`.
+- When each bot last started, in `~/.local/state/rex-bots`.
+- A skill named `rex-bots`, in `~/.claude/skills` and `~/.agents/skills`, each time the list starts. The skill tells your agents how to make and run bots.
+- When you add bots to Rex, a file named `rex-bots.lua` beside Rex's `init.lua`, and a line in `init.lua` that loads it.
+
+To undo adding bots to Rex, delete `rex-bots.lua` and the `require("rex-bots")` line, then run `rex config reload`. The program that starts bots keeps running until Rex's server stops. To stop it now:
+
+```sh
+pkill -f '^rex-bots background$'
+```
