@@ -101,6 +101,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
       });
     } catch (e) {
       report({ check: explain(e) });
+      await lookAtTabs(); // which a check that worked would have read
     }
   }
 

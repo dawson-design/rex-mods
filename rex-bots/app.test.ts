@@ -1216,6 +1216,17 @@ describe("a bot's row", () => {
     expect(await frame()).toContain("Working");
   });
 
+  it("is brought up to date at a check that fails too", async () => {
+    await claudeSays({ "Check GitHub": "working" });
+    expect(await frame()).toContain("Working");
+    rmSync(inHome(".local/state/rex-bots"), { recursive: true });
+    writeFileSync(inHome(".local/state/rex-bots"), ""); // so the runs can't be saved
+    rex.tabs = { "Check GitHub": "done" }; // as when Rex's events don't reach the list
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).toContain("Unexpected error");
+    expect(await frame()).not.toMatch(BUSY);
+  });
+
   it("reads the bots' tabs once at each check", async () => {
     rex.tabs = { "Check GitHub": "working" };
     await checkAt(at(4, 8, 1));
