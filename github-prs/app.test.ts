@@ -3,12 +3,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
+  readSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -1154,6 +1159,20 @@ describe("adding the list to Rex", () => {
     expect(initLua()).toBe("-- mine\n");
   });
 
+  it("keeps an init.lua that links to your dotfiles a link, with its permissions", async () => {
+    const mine = inHome("dotfiles/init.lua");
+    write(mine, "-- mine\n");
+    chmodSync(mine, 0o600);
+    mkdirSync(dirname(rex.init), { recursive: true });
+    symlinkSync(mine, rex.init);
+    await reopen({ addable: true });
+    await click("Add y");
+    expect(await frame()).toContain("Added.");
+    expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
+    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n-- mine\n`);
+    expect(statSync(mine).mode & 0o777).toBe(0o600);
+  });
+
   it("leaves your config alone when it's read-only, and says so", async () => {
     write(rex.init, "-- mine\n");
     chmodSync(rex.init, 0o444);
@@ -1252,6 +1271,20 @@ describe("the list's file in Rex's config", () => {
     await press("ARROW_DOWN");
     expect(await frame()).not.toContain("wasn't updated");
     expect(await frame()).toContain("Updated");
+  });
+
+  it("is replaced whole, so a list reading it at the same moment never gets half of each", async () => {
+    asAdded(OLD);
+    const reader = openSync(addonLua(), "r"); // another list, partway through reading it
+    const start = Buffer.alloc(10);
+    readSync(reader, start, 0, 10, 0);
+    await reopen({ addable: true });
+    await frame();
+    const rest = Buffer.alloc(OLD.length + ADDON.length);
+    const length = readSync(reader, rest, 0, rest.length, 10);
+    closeSync(reader);
+    expect(Buffer.concat([start, rest.subarray(0, length)]).toString()).toBe(OLD);
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
   });
 
   it("isn't written again when it's already this version's", async () => {

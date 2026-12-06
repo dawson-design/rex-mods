@@ -1,7 +1,19 @@
 // Adds a mod to Rex, so it's in the command palette and comes back after a restart, and keeps
 // what it added up to date when a new version of the mod starts.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { errorCode, explain, Failure, firstLine, type Run, readJson } from "../program.ts";
@@ -25,11 +37,23 @@ const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : 
 const cantChange = (path: string, e: unknown) =>
   new Failure(`${path} can't be changed (${errorCode(e)}).`);
 
+// Writes the whole file at once: the text goes to a new file beside it, which then takes its
+// place, so another list reading it at the same moment reads all of the old text or all of the
+// new. A link is followed, so it stays a link, and the file keeps its permissions. A file that
+// can't be written to, such as a read-only one, is left as it is.
 function save(path: string, text: string | Uint8Array) {
+  let temp: string | null = null;
   try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, text);
+    const target = existsSync(path) ? realpathSync(path) : path;
+    mkdirSync(dirname(target), { recursive: true });
+    const mode = existsSync(target) ? statSync(target).mode & 0o7777 : null;
+    if (mode !== null) accessSync(target, constants.W_OK);
+    temp = `${target}.${process.pid}.new`;
+    writeFileSync(temp, text);
+    if (mode !== null) chmodSync(temp, mode);
+    renameSync(temp, target);
   } catch (e) {
+    if (temp && existsSync(temp)) rmSync(temp);
     throw cantChange(path, e);
   }
 }
