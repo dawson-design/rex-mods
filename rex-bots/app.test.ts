@@ -252,6 +252,37 @@ describe("a bot", () => {
   });
 });
 
+describe("Run now", () => {
+  it("starts a bot whatever its schedule, and it still runs at its next time", async () => {
+    await click("Run now");
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(await frame()).toContain("Last: Fri Dec 04 08:00");
+    expect(await frame()).toContain("Next: Fri Dec 04 09:00");
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+  });
+
+  it("waits like the schedule does while the bot's last run hasn't finished, and says so", async () => {
+    rex.tabs = { "Check GitHub": "working" };
+    await click("Run now");
+    expect(started()).toEqual([]);
+    expect(await frame()).toContain("Check GitHub's last run is still working or waiting for you.");
+  });
+
+  it("says why when the bot can't start", async () => {
+    rex.error = "no such folder";
+    await click("Run now");
+    expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
+  });
+
+  it("isn't offered for a file with a mistake", async () => {
+    writeBot("github.md", "Check my PRs.");
+    await checkAt(at(4, 8));
+    expect(await frame()).toContain("Edit");
+    expect(await frame()).not.toContain("Run now");
+  });
+});
+
 describe("a Rex that's too old to start Claude", () => {
   beforeEach(() => {
     rex.old = true;
@@ -265,7 +296,7 @@ describe("a Rex that's too old to start Claude", () => {
   });
 
   it("is the reason a bot gives for not starting", async () => {
-    await checkAt(at(4, 9));
+    await click("Run now");
     expect(await frame()).toContain("needs a newer Rex than 0.1.0-preview.25");
     expect(await frame()).not.toContain("unknown flag");
   });

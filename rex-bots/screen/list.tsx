@@ -97,7 +97,9 @@ function Offer(props: { list: List }) {
 
 type Action = Readonly<{ text: string; press: () => void }>;
 
-const actions = (list: List, { file }: BotFile): Action[] => [
+// A bot can be tried at once. A file with a mistake can only be edited.
+const actions = (list: List, { file, ok }: BotFile): Action[] => [
+  ...(ok ? [{ text: "Run now", press: () => list.runNow(file) }] : []),
   { text: "Edit", press: () => list.edit(file) },
 ];
 
