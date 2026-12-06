@@ -32,20 +32,24 @@ const tooOldMessage = (version: string | null) =>
 const commandVersion = async (run: Run) =>
   firstLine((await run(["rex", "version"])).stdout).replace(/^rex /, "") || null;
 
-// The oldest Rex Server whose terminals get the variables --env names. An older server starts
-// the program without them, even when a newer rex command passes the flag on.
-const OLDEST = [1, 0, 0] as const;
+// The oldest Rex Server whose terminals get the variables --env names, 0.1.0-preview.26 by Rex's
+// changelog, as major, minor, patch and preview. An older server starts the program without
+// them, even when a newer rex command passes the flag on.
+const OLDEST = [0, 1, 0, 26] as const;
+
+// A release comes after all its previews, so it sorts as the highest preview.
+const RELEASE = Number.POSITIVE_INFINITY;
 
 // Whether a version such as 0.1.0-preview.25 comes before OLDEST, or null when it isn't a
-// version. A preview of a version comes before the version itself.
+// version Rex gives, a release or a numbered preview.
 function isBeforeOldest(version: string) {
-  const match = /^(\d+)\.(\d+)\.(\d+)(-\S+)?$/.exec(version);
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-preview\.(\d+))?$/.exec(version);
   if (!match) return null;
+  const parts = [...match.slice(1, 4).map(Number), match[4] ? Number(match[4]) : RELEASE];
   for (const [at, oldest] of OLDEST.entries()) {
-    const part = Number(match[at + 1]);
-    if (part !== oldest) return part < oldest;
+    if (parts[at] !== oldest) return (parts[at] ?? 0) < oldest;
   }
-  return match[4] !== undefined;
+  return false;
 }
 
 const Status = z.object({ rex_version: z.string() });

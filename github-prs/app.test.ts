@@ -485,6 +485,17 @@ describe("Claude", () => {
     expect(rexCall("new")).toBeUndefined();
   });
 
+  // Rex's changelog adds --env in 0.1.0-preview.26, so that server and every later one start it.
+  for (const server of ["0.1.0-preview.26", "1.0.0-preview.1", "1.0.0"]) {
+    it(`starts it on a Rex server as new as ${server}`, async () => {
+      rex.server = server;
+      await point("api #12");
+      await click("Review  ");
+      expect(await frame()).not.toContain("newer Rex");
+      expect(rexCall("new")?.[3]).toBe("Review api#12");
+    });
+  }
+
   it("shows Rex's own error for a flag that a newer Rex wouldn't know either", async () => {
     rex.unknownFlag = "--cwdd";
     await point("api #12");

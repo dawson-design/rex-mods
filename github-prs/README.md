@@ -8,7 +8,7 @@ Lists your open GitHub PRs and the ones waiting for your review, in a [Rex](http
 brew install dawson-design/tap/github-prs
 ```
 
-Homebrew also installs the [GitHub CLI](https://cli.github.com), which the list uses to read your PRs. The Review and Revise buttons need [Claude Code](https://claude.com/claude-code) as well, and Rex Server 1.0.0 or newer to start it. To see which Rex is running, run `rex server status` in a Rex terminal and read its `version:` line; after updating the Rex app, restart Rex so its new server runs. The 1.0.0 floor comes from Rex's changelog, which adds the `--env` flag the mods use; 1.0.0 itself hasn't been tried. On an older Rex, the list says it needs a newer one when you try.
+Homebrew also installs the [GitHub CLI](https://cli.github.com), which the list uses to read your PRs. The Review and Revise buttons need [Claude Code](https://claude.com/claude-code) as well, and Rex Server 0.1.0-preview.26 or newer to start it. To see which Rex is running, run `rex server status` in a Rex terminal and read its `version:` line. After updating the Rex app, restart Rex so its new server runs. That oldest version comes from Rex's changelog, which adds the `--env` flag the mods use there; nobody has tried that version itself yet. On an older Rex, the list says it needs a newer one when you try.
 
 Then run `github-prs` in a Rex terminal. The first time, it helps you sign in to GitHub and offers to add itself to Rex. Once added, it's in the command palette as **GitHub PRs** and comes back after Rex restarts.
 
