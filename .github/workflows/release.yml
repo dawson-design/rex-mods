@@ -47,6 +47,10 @@ jobs:
   publish:
     needs: build
     runs-on: macos-15
+    # Both mods' releases push to the same tap, so one waits for the other to finish.
+    concurrency:
+      group: homebrew-tap
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -107,6 +111,9 @@ jobs:
             curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o downloaded.tar.gz "$url"
             cmp downloaded.tar.gz "built/${url##*/}"
           done
+      # Rebased in case the tap changed since this job checked it out.
       - name: Publish the formula
         working-directory: tap
-        run: git push
+        run: |
+          git pull --rebase
+          git push
