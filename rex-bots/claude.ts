@@ -10,7 +10,7 @@ export type Launcher = Readonly<{ run: Run; claude: string | null }>;
 
 // Bots have a Rex session of their own, so a bot never opens in the middle of other work, and
 // starts the same way with or without the list.
-const BOTS_SESSION = "Bots";
+export const BOTS_SESSION = "Bots";
 
 const Sessions = z.object({
   sessions: z.array(z.object({ session_id: z.string(), label: z.string().nullish() })),
@@ -33,22 +33,27 @@ async function openClaude(
   return rexWith(run)(...place, "--shell=none", "--env", "PATH", "--", claude, ...args);
 }
 
+// What `rex window new --json` prints about the tab it made.
+const Opened = z.object({ window_id: z.string() });
+
 // Rex asks agents to name its session, but rex-bots finds the Bots session by its name.
 const role = (name: string) =>
   `You're the "${name}" bot, and rex-bots started you on your schedule. Use the rex-bots skill before you begin. Don't rename the Rex session or this tab, even if you're asked to at the start.`;
 
 // session: the Bots session, which is made with the bot's tab when it's null. The role is
-// apart from the prompt, so the prompt can be a slash command.
+// apart from the prompt, so the prompt can be a slash command. Gives the new tab's ID when the
+// session was already there, and null when it's made with the tab or Rex doesn't say.
 export async function startBot(
   launcher: Launcher,
   { name, folder, prompt }: Bot,
   session: string | null,
 ) {
   const place = session
-    ? ["window", "new", name, "--cwd", folder, "--focus=false", "-s", session]
+    ? ["window", "new", name, "--cwd", folder, "--focus=false", "-s", session, "--json"]
     : ["new", BOTS_SESSION, "--window", name, "--cwd", folder];
   const args = ["--append-system-prompt", role(name), "--", prompt];
-  await openClaude(launcher, place, args);
+  const printed = await openClaude(launcher, place, args);
+  return session ? (readJson(Opened, printed)?.window_id ?? null) : null;
 }
 
 // People create and edit bots by talking to Claude, and the skill tells it how. This tab
