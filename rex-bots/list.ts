@@ -1,14 +1,24 @@
 // The list's state, and what each click does to it.
 
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { explain } from "../shared/program.ts";
 import type { Addon } from "../shared/rex/addon.ts";
+import { rexTooOld } from "../shared/rex/command.ts";
+import { isRunning } from "./background.ts";
 import { type Checked, type Computer, checkBots } from "./check.ts";
 import { askClaude } from "./claude.ts";
 import { addExample, installSkill, makeBotsFolder } from "./files.ts";
 
-// What went wrong in the last click and the last check, and in a bot's start until one starts.
-type Errors = Readonly<Record<"click" | "check" | "start", string | null>>;
+// What went wrong in the last click and the last check.
+type Errors = Readonly<Record<"click" | "check", string | null>>;
+
+// A bot's start fails wherever it was tried, so the reason is kept with its runs until it starts.
+function startError(checked: Checked | null) {
+  const failed = checked?.files.find(({ file }) => checked.runs[file]?.error);
+  if (!checked || !failed) return null;
+  const name = failed.ok ? failed.bot.name : failed.file;
+  return `${name} didn't start. ${checked.runs[failed.file]?.error}`;
+}
 
 export type List = ReturnType<typeof createList>;
 
@@ -16,18 +26,19 @@ export type List = ReturnType<typeof createList>;
 export function createList(computer: Computer, addon: Addon | null) {
   const { home } = computer;
   const [checked, setChecked] = createSignal<Checked | null>(null);
-  const [errors, setErrors] = createSignal<Errors>({ click: null, check: null, start: null });
-  const [offering, setOffering] = createSignal(false); // to be added to Rex, before anything else
+  const [errors, setErrors] = createSignal<Errors>({ click: null, check: null });
+  const [offering, setOffering] = createSignal(false); // to be added to Rex
+  const [added, setAdded] = createSignal(false); // so Rex starts bots without the list
+  const [running, setRunning] = createSignal(false); // whether the program that starts them is
+  const [tooOld, setTooOld] = createSignal<string | null>(null); // why this Rex can't start Claude
   const report = (latest: Partial<Errors>) => setErrors((errors) => ({ ...errors, ...latest }));
 
   async function check() {
     try {
-      const result = await checkBots(computer);
-      const { started } = result;
-      setChecked(result);
+      const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
+      setChecked(found);
+      setRunning(isUp);
       report({ check: null });
-      if (started)
-        report({ start: started.error && `${started.name} didn't start. ${started.error}` });
     } catch (e) {
       report({ check: explain(e) });
     }
@@ -44,16 +55,32 @@ export function createList(computer: Computer, addon: Addon | null) {
 
   async function add() {
     await addon?.add();
-    installSkill(home);
-    setOffering(false);
+    batch(() => {
+      setOffering(false);
+      setAdded(true);
+      setRunning(true); // Rex has just started it, and the next check finds out if it didn't
+    });
   }
 
-  // An upgrade can change the skill, so it's written again at each start.
+  // Agents need the skill whether or not the list is added to Rex, and an upgrade can change
+  // it, so the installed program writes it again at each start.
   async function load() {
+    setTooOld(await rexTooOld(computer.run));
     if (!addon) return;
-    if (await addon.isAdded()) installSkill(home);
-    else setOffering(true);
+    const isAdded = await addon.isAdded();
+    setOffering(!isAdded);
+    setAdded(isAdded);
+    installSkill(home);
   }
+
+  // Rex was told to start bots, but the program that does it isn't there.
+  const stopped = () =>
+    added() && !running()
+      ? "Rex isn't starting bots without this list. To start that again, run: rex config reload"
+      : null;
+
+  // What stops bots from starting.
+  const problem = () => tooOld() ?? errors().check ?? startError(checked()) ?? stopped();
 
   const ask = (tab: string, request: string) =>
     click(() => askClaude(computer, makeBotsFolder(home), tab, request));
@@ -61,10 +88,12 @@ export function createList(computer: Computer, addon: Addon | null) {
   return {
     checked,
     offering,
-    error: () => errors().click ?? errors().check ?? errors().start,
+    running,
+    error: () => errors().click ?? problem(),
     check,
     load: () => click(load),
     add: () => click(add),
+    notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),
     newBot: () => ask("New bot", "help me create a bot."),
     edit: (file: string) => ask(`Edit ${file}`, `help me edit the bot in ${file}.`),

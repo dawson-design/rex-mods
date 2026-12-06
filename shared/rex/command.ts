@@ -24,6 +24,13 @@ async function tooOldMessage(run: Run) {
   return `This needs a newer Rex${than}. Update Rex, and restart it if you already have.`;
 }
 
+// What to tell someone whose Rex can't give a program a PATH of its own, which starting Claude
+// needs, or null when it can. Asking for help with the flag opens nothing.
+export async function rexTooOld(run: Run) {
+  const asked = await run(["rex", "new", "--env", "PATH", "--help"]);
+  return isTooOld(asked) ? tooOldMessage(run) : null;
+}
+
 // Passes on lines until the function it returns is called.
 export type Follow = (onLine: (line: string) => void) => () => void;
 

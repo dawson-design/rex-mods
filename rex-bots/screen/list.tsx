@@ -1,5 +1,6 @@
 // The list of bots.
 
+import { useKeyboard } from "@opentui/solid";
 import { For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
@@ -12,10 +13,12 @@ import { scheduleInWords, when } from "../words.ts";
 export function BotsPage(props: { list: List }) {
   const { list } = props;
   const files = () => list.checked()?.files ?? [];
+  useOfferKeys(list);
   return (
     <box width="100%" height="100%" alignItems="center" backgroundColor={COLOR.background}>
       <box width="100%" maxWidth={124} flexGrow={1} padding={1}>
-        <Show when={list.offering()} fallback={<Header list={list} />}>
+        <Header list={list} />
+        <Show when={list.offering()}>
           <Offer list={list} />
         </Show>
         <Show when={list.error()}>
@@ -30,13 +33,13 @@ export function BotsPage(props: { list: List }) {
         >
           <For each={files()}>
             {(file) => (
-              <Row action="Edit" press={() => list.edit(file.file)} ready={!list.offering()}>
+              <Row actions={actions(list, file)}>
                 {file.ok ? <Bot {...file} checked={list.checked()} /> : <Broken {...file} />}
               </Row>
             )}
           </For>
-          <Show when={list.checked() && files().length === 0 && !list.offering()}>
-            <Row action="Add" press={list.addExample} ready>
+          <Show when={list.checked() && files().length === 0}>
+            <Row actions={[{ text: "Add", press: list.addExample }]}>
               <Label content="No bots yet. Here's one to start with:" />
               <Label content="Check GitHub" fg={COLOR.text} />
               <Label
@@ -53,23 +56,52 @@ export function BotsPage(props: { list: List }) {
 
 const Header = (props: { list: List }) => (
   <Across justifyContent="space-between" alignItems="center" paddingX={2}>
-    <Label content="Bots start while this list and the Rex app are open." />
-    <Button text="New bot" look="strong" press={props.list.newBot} />
+    <Label
+      content={
+        props.list.running()
+          ? "Bots start while the Rex app is open."
+          : "Bots start while this list and the Rex app are open."
+      }
+    />
+    {/* The question is the one thing to answer while it's asked. */}
+    <Button
+      text="New bot"
+      look={props.list.offering() ? "plain" : "strong"}
+      press={props.list.newBot}
+    />
   </Across>
 );
 
+// The keys answer the question only while it's asked.
+function useOfferKeys(list: List) {
+  const answers: Readonly<Record<string, () => unknown>> = { y: list.add, n: list.notNow };
+  useKeyboard((event) => {
+    const answer = answers[event.name];
+    if (!answer || !list.offering() || event.ctrl || event.meta || event.option) return;
+    event.preventDefault();
+    answer();
+  });
+}
+
 function Offer(props: { list: List }) {
   const text =
-    "Add bots to Rex? This list will be in the command palette and come back after a restart, and your agents will learn to make bots.";
+    "Add bots to Rex? Bots will start whenever the Rex app is open, and this list will be in the command palette and come back after a restart.";
   return (
     <Across alignItems="center" gap={1} paddingX={2}>
       <Label content={text} fg={COLOR.text} wrapMode="word" flexShrink={1} flexGrow={1} />
-      <Button text="Add to Rex" look="strong" press={props.list.add} />
+      <Button text="Add to Rex" extra="y" look="strong" press={props.list.add} />
+      <Button text="Not now" extra="n" press={props.list.notNow} />
     </Across>
   );
 }
 
-type RowProps = ParentProps<{ action: string; press: () => void; ready: boolean }>;
+type Action = Readonly<{ text: string; press: () => void }>;
+
+const actions = (list: List, { file }: BotFile): Action[] => [
+  { text: "Edit", press: () => list.edit(file) },
+];
+
+type RowProps = ParentProps<{ actions: readonly Action[] }>;
 
 const Row = (props: RowProps) => (
   <box
@@ -85,7 +117,9 @@ const Row = (props: RowProps) => (
     <box flexGrow={1} flexShrink={1}>
       {props.children}
     </box>
-    <Button text={props.action} visible={props.ready} press={props.press} />
+    <Across gap={1}>
+      <For each={props.actions}>{({ text, press }) => <Button text={text} press={press} />}</For>
+    </Across>
   </box>
 );
 

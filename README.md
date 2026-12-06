@@ -5,19 +5,31 @@ Small programs that run in [Rex](https://www.superlogical.com/rex) tabs and can 
 | Mod | What it does |
 |---|---|
 | [`github-prs`](github-prs) | Lists your GitHub PRs and the ones waiting for your review. Claude can review other people's PRs and work on the feedback on yours. |
-| [`rex-bots`](rex-bots) | Starts Claude on a schedule, such as to check GitHub every morning. You make and change bots by talking to your agent. |
+| [`rex-bots`](rex-bots) | Starts Claude on a schedule while Rex is open, such as to check GitHub every morning. You make and change bots by talking to your agent. |
 
 ## Install
 
-Install the mods you want with [Homebrew](https://brew.sh):
+Each mod is a program of its own, so install only the ones you want with [Homebrew](https://brew.sh):
 
 ```sh
 brew install dawson-design/tap/github-prs
+brew install dawson-design/tap/rex-bots
 ```
 
-Then run `github-prs` in a Rex terminal. The first time, it helps you sign in to GitHub and offers to add itself to Rex's command palette.
+Or install them all at once:
 
-To reopen it after closing it, choose **GitHub PRs** in the command palette or run `github-prs` again.
+```sh
+brew install dawson-design/tap/github-prs dawson-design/tap/rex-bots
+```
+
+Then run a mod by its name, such as `github-prs`, in a Rex terminal. The first time, it offers to add itself to Rex, so it's in the command palette and comes back after a restart.
+
+To reopen a mod after closing it, choose it in the command palette or run it again.
+
+Each mod's README says what else it needs and what it writes on your computer:
+
+- [`github-prs`](github-prs/README.md) needs to know where your clones are before Claude can work on a PR.
+- [`rex-bots`](rex-bots/README.md) gives your agents a skill, so they know how to make and run bots.
 
 ## Contributing
 
