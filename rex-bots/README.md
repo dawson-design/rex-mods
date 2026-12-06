@@ -8,7 +8,7 @@ Starts Claude on a schedule in [Rex](https://www.superlogical.com/rex), such as 
 brew install dawson-design/tap/rex-bots
 ```
 
-Bots need [Claude Code](https://claude.com/claude-code). rex-bots works with the Rex 1.0.1 app. On a Rex too old to start bots, the list says it needs a newer one.
+Bots need [Claude Code](https://claude.com/claude-code) and Rex Server 1.0.0 or newer. To see which Rex you have, run `rex version` in a Rex terminal. On an older Rex, the list says it needs a newer one.
 
 Then run `rex-bots` in a Rex terminal to open the list of bots. With no bots yet, the list offers one to start with, named Check GitHub.
 
