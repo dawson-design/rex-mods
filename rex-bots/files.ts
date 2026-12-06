@@ -28,6 +28,7 @@ const botsFolder = (home: string) => join(home, ".config/rex-bots");
 const settingsPath = (home: string) => join(botsFolder(home), ".claude/settings.local.json");
 const runsPath = (home: string) => join(home, ".local/state/rex-bots/runs.json");
 const lockPath = (home: string) => join(home, ".local/state/rex-bots/starting.lock");
+const swapPath = (home: string) => join(home, ".local/state/rex-bots/swapping");
 const openingPath = (home: string) => join(home, ".local/state/rex-bots/opening.json");
 const programPath = (home: string) => join(home, ".local/state/rex-bots/background.pid");
 
@@ -213,6 +214,32 @@ export function recordedProgram(home: string) {
  */
 export function forgetProgram(home: string) {
   rmSync(programPath(home), { force: true });
+}
+
+/**
+ * Notes that an upgrade is swapping the program that starts bots for the one Rex starts from a
+ * new rex-bots.lua, before it writes the file, so a later start finishes a swap that didn't.
+ * @param home the person's home folder.
+ * @throws an error from the file system when the note can't be written.
+ */
+export function noteSwap(home: string) {
+  replaceFile(swapPath(home), "");
+}
+
+/**
+ * Whether an upgrade has begun to swap the program that starts bots, and hasn't finished.
+ * @param home the person's home folder.
+ * @returns true from when noteSwap notes it until forgetSwap forgets it.
+ */
+export const isSwapping = (home: string) => existsSync(swapPath(home));
+
+/**
+ * Forgets the swap, once the old programs have stopped and Rex has loaded rex-bots.lua again.
+ * @param home the person's home folder.
+ * @throws an error from the file system when the note is there but can't be removed.
+ */
+export function forgetSwap(home: string) {
+  rmSync(swapPath(home), { force: true });
 }
 
 // A start makes only a few rex calls one after another, and each gives up after 10 seconds, so a

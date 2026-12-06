@@ -26,7 +26,7 @@ The first time, the list asks whether to add bots to Rex. Press `y` to add them,
 
 Rex starts bots with the `PATH` your terminal had when you added them, and the palette runs `rex-bots` with it too. If `claude` or `rex-bots` moves later, undo this and add them again.
 
-Each new version of rex-bots writes `rex-bots.lua` again when the list starts, so it replaces changes you made to that file by hand. With two versions installed, an older one's list leaves a newer one's file as it is. It keeps the `PATH`, and Rex swaps the program that starts bots for the new version's. If the old program doesn't stop, the list says so, and tries again each time it starts.
+Each new version of rex-bots writes `rex-bots.lua` again when the list starts, so it replaces changes you made to that file by hand. With two versions installed, an older one's list leaves a newer one's file as it is. It keeps the `PATH`, and Rex swaps the program that starts bots for the new version's. If the old program doesn't stop, or Rex can't load the new file once it has, the list says so, and tries again each time it starts until the swap is done. After that, it leaves the program Rex starts alone.
 
 ## Bots
 
@@ -76,7 +76,7 @@ Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude sa
 
 - Your bots, in `~/.config/rex-bots`.
 - When you add Check GitHub, `~/.config/rex-bots/.claude/settings.local.json`, unless it's already there.
-- When each bot last started, in `~/.local/state/rex-bots`, and two files there while a bot starts: one so two programs don't start bots at once, and one naming the bot, so a start that stops halfway doesn't start it twice. The program that starts bots writes its PID there too, so a new version can tell it from an old one.
+- When each bot last started, in `~/.local/state/rex-bots`, and two files there while a bot starts: one so two programs don't start bots at once, and one naming the bot, so a start that stops halfway doesn't start it twice. The program that starts bots writes its PID there too, so a new version can tell it from an old one, and while a new version swaps that program, a file there says so.
 - A skill named `rex-bots`, in `~/.claude/skills` and `~/.agents/skills`, each time the list starts, and before `rex-bots new` or **New Bot…** opens Claude. The skill tells your agents how to make and run bots.
 - When you add bots to Rex, a file named `rex-bots.lua` beside Rex's `init.lua`, and a line in `init.lua` that loads it. Each new version of the list writes `rex-bots.lua` again, which replaces changes made by hand.
 

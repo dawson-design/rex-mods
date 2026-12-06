@@ -2052,6 +2052,20 @@ describe("a new version of the list", () => {
     expect(await frame()).toContain(sayingRunning);
   });
 
+  it("has Rex load the file at a later start, when it couldn't once the old program had stopped", async () => {
+    await addedByOlderVersion();
+    rex.reloadsLeft = 1;
+    await upgraded();
+    expect(programs.size).toBe(0);
+    delete rex.reloadsLeft;
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect([...programs.values()]).toEqual([firstLine()]);
+    expect(await frame()).not.toContain("couldn't reload");
+    expect(await frame()).toContain(sayingRunning);
+  });
+
   it("says so again at a later start, while the old program still doesn't stop", async () => {
     await addedByOlderVersion();
     rex.ignoresKill = true;
@@ -2257,6 +2271,19 @@ describe("a new version of the list", () => {
     await open({ addable: false, path: OLD_PATH });
     expect(read(ADDON)).toBe(older);
     expect([reloads(), kills()]).toEqual([[], []]);
+  });
+
+  // As when the rex-bots on the saved PATH is from before the program recorded its PID.
+  it("swaps a program that doesn't record its PID once, not at each start", async () => {
+    await addedByOlderVersion();
+    rex.recording = new Promise(() => {}); // it never does
+    await upgraded();
+    expect(kills()).toEqual([["kill", "41"]]);
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect([reloads(), kills()]).toEqual([[], []]);
+    expect(await frame()).toContain(sayingRunning);
   });
 
   it("leaves the program Rex has only just started from the new file running", async () => {

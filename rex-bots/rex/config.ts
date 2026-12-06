@@ -15,7 +15,7 @@ import {
 import { rexWith } from "../../shared/rex/command.ts";
 import { VERSION } from "../../shared/version.ts";
 import { findRunning, RUNNING, type Sleep, stopRunning } from "../background.ts";
-import { forgetProgram, recordedProgram } from "../files.ts";
+import { forgetProgram, forgetSwap, isSwapping, noteSwap, recordedProgram } from "../files.ts";
 import ADDON from "./rex-bots.lua" with { type: "text" };
 
 // What an update did. "old program running": it wrote rex-bots.lua, but the program that
@@ -102,34 +102,50 @@ async function addedFile(run: Run, addon: Addon) {
 const isToChange = (file: string, mod: Mod, version: string) =>
   !isNewerThan(file, version) && (existsSync(file) ? readFileSync(file, "utf8") : null) !== mod.lua;
 
-// The programs that start bots and that Rex didn't start from rex-bots.lua as it is now. The
+// Rex starts the background program when it loads its config, but not while one is running, so
+// once the list has written rex-bots.lua, the programs that started bots before are stopped, and
+// Rex loads it again. The swap is noted until it's done, so a later start finishes one that
+// didn't, as when an old program didn't stop or Rex couldn't reload. Once it's done, a program
+// Rex starts again from the same file is left alone, even one that doesn't record its PID. The
 // list forgets the recorded program before it changes the file, so only one that Rex started
 // from the file since has its PID recorded. File times can't tell which came first, as a clock
-// may tick only every few milliseconds, or go back. running: the programs as they were before
-// the list wrote the file, so one Rex has only just started from it, before it could record its
-// PID, isn't among them.
-function oldPrograms(running: readonly string[], home: string) {
-  const current = recordedProgram(home);
-  return running.filter((pid) => pid !== current);
-}
-
-// Rex starts the background program when it loads its config, but not while one is running, so
-// an old one is stopped once Rex has the new file, and Rex loads it again. One that didn't stop
-// before, or wasn't stopped as Rex couldn't reload, is stopped at the list's next start.
+// may tick only every few milliseconds, or go back.
 async function update(run: Run, mod: Mod, { home, sleep, version }: Where): Promise<Updated> {
   const file = await addedFile(run, createAddon(run, mod));
   if (!file) return "unchanged";
   const running = await findRunning(run);
   const changing = isToChange(file, mod, version);
-  if (changing) forgetProgram(home);
+  if (changing) {
+    noteSwap(home);
+    forgetProgram(home);
+  }
   const wrote = changing && (await write(run, mod));
-  const old = oldPrograms(running, home);
-  if (!wrote && old.length === 0) return "unchanged";
-  if (old.length === 0) return "updated";
+  if (!isSwapping(home)) return "unchanged";
+  return await swap(run, running, { home, sleep, wrote });
+}
+
+// Stops the programs that start bots and that Rex didn't start from rex-bots.lua as it is now,
+// and has Rex load it again, unless Rex has started this file's program already. running: the
+// programs as they were before the list wrote the file, so one Rex has only just started from
+// it, before it could record its PID, isn't among them. wrote: whether the list has just written
+// the file, and Rex reloaded it.
+async function swap(
+  run: Run,
+  running: readonly string[],
+  { home, sleep, wrote }: Readonly<{ home: string; sleep: Sleep; wrote: boolean }>,
+): Promise<Updated> {
+  const current = recordedProgram(home);
+  const old = running.filter((pid) => pid !== current);
+  const started = wrote || (current !== null && running.includes(current)); // as when you swapped it
+  if (old.length === 0 && started) {
+    forgetSwap(home);
+    return wrote ? "updated" : "unchanged";
+  }
   if (!(await stopRunning(run, old, sleep))) return "old program running";
   await rexWith(run)("config", "reload").catch((e: unknown) => {
     throw couldntReload(e);
   });
+  forgetSwap(home);
   return "updated";
 }
 
