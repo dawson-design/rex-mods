@@ -76,8 +76,8 @@ export function saveRuns(home: string, runs: Runs) {
   renameSync(`${path}.${process.pid}.tmp`, path);
 }
 
-// A start's rex calls each give up after 10 seconds, so a lock this old was left by a program
-// that stopped in the middle of one, and whose PID now belongs to another.
+// A start makes only a few rex calls one after another, and each gives up after 10 seconds, so a
+// lock this old was left by a program that stopped halfway, and whose PID now belongs to another.
 const LEFT_OVER_MS = 2 * 60 * 1000;
 const POLL_MS = 50;
 

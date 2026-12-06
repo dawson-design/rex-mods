@@ -1,9 +1,9 @@
 // Starts bots that are due with no list on screen, for as long as Rex's server runs.
 
 import { userInfo } from "node:os";
-import { explain, type Run } from "../shared/program.ts";
+import { explain, giveUpAfter, type Run } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
-import { ASKED_WAIT_MS, type Computer, checkBots } from "./check.ts";
+import { ASKED_WAIT_MS, type Computer, checkBots, REX_ANSWER_MS } from "./check.ts";
 import { BOTS_SESSION, findBotsSession } from "./claude.ts";
 import { oneStartAtATime } from "./files.ts";
 import type { Every } from "./start.tsx";
@@ -47,7 +47,8 @@ const LIST_LABEL = "Bots"; // what Rex's palette action looks for
 // With no screen of its own, this program can't say why a bot didn't start, but the list can, and
 // Rex marks its tab. It starts the way Rex's config starts this program: no shell, and this PATH
 // to find it. A bot that starts meanwhile could make the Bots session too, so it waits for that.
-async function openList({ run, home }: Computer) {
+async function openList({ run: given, home }: Computer) {
+  const run = giveUpAfter(REX_ANSWER_MS, given);
   if (await running(run, LIST_RUNNING)) return;
   await oneStartAtATime(home, ASKED_WAIT_MS, async () => {
     const session = await findBotsSession(run);

@@ -15,7 +15,7 @@ import {
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
-import type { Run } from "../shared/program.ts";
+import { type Run, runProgram, TIMED_OUT } from "../shared/program.ts";
 import { RUNNING, startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
 import type { Report } from "./rex/status.ts";
@@ -58,6 +58,9 @@ let rex: {
   slowToMake?: boolean; // Rex takes a while to make a session
   finding?: Promise<void>; // what looking for programs waits for
   opening?: PromiseWithResolvers<void>; // what opening a tab or session waits for
+  // Rex doesn't answer when it's asked to open a tab, until the test says a call's time is up.
+  // Then a call that was given a time limit gives up, and one that wasn't waits on.
+  stuck?: PromiseWithResolvers<void>;
 };
 // The background programs Rex started, by PID, with the first line of the rex-bots.lua each was
 // started from.
@@ -86,16 +89,16 @@ async function settle() {
   throw new Error("The pretend rex is still answering.");
 }
 
-const run: Run = async (argv) => {
+const run: Run = async (argv, options) => {
   pending++;
   try {
-    return await answer(argv);
+    return await answer(argv, options);
   } finally {
     pending--;
   }
 };
 
-async function answer(argv: readonly string[]) {
+async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
   calls.push(argv);
   const command = argv.join(" ");
   const ok = (value: unknown) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
@@ -165,6 +168,13 @@ async function answer(argv: readonly string[]) {
     rex.starting.resolve();
     pending--; // nothing waits for it
     return new Promise<never>(() => {}); // never finishes
+  }
+  if (rex.stuck && argv.includes("new")) {
+    pending--; // nothing to wait for until the test says
+    await rex.stuck.promise;
+    if (options?.timeoutMs === undefined) return new Promise<never>(() => {});
+    pending++;
+    return { code: TIMED_OUT, stdout: "", stderr: "" };
   }
   if (rex.opening && argv.includes("new")) {
     pending--; // nothing to wait for until the test says
@@ -488,6 +498,36 @@ describe("a bot", () => {
     expect(started()).toEqual([]);
   });
 
+  // As when Rex's server hangs.
+  it("gives up when Rex doesn't answer as it starts, says why, and others still start", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    rex.stuck = Promise.withResolvers();
+    void checkAt(at(4, 9));
+    await settle(); // Rex is asked to open the tab
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    expect(await frame()).toContain("Check GitHub didn't start. Rex didn't answer in time.");
+    delete rex.stuck;
+    await checkAt(at(4, 9, 30));
+    expect(started()).toEqual(["Inbox"]);
+  });
+
+  it("lets the list's program end when Rex doesn't answer as it starts", async () => {
+    screen.renderer.destroy();
+    const finished = await open();
+    rex.stuck = Promise.withResolvers();
+    void checkAt(at(4, 9));
+    await settle(); // Rex is asked to open the tab
+    screen.renderer.destroy();
+    let done = false;
+    void finished().then(() => {
+      done = true;
+    });
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    expect(done).toBe(true);
+  });
+
   it("that can't start from the list doesn't open another list", async () => {
     rex.error = "no such folder";
     await checkAt(at(4, 9));
@@ -721,6 +761,19 @@ describe("with the list closed", () => {
     expect(program.ticking()).toBe(false);
   });
 
+  it("the program still starts bots after Rex didn't answer as one started", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    const program = await background();
+    rex.stuck = Promise.withResolvers();
+    void program.tickAt(at(4, 9));
+    await settle(); // Rex is asked to open the tab
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    delete rex.stuck;
+    await program.tickAt(at(4, 9, 30));
+    expect(started()).toEqual(["Inbox"]);
+  });
+
   it("the program ends when Rex's server stops, and doesn't start it again", async () => {
     const program = await background();
     rex.stopped = true;
@@ -748,6 +801,16 @@ describe("with the list closed", () => {
     rex.error = "";
     await open();
     expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
+  });
+});
+
+describe("a program rex-bots runs", () => {
+  // So a start that asks Rex always ends, and lets the next one go.
+  it("is stopped when it doesn't answer in the time it's given", async () => {
+    const begun = performance.now();
+    const result = await runProgram(["sleep", "10"], { timeoutMs: 100 });
+    expect(result.code).toBe(TIMED_OUT);
+    expect(performance.now() - begun).toBeLessThan(2000);
   });
 });
 

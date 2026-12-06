@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { type ClaudeState, readTabs, type Tab } from "../shared/claude/tabs.ts";
-import { explain, Failure, type Run, readJson } from "../shared/program.ts";
+import { explain, Failure, giveUpAfter, type Run, readJson } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
@@ -36,10 +36,17 @@ export const runBot = (computer: Computer, file: string) => check(computer, file
 // Rex gives the palette's Run a Bot… 30 seconds in all.
 export const ASKED_WAIT_MS = 10_000;
 
+/**
+ * How long each rex call a start makes has, in milliseconds. Rex answers at once when it's well,
+ * so one that takes longer has hung, and giving up on it lets a start end, and the next one go.
+ */
+export const REX_ANSWER_MS = 10_000;
+
 // The list, the background program and rex-bots run each start bots, so each start waits for
 // any other, and then sees the tab and the runs it left. A check that's due finds nothing to
 // start while another start goes on, and starts it at its next check.
-async function check(computer: Computer, asked: string | null): Promise<Checked> {
+async function check(given: Computer, asked: string | null): Promise<Checked> {
+  const computer = { ...given, run: giveUpAfter(REX_ANSWER_MS, given.run) };
   const rex = await rexState(computer.run);
   const wait = asked ? ASKED_WAIT_MS : 0;
   const started = await oneStartAtATime(computer.home, wait, () => start(computer, rex, asked));
