@@ -9,6 +9,8 @@ permissions: {}
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A run takes under a minute, so a hung test shouldn't hold the check for GitHub's 6 hours.
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
