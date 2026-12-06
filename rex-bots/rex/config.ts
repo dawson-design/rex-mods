@@ -44,7 +44,7 @@ const modWith = (path: string): Mod => ({
   name: "rex-bots",
   label: "Bots",
   lua: ADDON.replace("@VERSION@", () => VERSION)
-    .replace("@RUNNING@", () => RUNNING)
+    .replaceAll("@RUNNING@", () => RUNNING)
     .replace('"@PATH@"', () => path),
 });
 

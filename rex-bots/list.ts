@@ -3,7 +3,7 @@
 import { batch, createSignal } from "solid-js";
 import { explain, Failure, giveUpAfter } from "../shared/program.ts";
 import { rexTooOld } from "../shared/rex/command.ts";
-import { isRunning } from "./background.ts";
+import { isRunning, RUNNING } from "./background.ts";
 import {
   type Activity,
   type Checked,
@@ -28,10 +28,11 @@ function startError(checked: Checked | null) {
   return checked.files.map((file) => whyNotStarted(checked, file)).find(Boolean) ?? null;
 }
 
-// The old program ignored being told to stop, so the remedy kills it.
+// The old program ignored being told to stop, so the remedy kills it. It finds the program as
+// the list does: only yours, wherever it's installed.
 const OLD_PROGRAM_RUNNING =
   "rex-bots.lua is up to date, but the old program that starts bots didn't stop. It runs until " +
-  "Rex's server stops. To swap it now, run: pkill -KILL -f '^rex-bots background$'; rex config reload";
+  `Rex's server stops. To swap it now, run: pkill -KILL -U "$(id -u)" -f '${RUNNING}'; rex config reload`;
 
 async function update(addon: RexBotsAddon) {
   let updated: Updated;

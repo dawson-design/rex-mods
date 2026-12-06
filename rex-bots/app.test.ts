@@ -1828,6 +1828,17 @@ describe("a new version of the list", () => {
   const checks = () =>
     calls.filter((argv) => argv.join(" ") === `rex config check --json ${inHome(ADDON)}`);
   const sayingRunning = "Bots start while the Rex app is open.";
+  // Whether pkill -f with this pattern finds the program that starts bots, installed anywhere,
+  // and nothing else.
+  const findsProgram = (pattern = "$^") =>
+    [
+      "rex-bots background",
+      "/opt/homebrew/bin/rex-bots background",
+      "/Users/me/.local/bin/rex-bots background",
+    ].every((line) => new RegExp(pattern).test(line)) &&
+    !["rex-bots background now", "/bin/sh -c pgrep -f 'rex-bots background'"].some((line) =>
+      new RegExp(pattern).test(line),
+    );
 
   // Added to Rex by an older version, from a terminal with OLD_PATH, and Rex runs that version's
   // program to start bots.
@@ -1913,9 +1924,25 @@ describe("a new version of the list", () => {
     expect(shown).toContain(
       "rex-bots.lua is up to date, but the old program that starts bots didn't stop. It runs until Rex's server stops.",
     );
-    expect(shown).toContain(
-      "To swap it now, run: pkill -KILL -f '^rex-bots background$'; rex config reload",
-    );
+  });
+
+  // The command is read from what's shown, so it can be tried against programs as pgrep sees them.
+  it("suggests a command that kills only your old program, wherever it's installed", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    const shown = (await frame()).replace(/\s+/g, " ");
+    const command = shown.match(/To swap it now, run: (pkill .*?); rex config reload/)?.[1] ?? "";
+    expect(command).toStartWith(`pkill -KILL -U "$(id -u)" -f '`);
+    expect(findsProgram(command.match(/-f '([^']*)'$/)?.[1])).toBe(true);
+  });
+
+  it("says in rex-bots.lua how to stop the program, wherever it's installed", async () => {
+    await addedByOlderVersion();
+    await upgraded();
+    const line = read(ADDON).match(/^-- (pkill .*)$/m)?.[1] ?? "";
+    expect(line).toStartWith(`pkill -U "$(id -u)" -f '`);
+    expect(findsProgram(line.match(/-f '([^']*)'$/)?.[1])).toBe(true);
   });
 
   it("puts the old file back, and leaves the old program running, when Rex can't load it", async () => {

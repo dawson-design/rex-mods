@@ -83,5 +83,5 @@ Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude sa
 To undo adding bots to Rex, delete `rex-bots.lua` and the `require("rex-bots")` line, then run `rex config reload`. The program that starts bots keeps running until Rex's server stops. To stop it now:
 
 ```sh
-pkill -f '^rex-bots background$'
+pkill -U "$(id -u)" -f '^([^ ]*/)?rex-bots background$'
 ```
