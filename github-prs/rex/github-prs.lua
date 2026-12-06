@@ -51,8 +51,10 @@ local function go_to(ctx, window_id, session_id)
   pcall(rex.client.queue, "session.select", { session_id = session_id, window_id = window_id })
 end
 
-local function open_list()
+-- Opens the list in the session the action ran in, named, since rex do has attached to others.
+local function open_list(session_id)
   check(rex.session.new_window{
+    session_id = session_id,
     window_label = LABEL,
     layout = rex.layout.block{
       flavor = "com.superlogical.terminal.shell",
@@ -73,6 +75,6 @@ rex.action{
     if here then return check(rex.session.focus_window{ window_id = here }) end
     local window_id, session_id = list_elsewhere(view.session_id)
     if window_id then return go_to(ctx, window_id, session_id) end
-    open_list()
+    open_list(view.session_id)
   end,
 }
