@@ -2127,24 +2127,31 @@ describe("a new version of the list", () => {
     expect(shown).toContain(sayingRunning);
   });
 
-  it.each([
-    ["the new file", 0, ["41"]],
-    ["it once the old program has stopped", 1, []],
-  ])(
-    "says the file is up to date, not that it wasn't, when Rex can't reload %s",
-    async (_what, reloadsLeft, left) => {
-      await addedByOlderVersion();
-      rex.reloadsLeft = reloadsLeft;
-      await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
-      expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
-      expect([...programs.keys()]).toEqual(left);
-      const shown = (await frame()).replace(/\s+/g, " ");
-      expect(shown).not.toContain("wasn't updated");
-      expect(shown).toContain(
-        "rex-bots.lua is up to date, but Rex couldn't reload it (Rex: Error: lost the server). To load it, run: rex config reload",
-      );
-    },
-  );
+  // Rex keeps the config it had, so the old file goes back, and a later start tries again.
+  it("puts the old file back, and says it wasn't updated, when Rex can't reload the new one", async () => {
+    const older = await addedByOlderVersion();
+    rex.reloadsLeft = 0;
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    expect(readFileSync(inHome(ADDON)).equals(Buffer.from(older))).toBe(true);
+    expect([...programs.keys()]).toEqual(["41"]);
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).toContain("rex-bots.lua in Rex's config wasn't updated.");
+    expect(shown).toContain("lost the server");
+    expect(shown).not.toContain("is up to date");
+  });
+
+  it("says the file is up to date, not that it wasn't, when Rex can't reload it once the old program has stopped", async () => {
+    await addedByOlderVersion();
+    rex.reloadsLeft = 1;
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    expect([...programs.keys()]).toEqual([]);
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).not.toContain("wasn't updated");
+    expect(shown).toContain(
+      "rex-bots.lua is up to date, but Rex couldn't reload it (Rex: Error: lost the server). To load it, run: rex config reload",
+    );
+  });
 
   it("writes nothing and stops nothing while the list isn't added to Rex", async () => {
     const older = await addedByOlderVersion();

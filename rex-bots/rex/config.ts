@@ -60,8 +60,8 @@ const couldntReload = (e: unknown) =>
     `rex-bots.lua is up to date, but Rex couldn't reload it (${explain(e)}). To load it, run: rex config reload`,
   );
 
-// Rex can fail to reload its config once the new file is in place, and then the file isn't put
-// back, so what's there says which went wrong.
+// When Rex can't load or reload the new file, it's put back, unless that fails too, so what's
+// there says which went wrong.
 async function write(run: Run, mod: Mod) {
   try {
     return await updateAddon(run, mod);
