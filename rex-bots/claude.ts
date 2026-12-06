@@ -62,3 +62,9 @@ export function askClaude(launcher: Launcher, folder: string, name: string, requ
   const place = ["window", "new", name, "--cwd", folder, "--focus=true"];
   return openClaude(launcher, place, [`Use the rex-bots skill to ${request}`]);
 }
+
+// What New bot asks. what: what the bot should do, in the person's words, when they've said.
+export function askForBot(launcher: Launcher, folder: string, what: string | null) {
+  const told = what ? ` Here's what it should do, in my words: ${what}` : "";
+  return askClaude(launcher, folder, "New bot", `help me create a bot.${told}`);
+}

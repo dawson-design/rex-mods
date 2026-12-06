@@ -12,8 +12,9 @@ import {
   checkBots,
   readActivity,
   runBot,
+  whyNotStarted,
 } from "./check.ts";
-import { askClaude } from "./claude.ts";
+import { askClaude, askForBot } from "./claude.ts";
 import { addExample, installSkill, makeBotsFolder } from "./files.ts";
 import { oneAtATime } from "./watch.ts";
 
@@ -22,10 +23,8 @@ type Errors = Readonly<Record<"click" | "check", string | null>>;
 
 // A bot's start fails wherever it was tried, so the reason is kept with its runs until it starts.
 function startError(checked: Checked | null) {
-  const failed = checked?.files.find(({ file }) => checked.runs[file]?.error);
-  if (!checked || !failed) return null;
-  const name = failed.ok ? failed.bot.name : failed.file;
-  return `${name} didn't start. ${checked.runs[failed.file]?.error}`;
+  if (!checked) return null;
+  return checked.files.map((file) => whyNotStarted(checked, file)).find(Boolean) ?? null;
 }
 
 export type List = ReturnType<typeof createList>;
@@ -115,7 +114,7 @@ export function createList(computer: Computer, addon: Addon | null) {
     notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),
     runNow: (file: string) => click(async () => setChecked(await runBot(computer, file))),
-    newBot: () => ask("New bot", "help me create a bot."),
+    newBot: () => click(() => askForBot(computer, makeBotsFolder(home), null)),
     edit: (file: string) => ask(`Edit ${file}`, `help me edit the bot in ${file}.`),
   };
 }
