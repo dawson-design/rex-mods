@@ -487,6 +487,24 @@ describe("Claude", () => {
     expect(calls.filter((argv) => argv[0] === "git" && argv.includes("worktree"))).toEqual([]);
   });
 
+  it("goes back to an open Revise tab once the PR's feedback is answered, until the tab closes", async () => {
+    tabs = [{ ...reviewTab, window_id: "window:8", label: "Revise docs#30" }];
+    emit({ type: "session_view_changed", payload: {} });
+    await click("My PRs");
+    await point("docs #30");
+    await press("c");
+    await click("Resume");
+    await frame();
+    const focused = calls.filter((argv) => argv.join(" ") === "rex window focus window:8");
+    expect(focused).toHaveLength(2);
+    expect(await frame()).not.toContain("no feedback");
+    tabs = [];
+    emit({ type: "session_view_changed", payload: {} });
+    expect(await frame()).not.toContain("Resume");
+    await press("c");
+    expect(await frame()).toContain("This PR has no feedback for Claude to work on yet.");
+  });
+
   it("says why when you ask it to revise a PR you opened that has no feedback, until a refresh", async () => {
     await click("My PRs");
     await point("docs #30");
