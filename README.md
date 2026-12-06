@@ -37,7 +37,7 @@ Each mod has its own folder, and the code they share is in `shared`. You need [B
 
 In a mod's folder, run `bun install`, then `bun run start` in a Rex terminal. A mod run this way doesn't offer to add itself to Rex. Before you open a PR, run `bun run lint`, `bun run typecheck` and `bun test`.
 
-To release a new version, push a tag with the mod's name and version, such as `github-prs-v0.1.0`. GitHub then builds it and updates Homebrew.
+To release a new version, push a tag with the mod's name and version, such as `github-prs-v0.1.0`. GitHub then builds it and updates Homebrew. The tag's version is what the mod's `--version` prints.
 
 ## License
 
