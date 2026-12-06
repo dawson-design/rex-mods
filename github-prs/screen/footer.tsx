@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
 import { Across, COLOR, Label, Link } from "../../shared/screen/parts.tsx";
-import type { List } from "../list.ts";
+import { footerMessage, type List } from "../list.ts";
 
 const KEYS = [
   ["↑↓", "Move"],
@@ -26,7 +26,7 @@ export function Footer(props: FooterProps) {
     return feed.kind === "ready" ? `Updated ${clock(feed.fetchedAt)}` : "";
   };
   const keys = () => (props.switchAccount ? [...KEYS, SWITCH_KEY] : KEYS);
-  const message = () => props.list.state.message;
+  const message = () => footerMessage(props.list.state);
   const bad = () => message()?.bad ?? false;
   // Keys that don't fit move to the next line whole, at the right, and a message wraps.
   return (

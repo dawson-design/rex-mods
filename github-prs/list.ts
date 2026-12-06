@@ -1,6 +1,6 @@
 // The list's state, and what each click and key does to it.
 
-import { createMemo, onCleanup } from "solid-js";
+import { createEffect, createMemo, on, onCleanup } from "solid-js";
 import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
 import type { Tab } from "../shared/claude/tabs.ts";
 import { explain } from "../shared/program.ts";
@@ -12,7 +12,7 @@ import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.
 import { forgetStale, isNew, type MarksFile, markItems, status } from "./pulls/marks.ts";
 import type { Feed, Mark, Pull, PullId } from "./pulls/pull.ts";
 import { createNews, type Report } from "./rex/news.ts";
-import type { ListState, View } from "./state.ts";
+import type { Lifetime, ListState, View } from "./state.ts";
 
 // Everything outside the list.
 export type Services = Readonly<{
@@ -38,7 +38,8 @@ type Context = Services &
     set: SetState;
     visible: () => readonly Pull[];
     news: ReturnType<typeof createNews>;
-    say: (text: string, bad?: boolean) => void;
+    say: (text: string, bad: boolean, lasts: Lifetime) => void;
+    clear: (...ending: Lifetime[]) => void; // ends the messages with these lifetimes
     updateTabs: () => Promise<void>;
     updateAddon: () => Promise<void>;
   }>;
@@ -58,10 +59,16 @@ export function createList(services: Services) {
     preparing: null,
     signedOut: null,
     signingIn: false,
-    message: null,
+    messages: [],
     offer: "later",
   });
-  const say = (text: string, bad = false) => set({ message: { text, bad } });
+  const say: Context["say"] = (text, bad, lasts) =>
+    set("messages", (messages) => [
+      ...messages.filter((m) => m.lasts !== lasts),
+      { text, bad, lasts },
+    ]);
+  const clear: Context["clear"] = (...ending) =>
+    set("messages", (messages) => messages.filter(({ lasts }) => !ending.includes(lasts)));
   const context: Context = {
     ...services,
     state,
@@ -69,6 +76,7 @@ export function createList(services: Services) {
     visible: createMemo(() => listed(unacked(state), state.view, state.query)),
     news: createNews(services.report),
     say,
+    clear,
     updateTabs: tabUpdater(services, set),
     updateAddon: addonUpdater(services, say),
   };
@@ -76,17 +84,42 @@ export function createList(services: Services) {
   const timer = setInterval(refresh, REFRESH_MS);
   onCleanup(() => clearInterval(timer));
   onCleanup(services.watchTabs(context.updateTabs));
+  createEffect(
+    on([() => state.current, () => state.preparing], () => clear("pick"), { defer: true }),
+  );
+  const { highlight, ...chosen } = choosing(context);
   return {
     state,
     visible: context.visible,
-    refresh,
-    ...marking(context),
-    ...choosing(context),
-    ...opening(context),
-    ...offering(context),
-    ...signing(context, refresh),
+    highlight, // pointing at a row isn't doing something, so it leaves messages to be seen
+    ...seenBy(() => clear("seen"), {
+      refresh,
+      ...marking(context),
+      ...chosen,
+      ...opening(context),
+      ...offering(context),
+      ...signing(context, refresh),
+    }),
   };
 }
+
+type Handlers = Readonly<Record<string, (...args: never[]) => unknown>>;
+
+// Each thing the person does first ends the messages that wait for them to see them, since
+// they're looking.
+function seenBy<T extends Handlers>(seen: () => void, handlers: T): T {
+  const acts = Object.entries(handlers).map(([name, act]) => [
+    name,
+    (...args: never[]) => {
+      seen();
+      return act(...args);
+    },
+  ]);
+  return Object.fromEntries(acts) as T;
+}
+
+// The message the footer shows, or null when it shows when the list was last updated.
+export const footerMessage = ({ messages }: ListState) => messages.at(-1) ?? null;
 
 const items = (feed: Feed) => (feed.kind === "ready" ? feed.items : []);
 export const unacked = ({ feed, marks }: ListState) =>
@@ -111,7 +144,8 @@ function tabUpdater({ readTabs }: Services, set: SetState) {
   };
 }
 
-// Once a list, after its first load, which would clear what it says.
+// Once a list, after its first load. Its message lasts until seen, since the list may have
+// started in a tab nobody was looking at.
 function addonUpdater({ addon }: Services, say: Context["say"]) {
   let done = false;
   return async () => {
@@ -120,13 +154,14 @@ function addonUpdater({ addon }: Services, say: Context["say"]) {
     try {
       await addon.update();
     } catch (e) {
-      say(`github-prs.lua in Rex's config wasn't updated. ${explain(e)}`, true);
+      say(`github-prs.lua in Rex's config wasn't updated. ${explain(e)}`, true, "seen");
     }
   };
 }
 
 function refresher(context: Context) {
-  const { state, set, marks: file, news, say, updateTabs, updateAddon, loadFeed, addon } = context;
+  const { state, set, marks: file, news, say, clear } = context;
+  const { updateTabs, updateAddon, loadFeed, addon } = context;
   let closed = false; // a refresh can finish after the list is gone
   onCleanup(() => {
     closed = true;
@@ -139,19 +174,20 @@ function refresher(context: Context) {
     );
     const feed: Feed = { kind: "ready", items, truncated, fetchedAt: new Date() };
     set("feed", reconcile(feed, { key: "id" })); // keeps the rows of PRs that are still there
-    set({ marks, message: null, signedOut: null });
+    set({ marks, signedOut: null });
+    clear("refresh", "pick");
     news.loaded(items, marks);
   }
 
   // A failed refresh leaves the last good feed on screen. When signing in again fixes it, the
-  // offer to sign in says why, so the message doesn't.
+  // offer to sign in says why, so no message does.
   function failed(e: unknown) {
     const error = explain(e);
     const signedOut = e instanceof SignedOut ? error : null;
     set({ signedOut });
+    clear("refresh", "pick");
     if (state.feed.kind !== "ready") return set({ feed: { kind: "failed", error } });
-    if (signedOut) return set({ message: null });
-    say(`Refresh failed: ${error}`, true);
+    if (!signedOut) say(`Refresh failed: ${error}`, true, "refresh");
   }
 
   return async () => {
@@ -219,7 +255,7 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
       try {
         await openUrl(item.url);
       } catch (e) {
-        say(explain(e), true);
+        say(explain(e), true, "seen");
       }
     },
 
@@ -227,13 +263,13 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
     async claude(item: Pull) {
       const action = claudeAction(item, state.tabs, state.preparing);
       const refused = whyNot(action);
-      if (refused) return say(refused);
+      if (refused) return say(refused, false, "pick");
       const starts = action === "start";
-      if (starts) set({ preparing: item.id, message: null });
+      if (starts) set({ preparing: item.id });
       try {
         await openClaude(item);
       } catch (e) {
-        say(`Could not start "${tabName(item)}": ${explain(e)}`, true);
+        say(`Could not start "${tabName(item)}": ${explain(e)}`, true, "seen");
       }
       if (starts) set({ preparing: null });
       await updateTabs();
@@ -249,9 +285,9 @@ function offering({ set, say, addon }: Context) {
       notNow();
       try {
         await addon?.add();
-        say(`Added. It's in the command palette as "GitHub PRs".`);
+        say(`Added. It's in the command palette as "GitHub PRs".`, false, "seen");
       } catch (e) {
-        say(`This list wasn't added. ${explain(e)}`, true);
+        say(`This list wasn't added. ${explain(e)}`, true, "seen");
       }
     },
   };
@@ -266,7 +302,7 @@ function signing({ state, set, say, openSignIn }: Context, refresh: () => Promis
       try {
         await openSignIn();
       } catch (e) {
-        say(explain(e), true);
+        say(explain(e), true, "seen");
       }
       set({ signingIn: false });
       await refresh();

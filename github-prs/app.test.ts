@@ -74,6 +74,7 @@ let github: {
   accounts: Record<string, AccountFixture[]>;
   error?: string | null;
   authError?: string; // what gh says when it can't list its accounts
+  held?: PromiseWithResolvers<void>; // holds gh's answers about PRs, which are settled when asked
   branches?: PromiseWithResolvers<void>; // holds gh's answer about a PR's branches, so Claude stays starting
 };
 let rex: {
@@ -81,6 +82,8 @@ let rex: {
   refuses?: boolean;
   error?: string;
   checkError?: string; // what Rex says about a file it can't load
+  checkHeld?: PromiseWithResolvers<void>; // holds Rex's answer about a file it's asked to check
+  signInError?: string; // what Rex says when it can't open the tab for signing in
   claude?: string;
   signInTab?: PromiseWithResolvers<void>;
   old?: boolean; // Rex is from before it could start Claude this way
@@ -98,7 +101,9 @@ const run: Run = async (argv) => {
   calls.push(argv);
   const command = argv.join(" ");
   const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
-  if (github.error && argv[1] === "api") return { code: 1, stdout: "", stderr: github.error };
+  const failing = github.error;
+  if (argv[1] === "api") await github.held?.promise;
+  if (failing && argv[1] === "api") return { code: 1, stdout: "", stderr: failing };
   if (command.includes("opened: search"))
     return ok(
       JSON.stringify({ data: { viewer: { login: "alex" }, opened: { nodes: github.opened } } }),
@@ -116,6 +121,7 @@ const run: Run = async (argv) => {
   if (command.startsWith("gh auth status") && github.authError)
     return { code: 1, stdout: "", stderr: github.authError };
   if (command.startsWith("gh auth status")) return ok(JSON.stringify({ hosts: github.accounts }));
+  if (command.startsWith("rex config check --json /")) await rex.checkHeld?.promise;
   // As Rex does, the error is in the report, and stderr only says there was one.
   if (command.startsWith("rex config check --json /") && rex.checkError) {
     const diagnostics = [{ severity: "error", message: rex.checkError }];
@@ -137,6 +143,8 @@ const run: Run = async (argv) => {
     return { code: 1, stdout: "", stderr: "Rex.app is not accepting actions." };
   if (command.startsWith("rex config reload") && rex.error)
     return { code: 1, stdout: "", stderr: rex.error };
+  if (command.startsWith("rex window new Sign in") && rex.signInError)
+    return { code: 1, stdout: "", stderr: rex.signInError };
   if (command.startsWith("rex window new Sign in"))
     return ok(JSON.stringify({ window_id: "window:9" }));
   if (command === "rex wait window:9") await rex.signInTab?.promise;
@@ -564,6 +572,16 @@ describe("Claude", () => {
     expect(await frame()).not.toContain("no feedback");
   });
 
+  it("stops saying a PR has no feedback once you move to another PR", async () => {
+    await click("My PRs");
+    await point("docs #30");
+    await press("c");
+    expect(await frame()).toContain("no feedback");
+    await point("api #20");
+    expect(await frame()).not.toContain("no feedback");
+    expect(await frame()).toContain("Updated");
+  });
+
   it("says it's still starting on another PR when you ask for a second one", async () => {
     github.branches = Promise.withResolvers<void>();
     await point("api #12");
@@ -572,6 +590,17 @@ describe("Claude", () => {
     await click("Review  ");
     expect(await frame()).toContain("Claude is starting on another PR. Try again once it has.");
     github.branches.resolve();
+  });
+
+  it("stops saying to try again once Claude has started on the other PR", async () => {
+    github.branches = Promise.withResolvers<void>();
+    await point("api #12");
+    await click("Review  ");
+    await point("web #59");
+    await click("Review  ");
+    expect(await frame()).toContain("Try again once it has.");
+    github.branches.resolve();
+    expect(await frame()).not.toContain("Try again once it has.");
   });
 
   it("says it's already starting when you ask again for the same PR", async () => {
@@ -776,6 +805,28 @@ describe("GitHub", () => {
       expect(await frame()).not.toContain("not signed in");
     },
   );
+
+  it("keeps why Claude couldn't start on screen when a refresh then finds gh signed out", async () => {
+    write(inHome(".config/github-prs/settings.json"), JSON.stringify({ host: HOST }));
+    github.error = ANONYMOUS_LIMIT;
+    github.held = Promise.withResolvers<void>();
+    await click("Refresh");
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain(`Claude needs "checkouts"`);
+    github.held.resolve();
+    expect(await frame()).toContain("Sign in l");
+    expect(await frame()).toContain(`Claude needs "checkouts"`);
+  });
+
+  it("says why the tab for signing in didn't open, while your PRs are on screen", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.signInError = "Error: session not found";
+    await click("Refresh");
+    await press("l");
+    expect(await frame()).toContain("Rex: Error: session not found");
+    expect(await frame()).toContain("Sign in l");
+  });
 
   it("offers to sign in again when the tab closes and a refresh still finds gh signed out", async () => {
     github.error = ANONYMOUS_LIMIT;
@@ -1079,6 +1130,22 @@ describe("the list's file in Rex's config", () => {
     expect(await frame()).toContain("Rex: github-prs.lua:12: unexpected symbol near 'end'");
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
     expect(reloaded()).toBe(false);
+  });
+
+  it("says it wasn't updated until you've seen that, whatever refreshes come", async () => {
+    asAdded(OLD);
+    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    rex.checkHeld = Promise.withResolvers<void>();
+    await reopen({ addable: true });
+    github.held = Promise.withResolvers<void>();
+    await press("r");
+    rex.checkHeld.resolve();
+    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
+    github.held.resolve(); // a refresh that ends after it
+    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
+    await press("ARROW_DOWN");
+    expect(await frame()).not.toContain("wasn't updated");
+    expect(await frame()).toContain("Updated");
   });
 
   it("isn't written again when it's already this version's", async () => {
