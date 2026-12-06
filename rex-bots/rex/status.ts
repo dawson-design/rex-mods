@@ -7,12 +7,18 @@ type TabStatus = Readonly<{ state: "idle" | "error"; app: "rex-bots"; message?: 
 
 // Rex refuses a message with a control character or more than 2048 bytes, and OpenTUI throws on
 // one. A bot's name comes from a file and Rex's errors from its output, so either can have one,
-// or a character that hides or reorders text, such as a zero-width space or a bidi override.
-// Those go too, as github-prs/untrusted.ts drops them from its tabs.
-const HIDDEN = /[\p{C}\p{Variation_Selector}\s]+/gu;
+// or a format character that hides or reorders text, such as a zero-width space or a bidi
+// override. Those go too, as do variation selectors, which hide text after a letter. Inside an
+// emoji, a zero-width joiner, a variation selector and a flag's tags are part of what it shows,
+// so they stay. Private-use icons and characters newer than the runtime's tables stay too.
+const PICTOGRAPH = String.raw`\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\u{FE0E}\u{FE0F}]\u{20E3}?|[\u{E0020}-\u{E007E}]+\u{E007F})?`;
+const EMOJI = String.raw`${PICTOGRAPH}(?:\u{200D}${PICTOGRAPH})*|[0-9#*]\u{FE0F}\u{20E3}`;
+const HIDDEN = String.raw`[\p{Cc}\p{Cf}\p{Cs}\p{Variation_Selector}\s]+`;
+const SHOWN = new RegExp(`(${EMOJI})|${HIDDEN}`, "gu"); // an emoji, kept, or hidden text
 const MAX_LENGTH = 500; // characters, each at most 4 bytes
 function oneLine(text: string) {
-  const characters = Array.from(text.replace(HIDDEN, " ").trim());
+  const shown = text.replace(SHOWN, (_hidden, emoji?: string) => emoji ?? " ");
+  const characters = Array.from(shown.trim());
   if (characters.length <= MAX_LENGTH) return characters.join("");
   return `${characters.slice(0, MAX_LENGTH - 1).join("")}…`;
 }

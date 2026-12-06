@@ -1201,6 +1201,29 @@ describe("the list's tab in Rex", () => {
     expect(said()).toBe("Check buHtiG didn't start. Rex: no such folder");
   });
 
+  // Emoji are joined by a zero-width joiner, styled by a variation selector and made into flags
+  // by tags, all of which are hidden characters anywhere else. Icon fonts use private-use
+  // characters, and an emoji newer than the runtime is one it doesn't know.
+  it("shows the emoji and icons in a bot's name as they are", async () => {
+    // A person at a computer, a heart on fire and a technologist with a skin tone, each joined; a
+    // keycap; Scotland's flag; an icon font's GitHub icon; and a pictograph newer than the runtime.
+    const emoji = [
+      "\u{1F9D1}\u{200D}\u{1F4BB}",
+      "\u{2764}\u{FE0F}\u{200D}\u{1F525}",
+      "\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}",
+      "1\u{FE0F}\u{20E3}",
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
+      "\u{F09B}",
+      "\u{1FAF9}\u{200D}\u{1F525}",
+    ];
+    const name = `Review ${emoji.join(" ")}`;
+    writeBot("github.md", bot(name));
+    await checkAt(at(4, 8, 1));
+    rex.error = "no such folder";
+    await checkAt(at(4, 9));
+    expect(said()).toBe(`${name} didn't start. Rex: no such folder`);
+  });
+
   it("is no longer marked once the list closes", async () => {
     rex.error = "no such folder";
     await checkAt(at(4, 9));
