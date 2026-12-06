@@ -31,16 +31,18 @@ const Opened = z.object({ window_id: z.string() });
 const SIGN_IN_TAB = ["Sign in to GitHub", "--interactive", "--json", "--"];
 
 // The tab's shell may not find gh, or the git it calls, so gh gets the list's own PATH. env
-// sets it on every Rex, and Rex 0.1.0-preview.25 has no --env.
-const ghLogin = (path: string, host: string | null) => [
-  ...["/usr/bin/env", `PATH=${path}`, "gh", "auth", "login"],
+// sets it on every Rex, and Rex 0.1.0-preview.25 has no --env. A list with no PATH leaves the
+// shell's alone, since an empty one would find nothing.
+const ghLogin = (path: string | undefined, host: string | null) => [
+  ...(path ? ["/usr/bin/env", `PATH=${path}`] : []),
+  ...["gh", "auth", "login"],
   ...(host ? ["--hostname", host] : []),
 ];
 
 // Opens gh's sign-in in a new tab, to host or to whichever host the person picks when it's
 // null. Ends when the tab closes, whether or not the person signed in.
 export async function signInTo(run: Run, host: string | null) {
-  const login = ghLogin(process.env.PATH ?? "", host);
+  const login = ghLogin(process.env.PATH, host);
   const tab = readJson(Opened, await rexWith(run)("window", "new", ...SIGN_IN_TAB, ...login));
   if (!tab) throw new Failure("Rex didn't say which tab it opened.");
   await run(["rex", "wait", tab.window_id]);

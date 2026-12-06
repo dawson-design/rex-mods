@@ -951,6 +951,21 @@ describe("the first run", () => {
     ]);
   });
 
+  it("leaves the sign-in tab's PATH alone when the list has none of its own", async () => {
+    asNewUser();
+    github.accounts = {};
+    await reopen();
+    const path = process.env.PATH;
+    delete process.env.PATH;
+    try {
+      await click("Sign in enter");
+      await frame();
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(rexCall("new")?.slice(7)).toEqual(["gh", "auth", "login"]);
+  });
+
   const checked = (error: string) => [{ login: "alex", active: true, state: "error", error }];
 
   it("offers to sign in when GitHub turns down gh's token for your account", async () => {
