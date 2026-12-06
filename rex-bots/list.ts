@@ -42,6 +42,7 @@ async function update(addon: RexBotsAddon) {
     throw new Failure(`rex-bots.lua in Rex's config wasn't updated. ${explain(e)}`);
   }
   if (updated === "old program running") throw new Failure(OLD_PROGRAM_RUNNING);
+  return updated;
 }
 
 export type List = ReturnType<typeof createList>;
@@ -137,8 +138,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   }
 
   // Agents need the skill whether or not the list is added to Rex, and an upgrade can change
-  // it, so the installed program writes it again at each start. An upgrade can change what's
-  // added to Rex too.
+  // it, so the installed program writes it again at each start.
   async function load() {
     setTooOld(await rexTooOld(computer.run));
     if (!addon) return;
@@ -146,8 +146,19 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     setOffering(state === "not added");
     setAdded(state === "added");
     installSkill(home);
-    if (state === "added") await update(addon);
   }
+
+  // An upgrade can change what's added to Rex too, and swap the program that starts bots. Rex
+  // starts the new one a moment after it reloads its config, so the list says it's running, as
+  // add does, and the next check finds out if it isn't.
+  async function upgrade() {
+    if (!addon || !added()) return;
+    if ((await update(addon)) === "updated") setRunning(true);
+  }
+
+  // What goes wrong as the list starts stays until it starts again.
+  const starting = (job: () => Promise<void>) =>
+    job().catch((e: unknown) => report({ load: explain(e) }));
 
   // Rex was told to start bots, but the program that does it isn't there.
   const stopped = () =>
@@ -174,11 +185,8 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     check,
     finished: () => turn, // once the check or Run now that's going on is done
     lookAtTabs,
-    load: () =>
-      load().then(
-        () => report({ load: null }),
-        (e) => report({ load: explain(e) }),
-      ),
+    load: () => starting(load),
+    upgrade: () => starting(upgrade), // after a check, as it can wait for the old program
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),

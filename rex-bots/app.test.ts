@@ -53,6 +53,7 @@ let rex: {
   cantLoad?: string; // why Rex can't load a config file it's asked to check
   noConfig?: boolean; // Rex doesn't say where its config is
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
+  startsLate?: boolean; // Rex starts the background program a moment after it reloads
   old?: boolean; // Rex is from before it could start Claude this way
   server?: string; // the running server's version, when it isn't the one rex itself is from
   error?: string;
@@ -239,7 +240,10 @@ function reloadConfig() {
   if (!saved.split(":").includes(rex.installedIn)) return;
   const uid = String(userInfo().uid);
   if (running(["-U", uid]).some(({ line }) => new RegExp(RUNNING).test(line))) return;
-  programs.set(String(nextPid++), lua.split("\n")[0] ?? "");
+  const startIt = () => programs.set(String(nextPid++), lua.split("\n")[0] ?? "");
+  if (rex.startsLate)
+    setImmediate(startIt); // once what's waiting for the reload has gone on
+  else startIt();
 }
 
 // A new tab in the Bots session. Rex prints its ID, or with --json, what it made.
@@ -296,7 +300,14 @@ async function eventsEnd(followed: string) {
 
 // path: the PATH of the terminal the list was opened from. Resolves with what the list's program
 // waits for before it ends.
-async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/bin' } = {}) {
+// sleep: what waiting for the old background program to stop waits for, which is nothing unless
+// the test says.
+async function open({
+  addable = false,
+  width = 100,
+  path = '/opt/it"s/bin:/usr/bin',
+  sleep = (_ms: number): Promise<unknown> => Promise.resolve(),
+} = {}) {
   screen = await createTestRenderer({ width, height: 30 });
   const every = (act: () => unknown) => {
     check = act;
@@ -315,7 +326,7 @@ async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/b
       statuses.push(status);
     },
     follow,
-    sleep: async () => {}, // the old background program stops at once, or never
+    sleep,
   });
   await settle(); // the list finds the Bots session
   return finished;
@@ -1857,6 +1868,16 @@ describe("a new version of the list", () => {
     calls = [];
     return older;
   }
+  // Added to Rex by the first version, which started no program, and rex-bots is installed in
+  // /opt/homebrew/bin.
+  async function fromBeforeBackground() {
+    mkdirSync(inHome("rex"));
+    writeFileSync(inHome("rex/init.lua"), 'require("rex-bots")\n');
+    writeFileSync(inHome(ADDON), BEFORE_BACKGROUND);
+    rex.installedIn = "/opt/homebrew/bin";
+    screen.renderer.destroy();
+    calls = [];
+  }
   // This version's list, opened from a terminal with this PATH.
   const upgraded = (path = "/usr/local/elsewhere:/bin") => open({ addable: true, path });
 
@@ -1954,6 +1975,38 @@ describe("a new version of the list", () => {
     });
   });
 
+  it("shows your bots while the old program that starts bots stops", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true; // so the list waits for it
+    const [waiting, waited] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const sleep = () => {
+      waiting.resolve();
+      return waited.promise;
+    };
+    const opening = open({ addable: true, path: "/usr/local/elsewhere:/bin", sleep });
+    await waiting.promise;
+    expect(await frame()).toContain("Check GitHub");
+    waited.resolve();
+    await opening;
+  });
+
+  it.each([
+    ["the old one", addedByOlderVersion],
+    ["none, as the file was from before bots started without the list", fromBeforeBackground],
+  ])(
+    "says Rex starts bots once it has swapped the program, which starts a moment later, when it replaced %s",
+    async (_what, before) => {
+      await before();
+      rex.startsLate = true;
+      await upgraded(OLD_PATH);
+      expect(await frame()).toContain(sayingRunning);
+      expect(await frame()).not.toContain("Rex isn't starting bots");
+      await checkAt(at(4, 8, 1));
+      expect([...programs.values()]).toEqual([firstLine()]);
+      expect(await frame()).toContain(sayingRunning);
+    },
+  );
+
   // The command is read from what's shown, so it can be tried against programs as pgrep sees them.
   it("suggests a command that kills only your old program, wherever it's installed", async () => {
     await addedByOlderVersion();
@@ -2001,12 +2054,7 @@ describe("a new version of the list", () => {
   });
 
   it("replaces a file from before bots started without the list, and Rex starts them", async () => {
-    mkdirSync(inHome("rex"));
-    writeFileSync(inHome("rex/init.lua"), 'require("rex-bots")\n');
-    writeFileSync(inHome(ADDON), BEFORE_BACKGROUND);
-    rex.installedIn = "/opt/homebrew/bin";
-    screen.renderer.destroy();
-    calls = [];
+    await fromBeforeBackground();
     await upgraded(OLD_PATH);
     expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
     expect(kills()).toEqual([]);
