@@ -47,10 +47,12 @@ jobs:
   publish:
     needs: build
     runs-on: macos-15
-    # Both mods' releases push to the same tap, so one waits for the other to finish.
+    # Both mods' releases push to the same tap, so each waits for the one before to finish. By
+    # default a third release waiting would cancel the second; with queue: max, all of them wait.
     concurrency:
       group: homebrew-tap
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
     steps:
