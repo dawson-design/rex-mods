@@ -1,9 +1,10 @@
-// Adds a mod to Rex, so it's in the command palette and comes back after a restart.
+// Adds a mod to Rex, so it's in the command palette and comes back after a restart, and keeps
+// what it added up to date when a new version of the mod starts.
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { errorCode, Failure, type Run, readJson } from "../program.ts";
+import { errorCode, Failure, firstLine, type Run, readJson } from "../program.ts";
 import { rexWith } from "./command.ts";
 
 export type Addon = Readonly<{ isAdded: () => Promise<boolean>; add: () => Promise<void> }>;
@@ -21,7 +22,7 @@ async function configPath(run: Run) {
 
 const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 
-function save(path: string, text: string) {
+function save(path: string, text: string | Uint8Array) {
   try {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
@@ -31,21 +32,22 @@ function save(path: string, text: string) {
 }
 
 const loadLine = ({ name }: Mod) => `require("${name}")`;
+const loadsFrom = (init: string, mod: Mod) =>
+  (read(init) ?? "").split("\n").some((line) => line.trim() === loadLine(mod));
+const addonPath = (init: string, { name }: Mod) => join(dirname(init), `${name}.lua`);
 
 export const createAddon = (run: Run, mod: Mod): Addon => ({
   // When Rex doesn't say where its config is, the mod can't be added, so it isn't offered.
   async isAdded() {
     const init = await configPath(run);
-    if (init === null) return true;
-    const lines = (read(init) ?? "").split("\n");
-    return lines.some((line) => line.trim() === loadLine(mod));
+    return init === null || loadsFrom(init, mod);
   },
 
   async add() {
     const init = await configPath(run);
     if (init === null) throw new Failure("Rex didn't say where its config is.");
     const rex = rexWith(run);
-    const addon = join(dirname(init), `${mod.name}.lua`);
+    const addon = addonPath(init, mod);
     save(addon, mod.lua);
     await rex("config", "check", addon);
     await loadFrom(run, init, loadLine(mod));
@@ -64,6 +66,50 @@ async function loadFrom(run: Run, init: string, line: string) {
     if (before === null) rmSync(init);
     else save(init, before);
     await run(["rex", "config", "reload"]);
+    throw e;
+  }
+}
+
+// Writes mod.lua over the mod's file beside init.lua when the mod is added to Rex and the file
+// holds something else, as after an upgrade, then has Rex reload its config. Does nothing when
+// the mod isn't added, or Rex doesn't say where its config is. Call it from the installed
+// program only, as with add. Resolves with whether it wrote the file. Throws a Failure that says
+// why when Rex can't load the new file, which is then put back as it was, byte for byte, without
+// a reload, or when the file can't be written or Rex can't reload.
+export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
+  const init = await configPath(run);
+  if (init === null || !loadsFrom(init, mod)) return false;
+  const addon = addonPath(init, mod);
+  const before = existsSync(addon) ? readFileSync(addon) : null;
+  if (before?.equals(Buffer.from(mod.lua))) return false;
+  save(addon, mod.lua);
+  await checkOrPutBack(run, addon, before);
+  await rexWith(run)("config", "reload");
+  return true;
+}
+
+const Checked = z.object({
+  diagnostics: z.array(z.object({ severity: z.string(), message: z.string() })),
+});
+
+// Rex's first error in the file, or null when Rex can load it. Rex writes the error in its
+// report, and on stderr says only that there was one.
+async function loadError(run: Run, path: string) {
+  const result = await run(["rex", "config", "check", "--json", path]);
+  if (result.code === 0) return null;
+  const errors = readJson(Checked, result.stdout)?.diagnostics ?? [];
+  const error = errors.find(({ severity }) => severity === "error")?.message;
+  return (error ?? firstLine(result.stderr)).replace(/\s+/g, " ");
+}
+
+// before: what the file held, or null when there was none.
+async function checkOrPutBack(run: Run, addon: string, before: Uint8Array | null) {
+  try {
+    const error = await loadError(run, addon);
+    if (error !== null) throw new Failure(`Rex: ${error}`);
+  } catch (e) {
+    if (before === null) rmSync(addon);
+    else save(addon, before);
     throw e;
   }
 }

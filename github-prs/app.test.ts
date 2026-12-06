@@ -8,6 +8,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +19,7 @@ import type { Run } from "../shared/program.ts";
 import type { Follow } from "../shared/rex/command.ts";
 import { marksFile } from "./pulls/marks.ts";
 import { Instant } from "./pulls/pull.ts";
+import ADDON from "./rex/github-prs.lua" with { type: "text" };
 import type { Report } from "./rex/news.ts";
 import { settingsFile } from "./settings.ts";
 import { start } from "./start.tsx";
@@ -76,6 +79,7 @@ let rex: {
   init: string;
   refuses?: boolean;
   error?: string;
+  checkError?: string; // what Rex says about a file it can't load
   claude?: string;
   signInTab?: PromiseWithResolvers<void>;
   old?: boolean; // Rex is from before it could start Claude this way
@@ -107,6 +111,12 @@ const run: Run = async (argv) => {
   if (command.includes("remote get-url origin"))
     return ok(`git@${HOST}:acme/${argv[2]?.split("/").pop()}.git\n`);
   if (command.startsWith("gh auth status")) return ok(JSON.stringify({ hosts: github.accounts }));
+  // As Rex does, the error is in the report, and stderr only says there was one.
+  if (command.startsWith("rex config check --json /") && rex.checkError) {
+    const diagnostics = [{ severity: "error", message: rex.checkError }];
+    const stderr = "Error: the configuration has errors\n";
+    return { code: 1, stdout: JSON.stringify({ path: argv.at(-1), diagnostics }), stderr };
+  }
   if (command.startsWith("rex config check --json")) return ok(JSON.stringify({ path: rex.init }));
   // An old Rex doesn't know the flag that gives Claude its PATH.
   if (rex.old && command === "rex version") return ok("rex 0.1.0-preview.25\ncommit: abc\n");
@@ -975,5 +985,57 @@ describe("adding the list to Rex", () => {
     await click("Add y");
     expect(await frame()).toContain("can't be changed");
     expect(initLua()).toBe("-- mine\n");
+  });
+});
+
+describe("the list's file in Rex's config", () => {
+  const OLD = "-- github-prs.lua from an older version of the list\n";
+  const addonLua = () => inHome("rex/github-prs.lua");
+  const asAdded = (lua: string) => {
+    write(rex.init, `require("github-prs")\n`);
+    write(addonLua(), lua);
+  };
+  const ran = (command: string) => calls.findIndex((argv) => argv.join(" ") === command);
+  const reloaded = () => ran("rex config reload") >= 0;
+
+  it("is brought up to date when a newer list starts, and Rex loads the new one", async () => {
+    asAdded(OLD);
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+    const checked = ran(`rex config check --json ${addonLua()}`);
+    expect(checked).toBeGreaterThanOrEqual(0);
+    expect(ran("rex config reload")).toBeGreaterThan(checked);
+  });
+
+  it("is put back as it was when Rex can't load the new one, and the list says why", async () => {
+    asAdded(OLD);
+    rex.checkError = "github-prs.lua:12:   unexpected symbol near 'end'";
+    await reopen({ addable: true });
+    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
+    expect(await frame()).toContain("Rex: github-prs.lua:12: unexpected symbol near 'end'");
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
+    expect(reloaded()).toBe(false);
+  });
+
+  it("isn't written again when it's already this version's", async () => {
+    asAdded(ADDON);
+    const before = new Date("2026-01-01T00:00:00Z");
+    utimesSync(addonLua(), before, before);
+    await reopen({ addable: true });
+    await frame();
+    expect(statSync(addonLua()).mtime).toEqual(before);
+    expect(reloaded()).toBe(false);
+  });
+
+  it.each([
+    ["the list isn't added to Rex", () => write(addonLua(), OLD), true],
+    ["the list runs from source", () => asAdded(OLD), false],
+  ])("is left alone when %s", async (_when, arrange, addable) => {
+    arrange();
+    await reopen({ addable });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
+    expect(reloaded()).toBe(false);
   });
 });

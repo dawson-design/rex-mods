@@ -1,33 +1,78 @@
--- Written by github-prs when you clicked "Add". To undo it, delete this file and the
--- require("github-prs") line in init.lua, then run: rex config reload
+-- Written by github-prs when you clicked "Add". Each new version of the list writes this file
+-- again when it starts, so changes you make here are lost. To undo adding the list, delete this
+-- file and the require("github-prs") line in init.lua, then run: rex config reload
 
 local LABEL = "GitHub PRs"
 
 -- Brings the list back after the Rex server restarts.
 rex.set("resume.trust.github-prs", { command = { "github-prs" }, detect = true })
 
+local function check(_, err)
+  if err ~= nil then error(err, 0) end
+end
+
+-- The list's tab in a session's view, or nil.
+local function list_tab(view)
+  for _, window in ipairs(view.windows or {}) do
+    if window.label == LABEL then return window.window_id end
+  end
+end
+
+-- Another session's view, or nil. A connection reads only the sessions it's attached to. An
+-- app's reads them all, but rex do's only the one it runs in, so it attaches to the others.
+local function view_of(session_id)
+  local view = rex.session.view{ session_id = session_id }
+  if view == nil and rex.call("session.attach", { session_id = session_id }) then
+    view = rex.session.view{ session_id = session_id }
+  end
+  return view
+end
+
+-- The list's tab in a session other than this one, and that session, or nil. A session that
+-- can't be read, as when it closes while it's looked at, is passed over.
+local function list_elsewhere(here)
+  local list, err = rex.call("session.list")
+  if err ~= nil then error(err, 0) end
+  for _, session in ipairs(list.sessions or {}) do
+    if session.session_id ~= here then
+      local view = view_of(session.session_id)
+      local window_id = view and list_tab(view)
+      if window_id then return window_id, session.session_id end
+    end
+  end
+end
+
+-- Makes the tab its session's active one, then asks the app that ran the action to show it.
+-- Run from the command line it doesn't ask, because rex do fails when no app takes the request.
+-- In a script with no app attached, rex.client.queue raises an error.
+local function go_to(ctx, window_id, session_id)
+  check(rex.session.focus_window{ session_id = session_id, window_id = window_id })
+  if ctx.origin == "api" then return end
+  pcall(rex.client.queue, "session.select", { session_id = session_id, window_id = window_id })
+end
+
+local function open_list()
+  check(rex.session.new_window{
+    window_label = LABEL,
+    layout = rex.layout.block{
+      flavor = "com.superlogical.terminal.shell",
+      options = { command = { "github-prs" }, interactive = true },
+    },
+  })
+end
+
 rex.action{
   name = "github_prs",
   title = LABEL,
   description = "Go to your list of GitHub PRs, or open it",
   keywords = "pull requests reviews",
-  run = function()
+  run = function(ctx)
     local view, err = rex.session.view{}
     if err ~= nil then error(err, 0) end
-    for _, window in ipairs(view.windows or {}) do
-      if window.label == LABEL then
-        local _, failed = rex.session.focus_window{ window_id = window.window_id }
-        if failed ~= nil then error(failed, 0) end
-        return
-      end
-    end
-    local _, failed = rex.session.new_window{
-      window_label = LABEL,
-      layout = rex.layout.block{
-        flavor = "com.superlogical.terminal.shell",
-        options = { command = { "github-prs" }, interactive = true },
-      },
-    }
-    if failed ~= nil then error(failed, 0) end
+    local here = list_tab(view)
+    if here then return check(rex.session.focus_window{ window_id = here }) end
+    local window_id, session_id = list_elsewhere(view.session_id)
+    if window_id then return go_to(ctx, window_id, session_id) end
+    open_list()
   end,
 }
