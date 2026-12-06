@@ -18,6 +18,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 import { type Run, runProgram, TIMED_OUT } from "../shared/program.ts";
 import { RUNNING, startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
+import { recordProgram } from "./files.ts";
 import type { Report } from "./rex/status.ts";
 import { start } from "./start.tsx";
 import type { Follow } from "./watch.ts";
@@ -235,6 +236,7 @@ function stop(pid: string) {
 
 // Rex runs rex-bots.lua when init.lua loads it. Unless the program that starts bots is running,
 // the file starts it with the PATH saved there, which works only when rex-bots is on that PATH.
+// The program records its PID as it starts.
 function reloadConfig() {
   const [init, addon] = [inHome("rex/init.lua"), inHome("rex/rex-bots.lua")];
   if (!existsSync(init) || !existsSync(addon)) return;
@@ -245,7 +247,11 @@ function reloadConfig() {
   if (!saved.split(":").includes(rex.installedIn)) return;
   const uid = String(userInfo().uid);
   if (running(["-U", uid]).some(({ line }) => new RegExp(RUNNING).test(line))) return;
-  const startIt = () => programs.set(String(nextPid++), lua.split("\n")[0] ?? "");
+  const startIt = () => {
+    const pid = String(nextPid++);
+    programs.set(pid, lua.split("\n")[0] ?? "");
+    recordProgram(home, pid); // as the program does when it starts
+  };
   if (rex.startsLate)
     setImmediate(startIt); // once what's waiting for the reload has gone on
   else startIt();
@@ -1950,6 +1956,43 @@ describe("a new version of the list", () => {
     expect(shown).toContain(
       "rex-bots.lua is up to date, but the old program that starts bots didn't stop. It runs until Rex's server stops.",
     );
+  });
+
+  it("swaps the old program at a later start, when it didn't stop the first time", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await upgraded();
+    rex.ignoresKill = false;
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect(kills()).toEqual([["kill", "41"]]);
+    expect([...programs.values()]).toEqual([firstLine()]);
+    expect(await frame()).not.toContain("didn't stop");
+    expect(await frame()).toContain(sayingRunning);
+  });
+
+  it("says so again at a later start, while the old program still doesn't stop", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await upgraded();
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect(kills()).toEqual([["kill", "41"]]);
+    expect(await frame()).toContain("the old program that starts bots didn't stop.");
+  });
+
+  it("leaves alone the program Rex started from the file as it is now", async () => {
+    screen.renderer.destroy();
+    await open({ addable: true, path: OLD_PATH });
+    await click("Add to Rex");
+    await background(); // as Rex starts it from the file
+    programs.set(String(process.pid), firstLine());
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect([reloads(), kills()]).toEqual([[], []]);
   });
 
   it("marks the list's tab while the old program still runs, whatever you click", async () => {

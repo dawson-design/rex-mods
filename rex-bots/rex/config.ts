@@ -1,6 +1,9 @@
 // What rex-bots adds to Rex's config, and how each new version of the list brings it up to date.
 
-import { explain, Failure, type Run } from "../../shared/program.ts";
+import { statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { z } from "zod";
+import { explain, Failure, type Run, readJson } from "../../shared/program.ts";
 import {
   type Addon,
   createAddon,
@@ -12,6 +15,7 @@ import {
 import { rexWith } from "../../shared/rex/command.ts";
 import { VERSION } from "../../shared/version.ts";
 import { findRunning, RUNNING, type Sleep, stopRunning } from "../background.ts";
+import { recordedProgram } from "../files.ts";
 import ADDON from "./rex-bots.lua" with { type: "text" };
 
 // What an update did. "old program running": it wrote rex-bots.lua, but the program that
@@ -25,6 +29,8 @@ export type AddonState = "added" | "not added" | "can't be added";
 // throws a Failure that says whether rex-bots.lua was updated when it can't.
 export type RexBotsAddon = Addon &
   Readonly<{ state: () => Promise<AddonState>; update: () => Promise<Updated> }>;
+
+const Config = z.object({ path: z.string() });
 
 // Addon's isAdded says yes when Rex doesn't say where its config is, as the list can't be added
 // then, but the list mustn't take that to mean Rex starts bots.
@@ -65,11 +71,32 @@ async function write(run: Run, mod: Mod) {
   }
 }
 
+// rex-bots.lua beside Rex's init.lua, while the list is added to Rex, or null.
+async function addedFile(run: Run, addon: Addon) {
+  const { stdout } = await run(["rex", "config", "check", "--json"]);
+  const init = readJson(Config, stdout)?.path;
+  return init && (await addon.isAdded()) ? join(dirname(init), "rex-bots.lua") : null;
+}
+
+// The programs that start bots and that Rex didn't start from rex-bots.lua as it is now, as they
+// started before it was last written. The one Rex started from it recorded its PID since.
+async function oldPrograms(run: Run, home: string, file: string) {
+  const running = await findRunning(run);
+  const recorded = recordedProgram(home);
+  const written = statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Infinity;
+  const current = recorded && recorded.at >= written ? recorded.pid : null;
+  return running.filter((pid) => pid !== current);
+}
+
 // Rex starts the background program when it loads its config, but not while one is running, so
-// the old one is stopped once Rex has the new file, and Rex loads it again.
-async function update(run: Run, mod: Mod, sleep: Sleep): Promise<Updated> {
-  const old = await findRunning(run);
-  if (!(await write(run, mod))) return "unchanged";
+// an old one is stopped once Rex has the new file, and Rex loads it again. One that didn't stop
+// before, or wasn't stopped as Rex couldn't reload, is stopped at the list's next start.
+async function update(run: Run, mod: Mod, { home, sleep }: Where): Promise<Updated> {
+  const file = await addedFile(run, createAddon(run, mod));
+  if (!file) return "unchanged";
+  const wrote = await write(run, mod);
+  const old = await oldPrograms(run, home, file);
+  if (!wrote && old.length === 0) return "unchanged";
   if (old.length === 0) return "updated";
   if (!(await stopRunning(run, old, sleep))) return "old program running";
   await rexWith(run)("config", "reload").catch((e: unknown) => {
@@ -78,16 +105,27 @@ async function update(run: Run, mod: Mod, sleep: Sleep): Promise<Updated> {
   return "updated";
 }
 
-// path: the list's own PATH. The PATH saved when the list was added stays, so where you open the
-// list from changes nothing. sleep: waits while the old program stops.
+// home: the person's home folder, where the program that starts bots records its PID. sleep:
+// waits while the old program stops.
+type Where = Readonly<{ home: string; sleep: Sleep }>;
+
+/**
+ * What rex-bots adds to Rex's config, and how to bring it up to date.
+ * @param run runs rex, pgrep and kill.
+ * @param path the list's own PATH. The PATH saved when the list was added stays, so where you
+ * open the list from changes nothing.
+ * @param where the person's home folder, and how to wait while an old program stops.
+ * @returns the addon, which reads Rex's config again each time it's asked.
+ */
 export async function rexBotsAddon(
   run: Run,
   path: string,
-  sleep: Sleep = Bun.sleep,
+  { home, sleep = Bun.sleep }: Readonly<{ home: string; sleep?: Sleep | undefined }>,
 ): Promise<RexBotsAddon> {
   const own = modWith(luaString(path));
   const saved = savedPath((await readAddon(run, own)) ?? "");
   const mod = saved ? modWith(saved) : own;
   const addon = createAddon(run, mod);
-  return { ...addon, state: () => stateOf(run, mod), update: () => update(run, mod, sleep) };
+  const where = { home, sleep };
+  return { ...addon, state: () => stateOf(run, mod), update: () => update(run, mod, where) };
 }

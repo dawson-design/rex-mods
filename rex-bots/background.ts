@@ -5,7 +5,7 @@ import { explain, giveUpAfter, type Run } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
 import { ASKED_WAIT_MS, type Computer, checkBots, REX_ANSWER_MS } from "./check.ts";
 import { BOTS_SESSION, findBotsSession } from "./claude.ts";
-import { oneStartAtATime, readRuns, saveRuns } from "./files.ts";
+import { oneStartAtATime, readRuns, recordProgram, saveRuns } from "./files.ts";
 import { recordShown } from "./schedule.ts";
 import type { Every } from "./start.tsx";
 
@@ -75,7 +75,8 @@ async function openList({ run: given, home }: Computer, reason: string, stop: Ab
 
 /**
  * Starts bots that are due, at once and then at each call from every, for as long as Rex's
- * server runs. A check that fails is written to stderr, and the next one tries again.
+ * server runs. A check that fails is written to stderr, and the next one tries again. The
+ * program's PID is recorded first, so an upgrade knows Rex started it from rex-bots.lua as it is.
  * @param computer where the bots are, and how to reach Rex and Claude.
  * @param every calls the check again and again, until the function it returns is called.
  * @param told resolves when the program is told to stop, as an upgrade does. A bot that's
@@ -89,6 +90,7 @@ export async function startInBackground(
   every: Every,
   told: Promise<unknown> = new Promise(() => {}),
 ) {
+  recordProgram(computer.home, String(process.pid));
   const ended = Promise.withResolvers<void>();
   const stopping = new AbortController();
   const checking = new Set<Promise<void>>();

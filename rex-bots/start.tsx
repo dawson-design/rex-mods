@@ -61,7 +61,9 @@ function markTab(list: List, report: Report) {
  */
 export async function start(options: Options) {
   const { renderer, every, addable, path, report, follow, sleep, ...computer } = options;
-  const addon = addable ? await rexBotsAddon(computer.run, path, sleep) : null;
+  const addon = addable
+    ? await rexBotsAddon(computer.run, path, { home: computer.home, sleep })
+    : null;
   const list = createList(computer, addon);
   // An upgrade can wait for the old program that starts bots to stop, so the list and its bots
   // are on screen first.

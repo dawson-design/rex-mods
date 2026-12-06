@@ -25,6 +25,7 @@ const botsFolder = (home: string) => join(home, ".config/rex-bots");
 const runsPath = (home: string) => join(home, ".local/state/rex-bots/runs.json");
 const lockPath = (home: string) => join(home, ".local/state/rex-bots/starting.lock");
 const openingPath = (home: string) => join(home, ".local/state/rex-bots/opening.json");
+const programPath = (home: string) => join(home, ".local/state/rex-bots/background.pid");
 
 // Makes the folder the bots are in, if it isn't there, and gives its path.
 export function makeBotsFolder(home: string) {
@@ -124,6 +125,36 @@ export function readOpening(home: string): Opening | null {
  */
 export function forgetOpening(home: string) {
   rmSync(openingPath(home), { force: true });
+}
+
+/**
+ * Records the PID of the program that starts bots as it starts, over the last one's, so an
+ * upgrade can tell it from a program Rex started before rex-bots.lua last changed.
+ * @param home the person's home folder.
+ * @param pid the program's PID.
+ * @throws an error from the file system when the file can't be written.
+ */
+export function recordProgram(home: string, pid: string) {
+  const path = programPath(home);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, pid);
+}
+
+/**
+ * The PID the program that starts bots last recorded, and when.
+ * @param home the person's home folder.
+ * @returns the PID and when it was recorded, in milliseconds since 1970, or null when no program
+ * has recorded one.
+ * @throws an error from the file system when the file is there but can't be read.
+ */
+export function recordedProgram(home: string) {
+  const path = programPath(home);
+  try {
+    return { pid: readFileSync(path, "utf8").trim(), at: statSync(path).mtimeMs };
+  } catch (e) {
+    if (errorCode(e) === "ENOENT") return null;
+    throw e;
+  }
 }
 
 // A start makes only a few rex calls one after another, and each gives up after 10 seconds, so a
