@@ -170,12 +170,14 @@ export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
   return true;
 }
 
-// Copies the mod's file beside init.lua to the same name with .bak added when it holds what no
-// version of the mod wrote, as when the person changed it, so that writing mod.lua over it
-// doesn't lose their changes. shipped: the file as each released version wrote it. Resolves
-// with the copy's path, or null when there's nothing to keep: the mod isn't added, Rex doesn't
-// say where its config is, there's no file, or it holds mod.lua or one of shipped. Throws a
-// Failure when the copy can't be written.
+// Copies the mod's file beside init.lua when it holds what no version of the mod wrote, as when
+// the person changed it, so that writing mod.lua over it doesn't lose their changes. The copy
+// has the same name with .bak added, or .2.bak, .3.bak and so on when an earlier copy holds
+// other changes, so those aren't lost either. A copy that already holds the same text, as when
+// an update went wrong and is tried again, is used as it is. shipped: the file as each released
+// version wrote it. Resolves with the copy's path, or null when there's nothing to keep: the mod
+// isn't added, Rex doesn't say where its config is, there's no file, or it holds mod.lua or one
+// of shipped. Throws a Failure when the copy can't be written.
 export async function keepChanges(
   run: Run,
   mod: Mod,
@@ -186,9 +188,12 @@ export async function keepChanges(
   const addon = addonPath(init, mod);
   const text = read(addon);
   if (text === null || text === mod.lua || shipped.includes(text)) return null;
-  const copy = `${addon}.bak`;
-  save(copy, text);
-  return copy;
+  for (let n = 1; ; n++) {
+    const copy = n === 1 ? `${addon}.bak` : `${addon}.${n}.bak`;
+    const held = read(copy);
+    if (held === null) save(copy, text);
+    if (held === null || held === text) return copy;
+  }
 }
 
 // What the mod's file beside init.lua holds, as it stands, so a mod can carry something saved

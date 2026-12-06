@@ -34,6 +34,6 @@ With more than one GitHub account, the list asks which one to show. It saves you
 - Which PRs you've seen and acked, in `~/.local/state/github-prs`.
 - When you add the list to Rex, a file named `github-prs.lua` beside Rex's `init.lua`, and a line in `init.lua` that loads it.
 
-Each new version of the list writes `github-prs.lua` again when it starts. It replaces any changes you made to that file, but first saves the old file beside it as `github-prs.lua.bak`, and says so.
+Each new version of the list writes `github-prs.lua` again when it starts. It replaces any changes you made to that file, but first saves the old file beside it as `github-prs.lua.bak`, and says so. When an earlier `github-prs.lua.bak` holds other changes, the new copy is `github-prs.lua.2.bak`, then `.3.bak`, and so on.
 
 To undo adding the list to Rex, delete `github-prs.lua` and the `require("github-prs")` line, then run `rex config reload`.

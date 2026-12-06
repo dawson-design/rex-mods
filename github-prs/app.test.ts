@@ -1356,6 +1356,36 @@ describe("the list's file in Rex's config", () => {
     );
   });
 
+  it("keeps the changes it saved before when you change it again, and says where the new ones are", async () => {
+    const first = `${ADDON_0_1_0}-- mine\n`;
+    asAdded(first);
+    await reopen({ addable: true });
+    await frame();
+    const again = `${ADDON}-- mine again\n`;
+    write(addonLua(), again);
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+    expect(readFileSync(`${addonLua()}.bak`, "utf8")).toBe(first);
+    expect(readFileSync(`${addonLua()}.2.bak`, "utf8")).toBe(again);
+    expect(flat(await frame())).toContain(flat(`so the old one is saved as ${addonLua()}.2.bak.`));
+  });
+
+  it("saves the same changes once, when an update that went wrong is tried again", async () => {
+    const changed = `${ADDON_0_1_0}-- mine\n`;
+    asAdded(changed);
+    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    await reopen({ addable: true });
+    expect(await frame()).toContain("wasn't updated");
+    delete rex.checkError;
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+    expect(readFileSync(`${addonLua()}.bak`, "utf8")).toBe(changed);
+    expect(existsSync(`${addonLua()}.2.bak`)).toBe(false);
+    expect(flat(await frame())).toContain(flat(`so the old one is saved as ${addonLua()}.bak.`));
+  });
+
   it("isn't saved first when it's as an earlier version of the list wrote it", async () => {
     asAdded(ADDON_0_1_0);
     await reopen({ addable: true });
