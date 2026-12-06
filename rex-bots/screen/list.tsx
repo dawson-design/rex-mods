@@ -1,11 +1,11 @@
 // The list of bots.
 
 import { useKeyboard } from "@opentui/solid";
-import { For, type ParentProps, Show } from "solid-js";
+import { type Accessor, For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
 import type { BotFile } from "../bot.ts";
-import type { Checked } from "../check.ts";
+import type { Checked, Doing } from "../check.ts";
 import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
 import { scheduleInWords, when } from "../words.ts";
@@ -34,7 +34,11 @@ export function BotsPage(props: { list: List }) {
           <For each={files()}>
             {(file) => (
               <Row actions={actions(list, file)}>
-                {file.ok ? <Bot {...file} checked={list.checked()} /> : <Broken {...file} />}
+                {file.ok ? (
+                  <Bot {...file} checked={list.checked()} doing={list.activity()[file.bot.name]} />
+                ) : (
+                  <Broken {...file} />
+                )}
               </Row>
             )}
           </For>
@@ -128,13 +132,25 @@ const Row = (props: RowProps) => (
 type Ready = Extract<BotFile, { ok: true }>;
 type Mistaken = Extract<BotFile, { ok: false }>;
 
-const Bot = (props: Ready & { checked: Checked | null }) => (
+// The buttons are three lines tall, so this line makes no row taller.
+const DOING: Readonly<Record<Doing, Readonly<{ text: string; color: string }>>> = {
+  working: { text: "Working", color: COLOR.accent },
+  blocked: { text: "Waiting for you", color: COLOR.warn },
+};
+
+// doing: what Claude says in the bot's latest run, when it's working or waiting for you.
+const Bot = (props: Ready & { checked: Checked | null; doing: Doing | undefined }) => (
   <>
     <Across gap={2}>
       <Label content={props.bot.name} fg={COLOR.text} />
       <Label content={scheduleInWords(props.bot.schedule) ?? ""} />
     </Across>
     <Label content={times(props, props.checked)} />
+    <Show when={props.doing}>
+      {(doing: Accessor<Doing>) => (
+        <Label content={DOING[doing()].text} fg={DOING[doing()].color} />
+      )}
+    </Show>
   </>
 );
 

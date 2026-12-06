@@ -14,6 +14,7 @@ export const COLOR = {
   accent: "#58a6ff",
   bot: "#d2a8ff",
   bad: "#ff9492",
+  warn: "#e3b341",
   row: "#13233a",
   field: "#21262d",
 } as const;
