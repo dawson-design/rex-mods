@@ -27,8 +27,9 @@ export type Services = Readonly<{
   marks: MarksFile;
   report: Report;
   // The list's file in Rex's config, which the list offers to add, and brings up to date when a
-  // new version starts. update resolves with where it saved the old file, when that had changes
-  // the list didn't make, or null. null when the list can't be added to Rex.
+  // new version starts. update resolves with what to tell the person about it, as when it saved
+  // the old file, which had changes the list didn't make, or null. null when the list can't be
+  // added to Rex.
   addon: (Addon & Readonly<{ update: () => Promise<string | null> }>) | null;
 }>;
 
@@ -168,10 +169,8 @@ function addonUpdater({ addon }: Services, say: Context["say"]) {
     if (!addon || done) return;
     done = true;
     try {
-      const kept = await addon.update();
-      if (!kept) return;
-      const saved = `It had changes the list didn't make, so the old one is saved as ${kept}.`;
-      say(`rex-prs.lua in Rex's config was brought up to date. ${saved}`, false, "seen");
+      const said = await addon.update();
+      if (said) say(said, false, "seen");
     } catch (e) {
       say(`rex-prs.lua in Rex's config wasn't updated. ${explain(e)}`, true, "seen");
     }
