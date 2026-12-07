@@ -61,6 +61,7 @@ let rex: {
   // Rex doesn't answer when it's asked to open a tab, until the test says a call's time is up.
   // Then a call that was given a time limit gives up, and one that wasn't waits on.
   stuck?: PromiseWithResolvers<void>;
+  hangs?: string; // the start of the rex command that's stuck, when it isn't opening a tab
 };
 // The background programs Rex started, by PID, with the first line of the rex-bots.lua each was
 // started from.
@@ -102,6 +103,13 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
   calls.push(argv);
   const command = argv.join(" ");
   const ok = (value: unknown) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
+  if (rex.stuck && (rex.hangs ? command.startsWith(rex.hangs) : argv.includes("new"))) {
+    pending--; // nothing to wait for until the test says
+    await rex.stuck.promise;
+    if (options?.timeoutMs === undefined) return new Promise<never>(() => {});
+    pending++;
+    return { code: TIMED_OUT, stdout: "", stderr: "" };
+  }
   if (command === "rex --autostart=false client ls --json") {
     if (rex.stopped) return { code: 4, stdout: "", stderr: "no Rex server is running" };
     const app = { info: { kind: "app" }, connection_state: "connected" };
@@ -168,13 +176,6 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
     rex.starting.resolve();
     pending--; // nothing waits for it
     return new Promise<never>(() => {}); // never finishes
-  }
-  if (rex.stuck && argv.includes("new")) {
-    pending--; // nothing to wait for until the test says
-    await rex.stuck.promise;
-    if (options?.timeoutMs === undefined) return new Promise<never>(() => {});
-    pending++;
-    return { code: TIMED_OUT, stdout: "", stderr: "" };
   }
   if (rex.opening && argv.includes("new")) {
     pending--; // nothing to wait for until the test says
@@ -531,6 +532,22 @@ describe("a bot", () => {
     delete rex.stuck;
     await checkAt(at(4, 9, 30));
     expect(started()).toEqual(["Inbox"]);
+  });
+
+  // As when Rex is slow for a moment: what it didn't say isn't known, so it isn't taken for none.
+  it.each([
+    ["which sessions there are", "rex --autostart=false ls"],
+    ["which tabs the Bots session has", "rex window ls"],
+    ["what Claude says in the bot's tab", "rex block call"],
+  ])("doesn't start while Rex doesn't say %s, and says so", async (_what, command) => {
+    rex.tabs = { "Check GitHub": "working" };
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), command];
+    void checkAt(at(4, 9));
+    await settle(); // Rex is asked
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    expect(calls.filter((argv) => argv.includes("new"))).toEqual([]);
+    expect(await frame()).toContain("Rex didn't answer in time.");
   });
 
   it("lets the list's program end when Rex doesn't answer as it starts", async () => {
@@ -953,6 +970,22 @@ describe("a program that stops while it starts a bot", () => {
     expect(runs["github.md"]).toMatchObject({ lastRun: at(4, 9).toISOString(), error: null });
   });
 
+  it("counts the run once Rex says which tabs there are, when it didn't at first", async () => {
+    await killedOpening();
+    rex.tabs = { "Check GitHub": "idle" }; // Rex opened it anyway
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex window ls"];
+    void checkAt(new Date(2026, 11, 4, 9, 0, 30));
+    await settle(); // Rex is asked
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    expect(started()).toEqual([]);
+    delete rex.stuck;
+    await checkAt(new Date(2026, 11, 4, 9, 0, 45));
+    expect(started()).toEqual([]);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]).toMatchObject({ lastRun: at(4, 9).toISOString(), error: null });
+  });
+
   it("doesn't count the run when the bot's tab didn't open, so the bot still starts", async () => {
     await killedOpening();
     await checkAt(new Date(2026, 11, 4, 9, 0, 30));
@@ -1029,6 +1062,20 @@ describe("a bot that can't start with the list closed", () => {
       other.kill("SIGKILL");
       await other.exited;
     }
+  });
+
+  it("doesn't make a second Bots session when Rex doesn't say which sessions there are", async () => {
+    const program = await background({ claude: null });
+    const found = Promise.withResolvers<void>();
+    rex.finding = found.promise; // the program looks for a list that's running first
+    void program.tickAt(at(4, 9));
+    await settle();
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex --autostart=false ls"];
+    found.resolve();
+    await settle(); // and then for the Bots session
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    expect(listOpened()).toEqual([]);
   });
 
   it("carries on when the list can't open either, and keeps why the bot didn't start", async () => {

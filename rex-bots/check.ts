@@ -68,7 +68,9 @@ async function check(given: Computer, asked: string | null): Promise<Checked> {
   return { at: now, files, runs: tracked, rex, activity, failed: false };
 }
 
-// The bots, their runs, and the Bots session with its tabs and what Claude says in them.
+// The bots, their runs, and the Bots session with its tabs and what Claude says in them. When
+// Rex doesn't answer, run throws NoAnswer, so a start starts nothing, and keeps the note of one
+// that stopped halfway, rather than take Rex's silence for no session, no tabs or an idle Claude.
 async function look({ run, home, now }: Computer, rex: RexState) {
   const session = rex === "stopped" ? null : await findBotsSession(run);
   const tabs = session ? await botTabs(run, session, readBots(home)) : [];

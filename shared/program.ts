@@ -55,16 +55,28 @@ export const runProgram: Run = async (argv, { cwd, env, timeoutMs } = {}) => {
 };
 
 /**
+ * What a Run from giveUpAfter throws when a program didn't answer in time. The program may still
+ * do what it was asked, so what it would have said isn't known: it's neither an empty answer nor
+ * a failure.
+ */
+export class NoAnswer extends Failure {}
+
+/**
  * Runs programs as run does, but gives each one only so long to answer, unless the call gives
  * its own time limit.
  * @param ms how long each program has, in milliseconds.
  * @param run what runs the programs.
- * @returns a Run whose programs are stopped, and give TIMED_OUT, once their time is up.
+ * @returns a Run whose programs are stopped once their time is up.
+ * @throws NoAnswer, from the Run, for a program that was stopped, so no caller takes its silence
+ * for an answer.
  */
 export const giveUpAfter =
   (ms: number, run: Run): Run =>
-  (argv, options) =>
-    run(argv, { timeoutMs: ms, ...options });
+  async (argv, options) => {
+    const result = await run(argv, { timeoutMs: ms, ...options });
+    if (result.code !== TIMED_OUT) return result;
+    throw new NoAnswer(`${argv[0] === "rex" ? "Rex" : argv[0]} didn't answer in time.`);
+  };
 
 // null when the text isn't JSON, or isn't what the schema describes.
 export function readJson<T>(schema: z.ZodType<T>, text: string): T | null {
