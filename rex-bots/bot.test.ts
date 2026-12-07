@@ -1,7 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { parseBots } from "./bot.ts";
 
-const SETTINGS = { name: "Check GitHub", schedule: `"0 9,13 * * 1-5"`, folder: "~/work" };
+const SETTINGS: Record<string, string> = {
+  name: "Check GitHub",
+  schedule: `"0 9,13 * * 1-5"`,
+  folder: "~/work",
+};
 const PROMPT = "Check my PRs.\n\n---\n\nOnly read.";
 
 function text(changes: Partial<typeof SETTINGS> = {}, prompt = PROMPT) {
@@ -26,6 +30,7 @@ describe("reading bots", () => {
       name: "Check GitHub",
       schedule: "0 9,13 * * 1-5",
       folder: "/home/alex/work",
+      tab: "new" as const,
       prompt: PROMPT,
     };
     expect(parse(text())).toEqual([{ file: "1.md", ok: true, bot }]);
@@ -37,6 +42,14 @@ describe("reading bots", () => {
     expect(errorIn(text({ name: "" }))).toMatch(/"name" must be/);
     expect(errorIn(text({ folder: "work" }))).toMatch(/"folder" must start with/);
     expect(errorIn(text({}, " "))).toMatch(/needs a prompt/);
+  });
+
+  it("gives each run a tab of its own, unless the bot keeps one", () => {
+    const tabOf = (file: ReturnType<typeof parse>[number] | undefined) =>
+      file?.ok ? file.bot.tab : null;
+    expect(tabOf(parse(text())[0])).toBe("new");
+    expect(tabOf(parse(text({ tab: "same" }))[0])).toBe("same");
+    expect(errorIn(text({ tab: "reuse" }))).toBe(`"tab" must be new or same.`);
   });
 
   it("rejects a name that rex would read as an option", () => {

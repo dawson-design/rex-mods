@@ -5,7 +5,7 @@ import { type ClaudeState, readTabs, type Tab } from "../shared/claude/tabs.ts";
 import { explain, Failure, giveUpAfter, NoAnswer, type Run, readJson } from "../shared/program.ts";
 import { rexTooOld, rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
-import { findBotsSession, type Launcher, startBot } from "./claude.ts";
+import { continueBot, findBotsSession, type Launcher, startBot } from "./claude.ts";
 import {
   forgetOpening,
   noteOpening,
@@ -21,9 +21,11 @@ import {
   forgetShown,
   isShown,
   justStarted,
+  keepOpenTabs,
   type Runs,
   recordError,
   recordRun,
+  recordTab,
   trackRuns,
 } from "./schedule.ts";
 
@@ -34,7 +36,8 @@ export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
 // server isn't running.
 export type RexState = "open" | "closed" | "stopped";
 
-// activity: what Claude said in each bot's tabs before any bot started.
+// activity: what Claude said in the tabs each bot's runs opened, before any bot started.
+// held: the files of the bots that keep one tab and wait for it, as it's in use.
 // failed: whether this check tried to start a bot and couldn't.
 // unshown: why it couldn't, when you haven't been shown that reason, or null.
 export type Checked = Readonly<{
@@ -43,6 +46,7 @@ export type Checked = Readonly<{
   runs: Runs;
   rex: RexState;
   activity: Activity;
+  held: readonly string[];
   failed: boolean;
   unshown: string | null;
 }>;
@@ -83,20 +87,47 @@ async function check(given: Computer, asked: string | null, shows: boolean): Pro
   if (started) return started;
   if (asked) throw new Failure("Another bot is still starting. Try again in a moment.");
   const rex = await rexState(computer.run);
-  const { now, files, tracked, activity } = await look(computer, rex);
-  return { at: now, files, runs: tracked, rex, activity, failed: false, unshown: null };
+  const { now, files, tracked, activity, held } = await look(computer, rex);
+  return { at: now, files, runs: tracked, rex, activity, held, failed: false, unshown: null };
 }
 
-// The bots, their runs, and the Bots session with its tabs and what Claude says in them. When
-// Rex doesn't answer, run throws NoAnswer, so a start starts nothing, and keeps the note of one
-// that stopped halfway, rather than take Rex's silence for no session, no tabs or an idle Claude.
+// The bots, their runs, and the Bots session with its tabs, and what Claude says in those the
+// bots' runs opened. When Rex doesn't answer, run throws NoAnswer, so a start starts nothing,
+// and keeps the note of one that stopped halfway, rather than take Rex's silence for no
+// session, no tabs or an idle Claude.
 async function look({ run, home, now }: Computer, rex: RexState) {
+  const saved = readRuns(home);
   const session = rex === "stopped" ? null : await findBotsSession(run);
-  const tabs = session ? await botTabs(run, session, readBots(home)) : [];
+  const tabs = session ? await botTabs(run, session, saved) : [];
   const files = readBots(home);
   const at = now();
-  const tracked = trackRuns(files, readRuns(home), at);
-  return { session, tabs, activity: activityOf(tabs), now: at, files, tracked };
+  const tracked = trackRuns(files, saved, at);
+  const held = heldBots(files, tabs, tracked);
+  return { session, tabs, activity: activityOf(tabs, tracked), held, now: at, files, tracked };
+}
+
+// The tab a bot that keeps one runs in: the newest of its runs' tabs that's still open, or null.
+function ownTab(tabs: readonly Tab[], runs: Runs, file: string) {
+  const own = [...(runs[file]?.tabs ?? [])].reverse();
+  return own.map((id) => tabs.find((tab) => tab.id === id)).find((tab) => tab) ?? null;
+}
+
+// The files of the bots that keep one tab, whose tab is open and where Claude hasn't said it
+// has finished. Claude is idle while you may be typing to it, and says nothing as it starts.
+function heldBots(files: readonly BotFile[], tabs: readonly Tab[], runs: Runs) {
+  return files.flatMap((found) => {
+    if (!found.ok || found.bot.tab !== "same") return [];
+    const tab = ownTab(tabs, runs, found.file);
+    return tab && !FINISHED.includes(tab.claude) ? [found.file] : [];
+  });
+}
+
+// The tab a run of this bot continues in, or null when it opens a new one: the bot's own, once
+// Claude there has finished, when the bot keeps one tab.
+function tabToContinue({ file, bot }: Readonly<{ file: string; bot: Bot }>, looked: Looked) {
+  if (bot.tab !== "same") return null;
+  const tab = ownTab(looked.tabs, looked.tracked, file);
+  return tab?.block && FINISHED.includes(tab.claude) ? { id: tab.id, block: tab.block } : null;
 }
 type Looked = Awaited<ReturnType<typeof look>>;
 
@@ -113,7 +144,8 @@ async function start(
   const looked = await look(computer, rex);
   const tracked = countLeftOpening(computer.home, rex, looked);
   const picked = pick(looked, tracked, rex, asked);
-  const seen = { at: looked.now, files: looked.files, rex, activity: looked.activity };
+  const { activity, held } = looked;
+  const seen = { at: looked.now, files: looked.files, rex, activity, held };
   if (picked === null || picked instanceof Failure) {
     saveRuns(computer.home, tracked);
     if (picked) throw picked; // once the runs, such as a new bot's, are saved
@@ -125,34 +157,27 @@ async function start(
 
 // The bot to start: the one asked for, or a Failure that says why it won't, or else the next
 // one that's due while a Rex app is open to show it, or null.
-function pick(
-  { files, activity, now }: Looked,
-  tracked: Runs,
-  rex: RexState,
-  asked: string | null,
-) {
-  const starting = files.flatMap((file) =>
-    file.ok && justStarted(tracked[file.file], now) ? [file.bot.name] : [],
-  );
-  const busy = [...activity.keys(), ...starting];
-  if (asked) return askedBot(files, { busy, starting }, asked, rex);
-  return rex === "open" ? dueBot(files, tracked, busy, now) : null;
+function pick({ files, now, held }: Looked, tracked: Runs, rex: RexState, asked: string | null) {
+  if (asked) return askedBot(files, tracked, { asked, held }, rex, now);
+  return rex === "open" ? dueBot(files, tracked, now, held) : null;
 }
 
 // Opens the picked bot's tab and records its run, with why it didn't start when it didn't.
 async function startPicked(
   computer: Computer,
-  { session, tabs, now }: Looked,
+  looked: Looked,
   tracked: Runs,
   picked: Readonly<{ file: string; bot: Bot }>,
   { asked, shows }: Readonly<{ asked: string | null; shows: boolean }>,
 ) {
+  const { session, tabs, now } = looked;
   const { home } = computer;
   const runs = recordRun(tracked, picked.file, now);
   noteOpening(home, { file: picked.file, at: now.toISOString(), tabs: idsOf(tabs, picked) });
   const saveRun = (kept: Runs) => {
     saveRuns(home, kept);
     forgetOpening(home); // as the run is saved
+    return kept;
   };
   // When Rex doesn't answer, the runs are saved as they were, so a new bot's first-seen time is
   // kept, and the note stays for the next start to count this one's run if its tab is there.
@@ -163,22 +188,27 @@ async function startPicked(
   // Once the bot has started, the reason its last start failed for has gone, so you're shown it
   // again if it comes back, even while another bot that hasn't run since still has it.
   const started = forgetShown(runs, tracked[picked.file]?.error ?? null);
-  const where = { session, asked: Boolean(asked) };
-  const error = await open(computer, picked.bot, where, () => saveRun(started)).catch(keepTracked);
-  if (!error) return { runs: started, failed: false, unshown: null };
+  const where = { session, asked: Boolean(asked), reuse: tabToContinue(picked, looked) };
+  const opened = (tab: string | null) =>
+    saveRun(tab ? recordTab(started, picked.file, tab) : started);
+  const result = await open(computer, picked, where, opened).catch(keepTracked);
+  if (typeof result !== "string") return { runs: result.runs, failed: false, unshown: null };
+  const error = result;
   const shown = shows || isShown(tracked, error);
   const saved = recordError(runs, picked.file, error, shown);
   saveRun(saved);
   return { runs: saved, failed: true, unshown: shown ? null : error };
 }
 
-// The IDs of the tabs a bot has in the Bots session.
+// The IDs of the tabs in the Bots session with the bot's name. Only a start that stopped
+// halfway looks for a tab by name, as its run's tab ID was never saved.
 const idsOf = (tabs: readonly Tab[], { bot }: Readonly<{ bot: Bot }>) =>
   tabs.filter(({ label }) => label === bot.name).map(({ id }) => id);
 
 // The runs, counting the run of a start that stopped halfway, as when its program was killed,
-// once the bot's tab it was opening is there, so the bot doesn't start twice. Its tabs can't be
-// seen while Rex's server is stopped, so it's left for a later start.
+// once the bot's tab it was opening is there, so the bot doesn't start twice. That tab is then
+// the bot's, as if the start had saved it. Its tabs can't be seen while Rex's server is stopped,
+// so it's left for a later start.
 function countLeftOpening(home: string, rex: RexState, { files, tabs, tracked }: Looked) {
   const left = rex === "stopped" ? null : readOpening(home);
   if (!left) return tracked;
@@ -192,34 +222,33 @@ function countLeftOpening(home: string, rex: RexState, { files, tabs, tracked }:
 function countOpened(runs: Runs, left: Opening, files: readonly BotFile[], tabs: readonly Tab[]) {
   const found = files.find(({ file }) => file === left.file);
   if (!found?.ok) return runs;
-  const opened = idsOf(tabs, found).some((id) => !left.tabs.includes(id));
+  const opened = idsOf(tabs, found).find((id) => !left.tabs.includes(id));
   const lastRun = runs[left.file]?.lastRun;
   const newer = lastRun ? new Date(lastRun).getTime() >= new Date(left.at).getTime() : false;
-  return opened && !newer ? recordRun(runs, left.file, new Date(left.at)) : runs;
+  if (!opened || newer) return runs;
+  return recordTab(recordRun(runs, left.file, new Date(left.at)), left.file, opened);
 }
 
-// busy: the names of bots whose last run hasn't finished, or has only just started.
-// starting: the names of bots that have only just started.
-type Busy = Readonly<{ busy: readonly string[]; starting: readonly string[] }>;
-
-// Like a scheduled run, one that's asked for waits for the bot's last run, and isn't counted as
-// a run while Rex can't be reached. The file may have gone or have a mistake since the list or
-// the palette listed the bots. asked is only ever compared with the names of the bots' files, so
-// it can't lead anywhere else. Gives the bot to start, or a Failure that says why it won't.
+// Like a scheduled run, one that's asked for opens its own tab whatever the bot's earlier runs
+// are doing, or waits for the bot's one tab when it keeps one, and isn't counted as a run while Rex can't be reached. The file may have gone or
+// have a mistake since the list or the palette listed the bots. asked is only ever compared with
+// the names of the bots' files, so it can't lead anywhere else. Gives the bot to start, or a
+// Failure that says why it won't.
 function askedBot(
   files: readonly BotFile[],
-  { busy, starting }: Busy,
-  asked: string,
+  runs: Runs,
+  { asked, held }: Readonly<{ asked: string; held: readonly string[] }>,
   rex: RexState,
+  now: Date,
 ) {
   const found = files.find(({ file }) => file === asked);
   if (!found) return new Failure(`There's no bot in ${asked}.`);
   if (!found.ok) return new Failure(`${asked} has a mistake: ${found.error}`);
   const { name } = found.bot;
   if (rex === "stopped") return new Failure(`Rex can't be reached, so ${name} didn't start.`);
-  if (starting.includes(name)) return new Failure(`${name} started less than a minute ago.`);
-  if (!busy.includes(name)) return found;
-  return new Failure(`${name}'s last run is still working or waiting for you.`);
+  if (justStarted(runs[asked], now)) return new Failure(`${name} started less than a minute ago.`);
+  if (!held.includes(asked)) return found;
+  return new Failure(`${name}'s tab is still in use, so it runs when Claude there finishes.`);
 }
 
 // Why the bot in this file didn't start, in the words the list uses, or null when it did.
@@ -250,32 +279,36 @@ async function rexState(run: Run): Promise<RexState> {
   return appOpen ? "open" : "closed";
 }
 
-// What Claude says in a bot's tabs, by the bot's name, while it's working or waiting for the
-// person. A bot is busy while it has either, and waiting wins, because it needs the person. A
-// Map, because a bot's name is the person's text, and in a plain object a name such as
+// What Claude says in the tabs a bot's runs opened, by the bot's file, while it's working or
+// waiting for the person in any of them. Waiting wins, because it needs the person. A Map,
+// because a file's name is the person's text, and in a plain object a name such as
 // "constructor" would find what every object has.
 export type Doing = "working" | "blocked";
 export type Activity = ReadonlyMap<string, Doing>;
 
-function activityOf(tabs: readonly Tab[]): Activity {
+function activityOf(tabs: readonly Tab[], runs: Runs): Activity {
   const activity = new Map<string, Doing>();
-  for (const { label, claude } of tabs) {
-    if (claude === "blocked" || (claude === "working" && !activity.has(label)))
-      activity.set(label, claude);
+  for (const [file, { tabs: own }] of Object.entries(runs)) {
+    const states = tabs.filter(({ id }) => own.includes(id)).map(({ claude }) => claude);
+    if (states.includes("blocked")) activity.set(file, "blocked");
+    else if (states.includes("working")) activity.set(file, "working");
   }
   return activity;
 }
 
-// The Bots session's tabs, with what Claude says in each of the bots'.
-function botTabs(run: Run, session: string, files: readonly BotFile[]) {
-  const names = files.flatMap((file) => (file.ok ? [file.bot.name] : []));
-  return readTabs(run, (label) => names.includes(label), session);
+// The Bots session's tabs, with what Claude says in each one the bots' runs opened.
+function botTabs(run: Run, session: string, runs: Runs) {
+  const own = new Set(Object.values(runs).flatMap(({ tabs }) => tabs));
+  return readTabs(run, ({ id }) => own.has(id), session);
 }
 
-// What Claude says in each bot's tabs, and nothing while there's no Bots session.
-export async function readActivity(run: Run, files: readonly BotFile[]): Promise<Activity> {
+// What Claude says in the tabs each bot's runs opened, and nothing while there's no Bots
+// session. The runs are read as saved, as another program may have started a bot since.
+export async function readActivity(run: Run, home: string): Promise<Activity> {
   const session = await findBotsSession(run);
-  return session ? activityOf(await botTabs(run, session, files)) : new Map();
+  if (!session) return new Map();
+  const runs = readRuns(home);
+  return activityOf(await botTabs(run, session, runs), runs);
 }
 
 // Claude says it's idle while it waits for your next message, and also before it starts on its
@@ -283,11 +316,15 @@ export async function readActivity(run: Run, files: readonly BotFile[]): Promise
 // say Claude has finished.
 const FINISHED: readonly (ClaudeState | null)[] = ["done", "error"];
 
-// The IDs of a bot's tabs where Claude has finished, apart from the one its new run opened and
-// the one you last looked at in the Bots session, which you may be reading.
-const finishedTabs = (tabs: readonly Tab[], name: string, keep: readonly (string | null)[]) =>
+// The IDs of the tabs the bot's runs opened where Claude has finished, apart from the one its
+// new run opened and the one you last looked at in the Bots session, which you may be reading.
+const finishedTabs = (
+  tabs: readonly Tab[],
+  own: readonly string[],
+  keep: readonly (string | null)[],
+) =>
   tabs
-    .filter(({ id, label }) => label === name && !keep.includes(id))
+    .filter(({ id }) => own.includes(id) && !keep.includes(id))
     .filter(({ claude }) => FINISHED.includes(claude))
     .map(({ id }) => id);
 
@@ -301,36 +338,70 @@ async function activeTab(run: Run, session: string) {
 
 // Each run opens a tab, so they'd pile up. The tabs are read once the new one is open, so one
 // you've gone back to meanwhile stays. Rex closes none of the tabs it's given when one has gone,
-// so each is closed on its own. The run has started whatever happens here.
-async function closeFinished(run: Run, session: string, name: string, opened: string) {
-  const close = (id: string) => rexWith(run)("window", "close", "-s", session, id).catch(() => {});
-  const tabs = await readTabs(run, (label) => label === name, session).catch(() => []);
+// so each is closed on its own. The bot forgets its tabs that have closed, by you or here. The
+// run has started whatever happens here, so when Rex can't be read, the runs stay as they are.
+async function closeFinished(
+  { run, home }: Computer,
+  { session, file, opened }: Readonly<{ session: string; file: string; opened: string }>,
+  runs: Runs,
+) {
+  const own = runs[file]?.tabs ?? [];
+  const close = (id: string) =>
+    rexWith(run)("window", "close", "-s", session, id).then(
+      () => id,
+      () => null,
+    );
+  const tabs = await readTabs(run, ({ id }) => own.includes(id), session).catch(() => null);
+  if (!tabs) return runs;
   const active = await activeTab(run, session).catch(() => null);
-  await Promise.all(finishedTabs(tabs, name, [opened, active]).map(close));
+  const closed = await Promise.all(finishedTabs(tabs, own, [opened, active]).map(close));
+  const open = tabs.map(({ id }) => id).filter((id) => !closed.includes(id));
+  const kept = keepOpenTabs(runs, file, open);
+  saveRuns(home, kept);
+  return kept;
 }
 
-// Opens the bot's tab, and closes its finished ones. session: the Bots session, or null.
-// asked: whether the user started the bot. saveRun: saves the run, once the tab is open. Gives
-// why the bot didn't start, or null. Rex is asked about its server first, at every start, since
-// a server too old for --env would start Claude without its PATH, and Rex may have restarted.
-// Rex may still open the tab after rex gives up on it, so then it throws NoAnswer and records
-// nothing, and the start's note stays, for the next start to count the run if the tab is there.
-// Before Rex is asked to open the tab, the bot can't have started, and NoAnswer says so.
+// session: the Bots session, or null. asked: whether the user started the bot. reuse: the bot's
+// own tab and the block Claude is in there, when the run continues in it, or null.
+type Where = Readonly<{
+  session: string | null;
+  asked: boolean;
+  reuse: Readonly<{ id: string; block: string }> | null;
+}>;
+
+// Starts the run, in the bot's own tab or a new one. Gives the ID of the tab it runs in, or null
+// when Rex doesn't say.
+async function startRun(computer: Computer, bot: Bot, { session, asked, reuse }: Where) {
+  if (!session || !reuse) return startBot(computer, bot, session, asked);
+  await continueBot(computer, bot, { session, block: reuse.block }, asked);
+  return reuse.id;
+}
+
+// Opens the bot's tab, or continues in its own one, and closes its finished ones. where: as Where
+// says. saveRun: saves the run with the tab it runs in, once the run has started, and gives the
+// runs it saved. Gives why the bot didn't start, or the runs. Rex is asked about its server
+// first, at every start, since a server too old for --env would start Claude without its PATH,
+// and Rex may have restarted. Rex may still open the tab after rex gives up on it, so then it
+// throws NoAnswer and records nothing, and the start's note stays, for the next start to count
+// the run if the tab is there. Before Rex is asked to open the tab, the bot can't have started,
+// and NoAnswer says so.
 async function open(
   computer: Computer,
-  bot: Bot,
-  { session, asked }: Readonly<{ session: string | null; asked: boolean }>,
-  saveRun: () => void,
-) {
+  { file, bot }: Readonly<{ file: string; bot: Bot }>,
+  where: Where,
+  saveRun: (tab: string | null) => Runs,
+): Promise<string | Readonly<{ runs: Runs }>> {
   let opening = false;
   try {
     const tooOld = await rexTooOld(computer.run);
     if (tooOld) return tooOld;
     opening = true;
-    const opened = await startBot(computer, bot, session, asked);
-    saveRun();
-    if (session && opened) await closeFinished(computer.run, session, bot.name, opened);
-    return null;
+    const opened = await startRun(computer, bot, where);
+    const runs = saveRun(opened);
+    const { session } = where;
+    if (!session || !opened) return { runs };
+    const tidy = closeFinished(computer, { session, file, opened }, runs).catch(() => runs);
+    return { runs: await tidy };
   } catch (e) {
     if (!(e instanceof NoAnswer)) return explain(e);
     const started = opening ? "may not have started" : "didn't start";

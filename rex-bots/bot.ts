@@ -6,6 +6,7 @@ import { nextRun } from "./schedule.ts";
 const NAME_ERROR = `"name" must be one line of text that doesn't start with "-".`;
 const SCHEDULE_ERROR = `"schedule" must be a cron schedule, such as "0 9 * * 1-5".`;
 const FOLDER_ERROR = `"folder" must start with / or ~/.`;
+const TAB_ERROR = `"tab" must be new or same.`;
 
 function scheduleProblem(schedule: string) {
   try {
@@ -18,6 +19,8 @@ function scheduleProblem(schedule: string) {
 // name: also the name of the bot's tab in Rex, which is how its last run is found again.
 // schedule: a cron schedule in the computer's own time zone.
 // folder: where Claude starts.
+// tab: new to give each run a tab of its own, which rex-bots closes once Claude has finished, or
+// same to keep one tab, where each run continues the conversation once the last has finished.
 const Bot = z
   .object({
     name: z
@@ -29,6 +32,7 @@ const Bot = z
       if (problem) context.addIssue(problem);
     }),
     folder: z.string(FOLDER_ERROR).regex(/^~?\//, FOLDER_ERROR),
+    tab: z.enum(["new", "same"], TAB_ERROR).default("new"),
     prompt: z.string().trim().min(1, "The bot needs a prompt below its settings."),
   })
   .readonly();

@@ -46,6 +46,7 @@ Read today.md and suggest what to do first. Don't change any files.
 - `name` is also the name of the bot's tab, so each bot needs its own.
 - `schedule` is a cron schedule in your time zone.
 - `folder` is where Claude starts, so that folder's `CLAUDE.md` and permissions apply.
+- `tab` is `new` or `same`, and `new` when it's left out. See [A new tab or the same tab](#a-new-tab-or-the-same-tab).
 - The rest is the prompt.
 
 **New bot** and **Edit** in the list open Claude to write the file with you. **Run now** starts a bot at once, so you can try it before its time comes. To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete the file.
@@ -65,12 +66,23 @@ rex-bots --version       # print its version
 
 ## When a bot runs
 
-At each scheduled time, the bot's prompt goes to Claude in a new tab. The tab opens in a Rex session named Bots, away from your other work.
+At each scheduled time, the bot's prompt goes to Claude in a Rex session named Bots, away from your other work: in a new tab, or in the bot's own tab when it has `tab: same`.
 
-Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude says it's done or has failed. This happens for **Run now** too. A tab where Claude is still working, waiting for you or idle stays open. Claude is idle while it waits for your next message, as when you've replied to a run. A tab without Claude in it stays open too, and so does the tab you last looked at in the Bots session.
+### A new tab or the same tab
+
+Each bot picks one. Each has a cost.
+
+- **`tab: new`**, the default. Each run has its own tab and a fresh Claude, so a bot starts at its time whatever its earlier runs are doing. Tabs would pile up, so rex-bots closes a bot's tabs once Claude in them has finished, as below. A tab where you're still talking to Claude stays open until you close it.
+- **`tab: same`**. The bot keeps one tab, and each run sends the prompt to the Claude already there, as the next message, starting with a line that says whether the schedule or you started it. Claude remembers earlier runs, which suits a bot that reports what changed since last time. But the conversation keeps growing, the next run's output takes the place of the last one's on screen, and what Claude saw before can steer what it does next. A run waits while the tab is in use: while Claude is working, waiting for you or idle, which it is while you might be typing to it. It starts once Claude says it's done or has failed, and once only, however many times came meanwhile. Until then, the bot's row says **Next: waits for its tab**, and **Run now** says why it won't start. If you close the tab, the next run opens a new one.
+
+### Tabs rex-bots closes
+
+rex-bots remembers each tab a bot's runs open, and manages only those. Once a run has started, it closes the bot's earlier tabs where Claude says it's done or has failed. This happens for **Run now** too. A tab where Claude is still working, waiting for you or idle stays open. Claude is idle while it waits for your next message, as when you've replied to a run. The tab you last looked at in the Bots session stays open too. rex-bots never closes a tab its runs didn't open, even one with the bot's name.
 
 - A run that came due with no Rex app open happens once, when one is open again.
-- A bot doesn't start again while its last run is still working or waiting for you. Until then, its row in the list says **Working** or **Waiting for you**. Claude takes a few seconds to start, so a bot doesn't start again within a minute of starting either, whether by its schedule, **Run now** or `rex-bots run`.
+- While any of a bot's tabs is working or waiting for you, its row in the list says **Working** or **Waiting for you**. Waiting wins, as it needs you.
+- A bot doesn't start again within a minute of starting, whether by its schedule, **Run now** or `rex-bots run`, so pressing **Run now** twice starts one run.
+- The first time Claude runs in a folder, it asks whether you trust that folder, and the run waits there until you answer. Once you have, runs in that folder start without asking.
 - A bot that needs your permission for a command waits in its tab until you answer. To let it run on its own, allow those commands in `.claude/settings.local.json` in the bot's folder.
 - When something stops bots from starting, such as a bot that didn't start, the list says what's wrong and Rex marks the list's tab. If a bot can't start and the list isn't open, rex-bots opens it in the Bots session without taking you there. It does this once for each reason, so bots that keep failing the same way don't open it again after you close it. If the list can't open, the next start that fails tries again.
 

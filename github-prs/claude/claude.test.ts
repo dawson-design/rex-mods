@@ -26,7 +26,7 @@ describe("Revise", () => {
 
 describe("returning to Claude", () => {
   const tabs = (...labels: string[]) =>
-    labels.map((label) => ({ id: `tab ${label}`, label, claude: null }));
+    labels.map((label) => ({ id: `tab ${label}`, label, claude: null, block: null }));
 
   it("finds the PR's tab", () => {
     expect(findTab(tabs("PRs", tabName(toReview)), toReview)?.id).toBe("tab Review api#12");

@@ -8,6 +8,9 @@ import type { BotFile } from "./bot.ts";
 // error: why the bot's last start failed, or null. A file from before this was kept has none.
 // shown: whether you've been shown why, in the list or by rex-bots run, so the background program
 // doesn't open the list for it again. A file from before this was kept has none.
+// tabs: the IDs of the Rex tabs the bot's runs opened that are still open, oldest first. Only
+// these are the bot's: rex-bots reads and closes no other tab. A file from before this was kept
+// has none, so tabs opened before are left as they are.
 const Run = z
   .object({
     schedule: z.string(),
@@ -15,6 +18,7 @@ const Run = z
     lastRun: z.iso.datetime().nullable(),
     error: z.string().nullable().default(null),
     shown: z.boolean().default(false),
+    tabs: z.array(z.string()).readonly().default([]),
   })
   .readonly();
 type Run = z.infer<typeof Run>;
@@ -40,6 +44,7 @@ function trackRun(file: BotFile, run: Run | undefined, now: Date): Run | undefin
     lastRun: run?.lastRun ?? null,
     error: run?.error ?? null,
     shown: run?.shown ?? false,
+    tabs: run?.tabs ?? [],
   };
   return { schedule, since: now.toISOString(), ...kept };
 }
@@ -53,12 +58,37 @@ export function recordRun(runs: Runs, file: string, now: Date): Runs {
   return { ...runs, [file]: { ...run, since: at, lastRun: at, error: null, shown: false } };
 }
 
-// Claude takes a while to start, and until it starts on the prompt its tab doesn't say it's
-// busy, so a bot that started less than this long ago counts as busy.
+/**
+ * Records a tab the bot in this file opened, so it's the bot's to read and close.
+ * @param runs the runs.
+ * @param file the bot's file.
+ * @param tab the tab's ID.
+ * @returns the runs, with the tab last among the bot's. Runs without the file are given back.
+ */
+export function recordTab(runs: Runs, file: string, tab: string): Runs {
+  const run = runs[file];
+  if (!run || run.tabs.includes(tab)) return runs;
+  return { ...runs, [file]: { ...run, tabs: [...run.tabs, tab] } };
+}
+
+/**
+ * Keeps only those of the bot's tabs that are still open.
+ * @param runs the runs.
+ * @param file the bot's file.
+ * @param open the IDs of the tabs that are open.
+ * @returns the runs, without the bot's tabs that have closed.
+ */
+export function keepOpenTabs(runs: Runs, file: string, open: readonly string[]): Runs {
+  const run = runs[file];
+  if (!run) return runs;
+  return { ...runs, [file]: { ...run, tabs: run.tabs.filter((tab) => open.includes(tab)) } };
+}
+
+// A bot doesn't start twice within this long, as when Run now is pressed twice.
 const STARTING_MS = 60_000;
 
 /**
- * Whether a bot started too recently for its tab to say if it's still running.
+ * Whether a bot started too recently to start again.
  * @param run the bot's run, if it has one.
  * @param now the time now.
  * @returns true when the bot started less than a minute ago. A start that failed doesn't count.
@@ -113,12 +143,18 @@ export const recordShown = (runs: Runs, error: string) => markShown(runs, error,
 export const forgetShown = (runs: Runs, error: string | null) =>
   error === null ? runs : markShown(runs, error, false);
 
-// The next bot to start, or null. busy: the names of bots whose last run hasn't finished, or
-// has only just started.
-export function dueBot(files: readonly BotFile[], runs: Runs, busy: readonly string[], now: Date) {
-  const ready = files.filter((file) => file.ok);
+// The next bot to start, or null. A bot that has a tab for each run starts whatever its earlier
+// runs are doing, unless it started less than a minute ago. held: the files of the bots that keep
+// one tab, whose tab is in use, so they wait for it, and run once it's free.
+export function dueBot(
+  files: readonly BotFile[],
+  runs: Runs,
+  now: Date,
+  held: readonly string[] = [],
+) {
+  const ready = files.filter((file) => file.ok).filter(({ file }) => !held.includes(file));
   const due = ready.find(
-    ({ file, bot }) => !busy.includes(bot.name) && isDue(bot.schedule, runs[file], now),
+    ({ file, bot }) => !justStarted(runs[file], now) && isDue(bot.schedule, runs[file], now),
   );
   return due ?? null;
 }

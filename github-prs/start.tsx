@@ -52,7 +52,7 @@ function servicesFor(host: string, options: Options): Services {
   const { run = runProgram, follow = followRex, checkouts, claude, home } = options;
   return {
     loadFeed: () => loadFeed(run, host),
-    readTabs: () => readTabs(run, isClaudeTab),
+    readTabs: () => readTabs(run, ({ label }) => isClaudeTab(label)),
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
     openClaude: (item, starts) => openClaude({ run, host, checkouts, claude }, item, starts),

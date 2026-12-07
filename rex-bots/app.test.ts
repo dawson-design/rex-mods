@@ -215,11 +215,18 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
   if (command.startsWith("rex new Bots ")) {
     if (rex.slowToMake) await Bun.sleep(20);
     [rex.session, rex.tabs, rex.closed] = [true, { [argv[4] ?? ""]: [rex.opens ?? null] }, []];
+    const window_id = `window:${argv[4] ?? ""}:0`;
+    const made = {
+      session_id: botsId(),
+      initial_windows: [{ window_id, block_ids: [], revision: 1 }],
+    };
+    if (argv.includes("--json")) return ok(made);
   }
   if (command.startsWith("rex window new ") && command.includes(` -s ${botsId()} `)) {
     return openTab(argv[3] ?? "", argv.includes("--json"));
   }
   if (command.startsWith("rex window close ")) return closeTabs(argv.slice(3));
+  if (argv[1] === "send") return sendTo(argv.slice(2));
   if (command === "rex config reload") {
     if (rex.reloadsLeft === 0 && rex.reloadError !== undefined)
       return {
@@ -306,12 +313,39 @@ function closeTabs(args: readonly string[]) {
   return { code: 0, stdout: "", stderr: "" };
 }
 
+// What was sent to a terminal in the Bots session and submitted, as `rex send -s SESSION -b
+// BLOCK --submit TEXT`, by block. In a Rex terminal, rex finds another session's block only when
+// told which.
+let sent: { block: string; text: string }[] = [];
+function sendTo(args: readonly string[]) {
+  const [scope, session, b, block, submit, text] = args;
+  const found = scope === "-s" && session === botsId() && b === "-b" && submit === "--submit";
+  if (!found || !block || text === undefined)
+    return { code: 3, stdout: "", stderr: `Error: block target "${block}" not found` };
+  sent.push({ block, text });
+  return { code: 0, stdout: "", stderr: "" };
+}
+
 const inHome = (path: string) => join(home, path);
 const read = (path: string) => readFileSync(inHome(path), "utf8");
 const writeBot = (file: string, text: string) =>
   writeFileSync(inHome(`.config/rex-bots/${file}`), text);
 const bot = (name: string, schedule = "0 9 * * 1-5") =>
   `---\nname: ${name}\nschedule: "${schedule}"\nfolder: ~/work\n---\nCheck my PRs.\n`;
+
+// The bot in this file opened the tabs named label in the Bots session, as if its runs had
+// recorded them. Only those are the bot's to read and close.
+// count: how many, when not those the Bots session has now.
+function ownTabs(
+  file: string,
+  label: string,
+  count = rex.tabs[label] === undefined ? 0 : [rex.tabs[label]].flat().length,
+) {
+  const path = inHome(".local/state/rex-bots/runs.json");
+  const runs = JSON.parse(readFileSync(path, "utf8"));
+  const tabs = Array.from({ length: count }, (_, at) => `window:${label}:${at}`);
+  writeFileSync(path, JSON.stringify({ ...runs, [file]: { ...runs[file], tabs } }));
+}
 
 // session: the session whose events to follow, or null for the server's own.
 const follow =
@@ -483,6 +517,7 @@ beforeEach(async () => {
     100,
   ];
   writeBot("github.md", bot("Check GitHub"));
+  sent = [];
   await open();
 });
 afterEach(() => {
@@ -536,14 +571,18 @@ describe("a bot", () => {
     expect(started()).toEqual([]);
   });
 
-  it.each(["working", "blocked"])("waits while its last run is %s", async (state) => {
-    rex.tabs = { "Check GitHub": state };
-    await checkAt(at(4, 9));
-    expect(started()).toEqual([]);
-    rex.tabs = { "Check GitHub": "done" };
-    await checkAt(at(4, 10));
-    expect(started()).toEqual(["Check GitHub"]);
-  });
+  it.each(["working", "blocked"])(
+    "starts in a new tab while an earlier run is %s, and keeps that tab",
+    async (state) => {
+      rex.tabs = { "Check GitHub": state };
+      ownTabs("github.md", "Check GitHub");
+      await checkAt(at(4, 9));
+      expect(started()).toEqual(["Check GitHub"]);
+      expect(rex.closed).toEqual([]);
+      const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+      expect(runs["github.md"].tabs).toEqual(["window:Check GitHub:0", "window:Check GitHub:1"]);
+    },
+  );
 
   it("finishes starting when the list closes in the middle, before the list's program ends", async () => {
     screen.renderer.destroy();
@@ -628,6 +667,7 @@ describe("a bot", () => {
     ["what Claude says in the bot's tab", "rex block call"],
   ])("doesn't start while Rex doesn't say %s, and says so", async (_what, command) => {
     rex.tabs = { "Check GitHub": "working" };
+    ownTabs("github.md", "Check GitHub");
     [rex.stuck, rex.hangs] = [Promise.withResolvers(), command];
     void checkAt(at(4, 9));
     await settle(); // Rex is asked
@@ -652,6 +692,7 @@ describe("a bot", () => {
     expect(await frame()).toContain("Check GitHub started less than a minute ago.");
     const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
     expect(runs["github.md"]).toMatchObject({ lastRun: at(4, 9).toISOString(), error: null });
+    expect(runs["github.md"].tabs).toEqual(["window:Check GitHub:0"]); // found by its name
   });
 
   it("lets the list's program end when Rex doesn't answer as it starts", async () => {
@@ -702,11 +743,12 @@ describe("Run now", () => {
     expect(started()).toEqual(["Check GitHub"]);
   });
 
-  it("waits like the schedule does while the bot's last run hasn't finished, and says so", async () => {
+  it("opens a new tab like the schedule does while the bot's last run hasn't finished", async () => {
     rex.tabs = { "Check GitHub": "working" };
+    ownTabs("github.md", "Check GitHub");
     await click("Run now");
-    expect(started()).toEqual([]);
-    expect(await frame()).toContain("Check GitHub's last run is still working or waiting for you.");
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([]);
   });
 
   it("says why when the bot can't start", async () => {
@@ -801,6 +843,7 @@ describe("a bot's new run", () => {
 
   it("closes the bot's earlier tabs where Claude has finished, once its new tab is open", async () => {
     rex.tabs = { "Check GitHub": ["done", "error", "done"] };
+    ownTabs("github.md", "Check GitHub");
     rex.opens = "idle"; // Claude in the new tab can say so before it starts on the prompt
     await checkAt(at(4, 9));
     expect(started()).toEqual(["Check GitHub"]);
@@ -813,6 +856,7 @@ describe("a bot's new run", () => {
   // prompt, so an idle tab may be one you're using or a run that has only just started.
   it("leaves a tab where Claude is idle", async () => {
     rex.tabs = { "Check GitHub": ["done", "idle"] };
+    ownTabs("github.md", "Check GitHub");
     await checkAt(at(4, 9));
     expect(started()).toEqual(["Check GitHub"]);
     expect(rex.closed).toEqual([tab(0)]);
@@ -820,6 +864,7 @@ describe("a bot's new run", () => {
 
   it("leaves the tab you last looked at in the Bots session, even when Claude has finished", async () => {
     rex.tabs = { "Check GitHub": ["done", "done"] };
+    ownTabs("github.md", "Check GitHub");
     rex.active = tab(1);
     await checkAt(at(4, 9));
     expect(started()).toEqual(["Check GitHub"]);
@@ -829,6 +874,7 @@ describe("a bot's new run", () => {
   it("leaves tabs where Claude is busy or isn't there, and other bots' tabs", async () => {
     writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
     rex.tabs = { "Check GitHub": ["done", "done", null, LIST, "done"], Inbox: "done", Bots: LIST };
+    ownTabs("github.md", "Check GitHub");
     // While the new tab opens, you answer Claude in two of the earlier ones.
     rex.whileOpening = { ...rex.tabs, "Check GitHub": ["working", "blocked", null, LIST, "done"] };
     await checkAt(at(4, 9));
@@ -838,6 +884,7 @@ describe("a bot's new run", () => {
 
   it("closes nothing when it can't start", async () => {
     rex.tabs = { "Check GitHub": "done" };
+    ownTabs("github.md", "Check GitHub");
     rex.error = "no such folder";
     await checkAt(at(4, 9));
     expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
@@ -846,6 +893,7 @@ describe("a bot's new run", () => {
 
   it("still counts as started when a tab can't be closed, and closes the rest", async () => {
     rex.tabs = { "Check GitHub": ["done", "done"] };
+    ownTabs("github.md", "Check GitHub");
     rex.cantClose = tab(0);
     await checkAt(at(4, 9));
     expect(closes().some((argv) => argv.includes(tab(0)))).toBe(true);
@@ -868,9 +916,127 @@ describe("a bot's new run", () => {
     ],
   ])("closes them the same way when it starts %s", async (_how, startIt) => {
     rex.tabs = { "Check GitHub": ["done", null] };
+    ownTabs("github.md", "Check GitHub");
     await startIt();
     expect(started()).toEqual(["Check GitHub"]);
     expect(rex.closed).toEqual([tab(0)]);
+  });
+
+  // Tabs from before rex-bots recorded its runs' tabs, or that you named after the bot yourself.
+  it("leaves a finished tab with the bot's name that its runs didn't open", async () => {
+    rex.tabs = { "Check GitHub": ["done", "done"] };
+    ownTabs("github.md", "Check GitHub");
+    rex.tabs = { "Check GitHub": ["done", "done", "done"] }; // you open one and name it so
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([tab(0), tab(1)]);
+  });
+
+  it("forgets the tabs it closed and those you closed, and keeps the rest", async () => {
+    rex.tabs = { "Check GitHub": ["done", "working", "done"] };
+    ownTabs("github.md", "Check GitHub");
+    rex.closed = [tab(2)]; // you closed it
+    await checkAt(at(4, 9));
+    expect(rex.closed).toEqual([tab(2), tab(0)]);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"].tabs).toEqual([tab(1), tab(3)]);
+  });
+
+  it("records the tab it opens when it makes the Bots session", async () => {
+    rex.session = false;
+    await checkAt(at(4, 9));
+    expect(calls.some(([, verb, label]) => verb === "new" && label === "Bots")).toBe(true);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"].tabs).toEqual([tab(0)]);
+  });
+});
+
+describe("a bot that keeps one tab", () => {
+  const SAME = `---\nname: Check GitHub\nschedule: "0 9 * * 1-5"\nfolder: ~/work\ntab: same\n---\nCheck my PRs.\n`;
+  const tab = (at: number) => `window:Check GitHub:${at}`;
+  const runs = () => JSON.parse(read(".local/state/rex-bots/runs.json"));
+  beforeEach(async () => {
+    writeBot("github.md", SAME);
+    await checkAt(at(4, 8, 1));
+  });
+
+  it("opens its tab at its first run", async () => {
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(runs()["github.md"].tabs).toEqual([tab(0)]);
+  });
+
+  it.each([
+    ["done", "on your schedule", () => checkAt(at(7, 9))],
+    ["error", "on your schedule", () => checkAt(at(7, 9))],
+    ["done", "by hand", () => click("Run now")],
+  ])(
+    "continues the conversation in its tab once Claude there says %s, started %s",
+    async (state, how, startIt) => {
+      rex.tabs = { "Check GitHub": state };
+      ownTabs("github.md", "Check GitHub");
+      calls = [];
+      await startIt();
+      expect(started()).toEqual([]);
+      expect(rex.closed).toEqual([]);
+      const who =
+        how === "by hand"
+          ? "The user started this run by hand."
+          : "rex-bots started this run on your schedule.";
+      expect(sent).toEqual([{ block: "Check GitHub:0", text: `${who}\n\nCheck my PRs.` }]);
+      expect(runs()["github.md"]).toMatchObject({ error: null, tabs: [tab(0)] });
+    },
+  );
+
+  it.each([
+    ["working", "working"],
+    ["waiting for you", "blocked"],
+    ["idle", "idle"],
+    ["nothing yet", null],
+  ] as const)(
+    "waits while Claude in its tab says %s, then runs once it's done",
+    async (_what, state) => {
+      rex.tabs = { "Check GitHub": state };
+      ownTabs("github.md", "Check GitHub");
+      await checkAt(at(4, 9));
+      await checkAt(at(7, 9)); // another time comes and goes
+      expect([started(), sent]).toEqual([[], []]);
+      expect(await frame()).toContain("Next: waits for its tab");
+      rex.tabs = { "Check GitHub": "done" };
+      await checkAt(at(7, 9, 30));
+      expect(sent).toHaveLength(1);
+      await checkAt(at(7, 10));
+      expect(sent).toHaveLength(1);
+    },
+  );
+
+  it("says why Run now waits while its tab is in use", async () => {
+    rex.tabs = { "Check GitHub": "working" };
+    ownTabs("github.md", "Check GitHub");
+    await click("Run now");
+    expect([started(), sent]).toEqual([[], []]);
+    expect(await frame()).toContain(
+      "Check GitHub's tab is still in use, so it runs when Claude there finishes.",
+    );
+  });
+
+  it("opens a new tab when you've closed its tab", async () => {
+    rex.tabs = { "Check GitHub": "done" };
+    ownTabs("github.md", "Check GitHub");
+    rex.closed = [tab(0)];
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(sent).toEqual([]);
+    expect(runs()["github.md"].tabs).toEqual([tab(1)]);
+  });
+
+  it("keeps its newest tab, and closes the rest once finished, when it had one for each run", async () => {
+    rex.tabs = { "Check GitHub": ["done", "done"] };
+    ownTabs("github.md", "Check GitHub");
+    await checkAt(at(4, 9));
+    expect(sent.map(({ block }) => block)).toEqual(["Check GitHub:1"]);
+    expect(rex.closed).toEqual([tab(0)]);
+    expect(runs()["github.md"].tabs).toEqual([tab(1)]);
   });
 });
 
@@ -1564,6 +1730,7 @@ describe("the example bot", () => {
 
 describe("a bot's row", () => {
   const BUSY = /Working|Waiting for you/;
+  beforeEach(() => ownTabs("github.md", "Check GitHub", 3));
 
   it("says when its last run is working or waiting for you, as soon as Claude says so", async () => {
     await claudeSays({ "Check GitHub": "working" });
@@ -1593,11 +1760,11 @@ describe("a bot's row", () => {
       await checkAt(at(4, 8, 1));
       expect(await frame()).toContain(name);
       expect(await frame()).not.toMatch(BUSY);
+      ownTabs("github.md", name, 1);
       await claudeSays({ [name]: "working" });
       expect(await frame()).toContain("Working");
       await click("Run now");
-      expect(started()).toEqual([]);
-      expect(await frame()).toContain(`${name}'s last run is still working or waiting for you.`);
+      expect(started()).toEqual([name]);
     },
   );
 
@@ -2783,6 +2950,7 @@ describe("rex-bots run", () => {
 
   it("starts the bot in that file as Run now does, and closes its finished tabs", async () => {
     rex.tabs = { "Check GitHub": ["done", null] };
+    ownTabs("github.md", "Check GitHub");
     calls = [];
     expect(await command("run", "github.md")).toEqual({ text: "", code: 0 });
     expect(started()).toEqual(["Check GitHub"]);
@@ -2801,14 +2969,13 @@ describe("rex-bots run", () => {
     ]);
   });
 
-  it.each(["working", "blocked"])("refuses while the bot's last run is %s", async (state) => {
+  it.each(["working", "blocked"])("starts while the bot's last run is %s", async (state) => {
     rex.tabs = { "Check GitHub": state };
+    ownTabs("github.md", "Check GitHub");
     calls = [];
-    expect(await command("run", "github.md")).toEqual({
-      text: "Check GitHub's last run is still working or waiting for you.",
-      code: 1,
-    });
-    expect(started()).toEqual([]);
+    expect(await command("run", "github.md")).toEqual({ text: "", code: 0 });
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([]);
   });
 
   it.each([
