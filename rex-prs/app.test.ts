@@ -1636,7 +1636,7 @@ describe("the list's file in Rex's config", () => {
 
   it("is put back as it was when Rex can't reload with the new one, and tried again next time", async () => {
     asAdded(OLD);
-    rex.error = `error: rex-prs.lua:64: action "github_prs" is already defined`;
+    rex.error = `error: rex-prs.lua:64: action "rex_prs" is already defined`;
     await reopen({ addable: true });
     expect(await frame()).toContain("rex-prs.lua in Rex's config wasn't updated. Rex: error:");
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
@@ -1650,12 +1650,12 @@ describe("the list's file in Rex's config", () => {
     asAdded(OLD);
     rex.error = [
       `warning init.lua:3: rex.set: this version of Rex does not know the setting "x", so this line has no effect`,
-      `error rex-prs.lua:64: action "github_prs" is already defined`,
+      `error rex-prs.lua:64: action "rex_prs" is already defined`,
     ].join("\n");
     await reopen({ addable: true });
     const shown = flat(await frame());
     expect(shown).toContain(
-      flat(`wasn't updated. Rex: error rex-prs.lua:64: action "github_prs" is already defined`),
+      flat(`wasn't updated. Rex: error rex-prs.lua:64: action "rex_prs" is already defined`),
     );
     expect(shown).not.toContain(flat("the configuration has errors"));
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
@@ -1664,12 +1664,12 @@ describe("the list's file in Rex's config", () => {
   // As a list that gives Rex a time limit does, so a reload Rex doesn't answer throws.
   it("says why Rex can't reload with the new one, even when Rex doesn't answer as the old one goes back", async () => {
     asAdded(OLD);
-    rex.error = `error rex-prs.lua:64: action "github_prs" is already defined`;
+    rex.error = `error rex-prs.lua:64: action "rex_prs" is already defined`;
     rex.reloadsAnswered = 1;
     await reopen({ addable: true, given: giveUpAfter(5_000, run) });
     const shown = flat(await frame());
     expect(shown).toContain(
-      flat(`wasn't updated. Rex: error rex-prs.lua:64: action "github_prs" is already defined`),
+      flat(`wasn't updated. Rex: error rex-prs.lua:64: action "rex_prs" is already defined`),
     );
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
   });

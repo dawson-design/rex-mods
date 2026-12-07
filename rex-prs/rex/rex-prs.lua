@@ -73,7 +73,7 @@ local function open_list(session_id)
 end
 
 rex.action{
-  name = "github_prs",
+  name = "rex_prs",
   title = LABEL,
   description = "Go to your list of GitHub PRs, or open it",
   keywords = "pull requests reviews",

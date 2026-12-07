@@ -21,7 +21,7 @@ Up to 1.0.0, rex-prs was called github-prs. `brew upgrade` moves you from one to
 - Its settings and the PRs you've seen and acked move from `~/.config/github-prs` and `~/.local/state/github-prs` to the rex-prs folders below. If you already have rex-prs folders, the old ones stay where they are.
 - If you'd added github-prs to Rex, Rex's `init.lua` loads `rex-prs` in place of `github-prs`, and `rex-prs.lua` takes the place of `github-prs.lua`. If you'd changed `github-prs.lua`, it's kept as `github-prs.lua.bak`. If Rex can't load the change, everything is put back, and the list says why.
 
-A tab that was running github-prs when Rex restarts finds that command gone. Close it, and open **GitHub PRs** from the command palette.
+The palette entry is still **GitHub PRs**, but its action is now named `rex_prs`, not `github_prs`, so change any key binding or `rex do` that names the old one. A tab that was running github-prs when Rex restarts finds that command gone. Close it, and open **GitHub PRs** from the command palette.
 
 ## Use it
 
