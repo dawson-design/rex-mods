@@ -107,7 +107,7 @@ type Asked = Exclude<Command, { kind: "open" | "background" }>;
 async function newBot(computer: Computer, what: string | null, installed: boolean, warn: Warn) {
   const why = installed ? whySkillNotWritten(computer.home) : null;
   await askForBot(computer, makeBotsFolder(computer.home), what);
-  void why;
+  if (why) warn(why);
 }
 
 // Null once the skill is written.
