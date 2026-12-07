@@ -1,6 +1,6 @@
 // The list of bots.
 
-import { useKeyboard } from "@opentui/solid";
+import { useKeyboard, useRenderer } from "@opentui/solid";
 import { type Accessor, For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
@@ -16,6 +16,7 @@ export function BotsPage(props: { list: List }) {
   const { list } = props;
   const files = () => list.checked()?.files ?? [];
   useOfferKeys(list);
+  useQuitKey();
   return (
     <box width="100%" height="100%" alignItems="center" backgroundColor={COLOR.background}>
       <box width="100%" maxWidth={124} flexGrow={1} padding={1}>
@@ -111,6 +112,16 @@ const Header = (props: { list: List }) => (
     />
   </Across>
 );
+
+// q closes the list, as Ctrl-C does. A bot it's starting still finishes starting.
+function useQuitKey() {
+  const renderer = useRenderer();
+  useKeyboard((event) => {
+    if (event.name !== "q" || event.ctrl || event.meta || event.option) return;
+    event.preventDefault();
+    renderer.destroy();
+  });
+}
 
 // The keys answer the question only while it's asked.
 function useOfferKeys(list: List) {
