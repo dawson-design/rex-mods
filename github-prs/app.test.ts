@@ -373,6 +373,16 @@ describe("the lists", () => {
     for (const hint of HINTS) expect(shown).toContain(hint);
   });
 
+  it("name every key in an 80-column pane while an error shows, and the error whole", async () => {
+    const error = `Post "https://${HOST}/api/graphql": dial tcp: lookup ${HOST}: no such host`;
+    github.error = error;
+    await click("Refresh");
+    screen.resize(80, 30);
+    const shown = (await footer()).join("\n");
+    expect(shown.replace(/\s/g, "")).toContain(`Refresh failed: ${error}`.replace(/\s/g, ""));
+    for (const hint of HINTS) expect(shown).toContain(hint);
+  });
+
   it("name every key on the same line as the time in a wide pane", async () => {
     write(inHome(".config/github-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
     await reopen(); // with one account, so there's no account to switch to
