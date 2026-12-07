@@ -7,9 +7,11 @@ import { type Answer, answerFlags } from "../shared/usage.ts";
 import { VERSION } from "../shared/version.ts";
 import { type Computer, runBot, whyNotStarted } from "./check.ts";
 import { askForBot } from "./claude.ts";
-import { makeBotsFolder, readBots } from "./files.ts";
+import { installSkill, makeBotsFolder, readBots } from "./files.ts";
 import { scheduleShown } from "./words.ts";
 
+// What --help prints, and what goes to stderr with exit 2 for arguments rex-bots doesn't know.
+// A test pins every line, so a change to it is seen.
 export const USAGE = `rex-bots                open the list
 rex-bots background     start bots without the list
 rex-bots list           print the bots as JSON, for Rex's picker:
@@ -34,19 +36,38 @@ export type Command = Readonly<
   | { kind: "answer"; answer: Answer }
 >;
 
+// A flag where FILE goes, such as --help.
+const isFlag = (arg: string | undefined) => arg !== undefined && /^--?[A-Za-z][\w-]*$/.test(arg);
+
+// WHAT is your own words, which Rex's palette passes as one and may start with a dash, so only
+// the flags rex-bots answers count where it goes.
+const isOwnFlag = (arg: string | undefined) =>
+  arg !== undefined && ["--help", "-h", "--version"].includes(arg);
+
+/**
+ * Reads what rex-bots was asked to do from its arguments.
+ * @param args the arguments after the program's name.
+ * @returns open for none; background or list alone; run with one FILE; new with any words of
+ * WHAT, or none; and otherwise answer, with what to print and exit with: the usage and 0 for
+ * --help or -h, also after new or run, the version and 0 for --version, and the usage and 2 for
+ * anything else, such as a flag where FILE goes. After new, only --help, -h and --version are
+ * flags, and other words that start with a dash are WHAT.
+ */
 export function readCommand(args: readonly string[]): Command {
   const [name, ...rest] = args;
   if (name === undefined) return { kind: "open" };
+  if ((name === "new" && isOwnFlag(rest[0])) || (name === "run" && isFlag(rest[0]))) {
+    return { kind: "answer", answer: answerFlags("rex-bots", USAGE, rest) ?? usageError };
+  }
   if (name === "new") return { kind: "new", what: rest.join(" ").trim() || null };
   if (name === "run" && rest[0] !== undefined && rest.length === 1) {
     return { kind: "run", file: rest[0] };
   }
   if ((name === "list" || name === "background") && rest.length === 0) return { kind: name };
-  return {
-    kind: "answer",
-    answer: answerFlags("rex-bots", USAGE, args) ?? { text: USAGE, code: 2 },
-  };
+  return { kind: "answer", answer: answerFlags("rex-bots", USAGE, args) ?? usageError };
 }
+
+const usageError = { text: USAGE, code: 2 };
 
 // Rex's picker shows each bot's schedule as the bot's row in the list does.
 function listBots(home: string) {
@@ -58,32 +79,52 @@ function listBots(home: string) {
   return JSON.stringify(bots);
 }
 
-// file is only ever compared with the names of the bots' files, so it can't lead anywhere else.
 async function runFile(computer: Computer, file: string) {
   const checked = await runBot(computer, file);
   const found = checked.files.find((botFile) => botFile.file === file);
-  if (!found) throw new Failure(`There's no bot in ${file}.`);
-  if (!found.ok) throw new Failure(`${file} has a mistake: ${found.error}`);
-  const why = checked.failed ? whyNotStarted(checked, found) : null;
+  const why = checked.failed && found ? whyNotStarted(checked, found) : null;
   if (why) throw new Failure(why);
 }
 
-async function act(computer: Computer, command: Exclude<Command, { kind: "open" | "background" }>) {
+type Asked = Exclude<Command, { kind: "open" | "background" }>;
+
+// Claude is told to use the skill, and an upgrade can change it, so the installed program writes
+// it first, as the list does when it starts. Claude still opens when it can't be written, as it
+// can help with the skill that's there, or without one, and the list says why when it starts.
+async function act(computer: Computer, command: Asked, installed: boolean) {
   if (command.kind === "answer") return command.answer;
   if (command.kind === "list") return { text: listBots(computer.home), code: 0 };
   if (command.kind === "run") await runFile(computer, command.file);
-  else await askForBot(computer, makeBotsFolder(computer.home), command.what);
+  else {
+    if (installed) tryToInstallSkill(computer.home);
+    await askForBot(computer, makeBotsFolder(computer.home), command.what);
+  }
   return { text: "", code: 0 };
 }
 
-// What to print, and the code to exit with. Nothing is printed when a bot or Claude starts. A
-// reason is one line, for Rex to show.
+function tryToInstallSkill(home: string) {
+  try {
+    installSkill(home);
+  } catch {}
+}
+
+/**
+ * Carries out a command that doesn't open the list, for a person in a terminal or for Rex's
+ * command palette.
+ * @param computer where the bots are, and how to reach Rex and Claude.
+ * @param command what readCommand read.
+ * @param installed whether this is the installed program, which writes the skill. One run from
+ * source doesn't.
+ * @returns what to print, and the code to exit with. Nothing is printed when a bot or Claude
+ * starts. A reason is one line, for Rex to show, with code 1.
+ */
 export async function carryOut(
   computer: Computer,
-  command: Exclude<Command, { kind: "open" | "background" }>,
+  command: Asked,
+  installed = false,
 ): Promise<Answer> {
   try {
-    return await act(computer, command);
+    return await act(computer, command, installed);
   } catch (e) {
     return { text: explain(e).replace(/\s*\n\s*/g, " "), code: 1 };
   }

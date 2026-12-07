@@ -118,10 +118,18 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     }
   }
 
+  // The question goes while Rex adds the list, so a second answer, as from a key held down,
+  // doesn't add it again. It comes back if adding fails.
   async function add() {
-    await addon?.add();
+    if (!addon || !offering()) return;
+    setOffering(false);
+    try {
+      await addon.add();
+    } catch (e) {
+      setOffering(true);
+      throw e;
+    }
     batch(() => {
-      setOffering(false);
       setAdded(true);
       setRunning(true); // Rex has just started it, and the next check finds out if it didn't
     });
@@ -133,11 +141,11 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   async function load() {
     setTooOld(await rexTooOld(computer.run));
     if (!addon) return;
-    const isAdded = await addon.isAdded();
-    setOffering(!isAdded);
-    setAdded(isAdded);
+    const state = await addon.state();
+    setOffering(state === "not added");
+    setAdded(state === "added");
     installSkill(home);
-    if (isAdded) await update(addon);
+    if (state === "added") await update(addon);
   }
 
   // Rex was told to start bots, but the program that does it isn't there.
@@ -158,7 +166,8 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     running,
     activity,
     problem,
-    error: () => errors().click ?? problem(),
+    // What the list says above the bots: each bot's row says why it didn't start, so not that.
+    error: () => errors().click ?? tooOld() ?? errors().check ?? stopped(),
     check,
     finished: () => turn, // once the check or Run now that's going on is done
     lookAtTabs,

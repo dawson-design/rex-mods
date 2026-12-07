@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { type ClaudeState, readTabs, type Tab } from "../shared/claude/tabs.ts";
 import { explain, Failure, giveUpAfter, NoAnswer, type Run, readJson } from "../shared/program.ts";
-import { rexWith } from "../shared/rex/command.ts";
+import { rexTooOld, rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
 import {
@@ -16,8 +16,17 @@ import {
   readRuns,
   saveRuns,
 } from "./files.ts";
-import { dueBot, justStarted, type Runs, recordError, recordRun, trackRuns } from "./schedule.ts";
+import {
+  dueBot,
+  isShown,
+  justStarted,
+  type Runs,
+  recordError,
+  recordRun,
+  trackRuns,
+} from "./schedule.ts";
 
+// How to reach Rex and Claude, the home folder the bots and their runs are in, and the clock.
 export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
 
 // "open" when a Rex app is there to show a bot, "closed" when none is, and "stopped" when Rex's
@@ -26,6 +35,7 @@ export type RexState = "open" | "closed" | "stopped";
 
 // activity: what Claude said in each bot's tabs before any bot started.
 // failed: whether this check tried to start a bot and couldn't.
+// unshown: why it couldn't, when you haven't been shown that reason, or null.
 export type Checked = Readonly<{
   at: Date;
   files: readonly BotFile[];
@@ -33,13 +43,21 @@ export type Checked = Readonly<{
   rex: RexState;
   activity: Activity;
   failed: boolean;
+  unshown: string | null;
 }>;
 
-// Starts a bot that's due.
-export const checkBots = (computer: Computer) => check(computer, null);
+/**
+ * Starts a bot that's due.
+ * @param computer where the bots are, and how to reach Rex and Claude.
+ * @param shows whether this program shows you why a bot didn't start, as the list does. The
+ * background program doesn't, so it opens the list for a reason you haven't been shown.
+ * @returns what the check found.
+ */
+export const checkBots = (computer: Computer, shows = true) => check(computer, null, shows);
 
-// Starts the bot in this file now, whatever its schedule, because the person asked.
-export const runBot = (computer: Computer, file: string) => check(computer, file);
+// Starts the bot in this file now, whatever its schedule, because the person asked. The list
+// and rex-bots run each show why it didn't start.
+export const runBot = (computer: Computer, file: string) => check(computer, file, true);
 
 // How long a start that's asked for, or opening the list, waits for another start to finish.
 // Rex gives the palette's Run a Bot… 30 seconds in all.
@@ -55,17 +73,17 @@ export const REX_ANSWER_MS = 10_000;
 // any other, and then sees the tab and the runs it left, and asks how Rex is, which may have
 // changed meanwhile. A check that's due finds nothing to start while another start goes on, and
 // starts it at its next check.
-async function check(given: Computer, asked: string | null): Promise<Checked> {
+async function check(given: Computer, asked: string | null, shows: boolean): Promise<Checked> {
   const computer = { ...given, run: giveUpAfter(REX_ANSWER_MS, given.run) };
   const wait = asked ? ASKED_WAIT_MS : 0;
   const started = await oneStartAtATime(computer.home, wait, async () =>
-    start(computer, await rexState(computer.run), asked),
+    start(computer, await rexState(computer.run), { asked, shows }),
   );
   if (started) return started;
   if (asked) throw new Failure("Another bot is still starting. Try again in a moment.");
   const rex = await rexState(computer.run);
   const { now, files, tracked, activity } = await look(computer, rex);
-  return { at: now, files, runs: tracked, rex, activity, failed: false };
+  return { at: now, files, runs: tracked, rex, activity, failed: false, unshown: null };
 }
 
 // The bots, their runs, and the Bots session with its tabs and what Claude says in them. When
@@ -84,8 +102,13 @@ type Looked = Awaited<ReturnType<typeof look>>;
 // The run is saved once the bot's tab is open, so a start that's stopped halfway before the tab
 // opens isn't counted, as when Rex's palette stops rex-bots run after 30 seconds. One stopped
 // after it opened, or whose tab Rex opened after rex gave up on it, is counted by the next start.
-// Nothing else starts a bot meanwhile.
-async function start(computer: Computer, rex: RexState, asked: string | null): Promise<Checked> {
+// Nothing else starts a bot meanwhile. asked: the file of the bot the person asked to start, or
+// null. shows: as for checkBots.
+async function start(
+  computer: Computer,
+  rex: RexState,
+  { asked, shows }: Readonly<{ asked: string | null; shows: boolean }>,
+): Promise<Checked> {
   const { home } = computer;
   const looked = await look(computer, rex);
   const { session, tabs, activity, now, files } = looked;
@@ -95,18 +118,23 @@ async function start(computer: Computer, rex: RexState, asked: string | null): P
   );
   const busy = [...activity.keys(), ...starting];
   const scheduled = () => (rex === "open" ? dueBot(files, tracked, busy, now) : null);
-  const due = asked ? askedBot(files, { busy, starting }, asked, rex) : scheduled();
+  const picked = asked ? askedBot(files, { busy, starting }, asked, rex) : scheduled();
+  const due = picked instanceof Failure ? null : picked;
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
   if (!due) saveRuns(home, runs);
+  if (picked instanceof Failure) throw picked; // once the runs, such as a new bot's, are saved
   if (due) noteOpening(home, { file: due.file, at: now.toISOString(), tabs: idsOf(tabs, due) });
   const saveRun = (kept: Runs) => {
     saveRuns(home, kept);
     forgetOpening(home); // as the run is saved
   };
-  const error = due && (await open(computer, due.bot, session, () => saveRun(runs)));
-  const saved = error ? recordError(runs, due.file, error) : runs;
+  const where = { session, asked: Boolean(asked) };
+  const error = due && (await open(computer, due.bot, where, () => saveRun(runs)));
+  const shown = error ? shows || isShown(tracked, error) : false;
+  const saved = error ? recordError(runs, due.file, error, shown) : runs;
   if (error) saveRun(saved);
-  return { at: now, files, runs: saved, rex, activity, failed: Boolean(error) };
+  const unshown = error && !shown ? error : null;
+  return { at: now, files, runs: saved, rex, activity, failed: Boolean(error), unshown };
 }
 
 // The IDs of the tabs a bot has in the Bots session.
@@ -140,7 +168,9 @@ function countOpened(runs: Runs, left: Opening, files: readonly BotFile[], tabs:
 type Busy = Readonly<{ busy: readonly string[]; starting: readonly string[] }>;
 
 // Like a scheduled run, one that's asked for waits for the bot's last run, and isn't counted as
-// a run while Rex can't be reached. null when the file has gone or has a mistake.
+// a run while Rex can't be reached. The file may have gone or have a mistake since the list or
+// the palette listed the bots. asked is only ever compared with the names of the bots' files, so
+// it can't lead anywhere else. Gives the bot to start, or a Failure that says why it won't.
 function askedBot(
   files: readonly BotFile[],
   { busy, starting }: Busy,
@@ -148,12 +178,13 @@ function askedBot(
   rex: RexState,
 ) {
   const found = files.find(({ file }) => file === asked);
-  if (!found?.ok) return null;
+  if (!found) return new Failure(`There's no bot in ${asked}.`);
+  if (!found.ok) return new Failure(`${asked} has a mistake: ${found.error}`);
   const { name } = found.bot;
-  if (rex === "stopped") throw new Failure(`Rex can't be reached, so ${name} didn't start.`);
-  if (starting.includes(name)) throw new Failure(`${name} started less than a minute ago.`);
+  if (rex === "stopped") return new Failure(`Rex can't be reached, so ${name} didn't start.`);
+  if (starting.includes(name)) return new Failure(`${name} started less than a minute ago.`);
   if (!busy.includes(name)) return found;
-  throw new Failure(`${name}'s last run is still working or waiting for you.`);
+  return new Failure(`${name}'s last run is still working or waiting for you.`);
 }
 
 // Why the bot in this file didn't start, in the words the list uses, or null when it did.
@@ -243,13 +274,22 @@ async function closeFinished(run: Run, session: string, name: string, opened: st
   await Promise.all(finishedTabs(tabs, name, [opened, active]).map(close));
 }
 
-// Opens the bot's tab, and closes its finished ones. saveRun: saves the run, once the tab is
-// open. Gives why the bot didn't start, or null. Rex may still open the tab after rex gives up
-// on it, so then it throws NoAnswer and records nothing, and the start's note stays, for the next
-// start to count the run if the tab is there.
-async function open(computer: Computer, bot: Bot, session: string | null, saveRun: () => void) {
+// Opens the bot's tab, and closes its finished ones. session: the Bots session, or null.
+// asked: whether the user started the bot. saveRun: saves the run, once the tab is open. Gives
+// why the bot didn't start, or null. Rex is asked about its server first, at every start, since
+// a server too old for --env would start Claude without its PATH, and Rex may have restarted.
+// Rex may still open the tab after rex gives up on it, so then it throws NoAnswer and records
+// nothing, and the start's note stays, for the next start to count the run if the tab is there.
+async function open(
+  computer: Computer,
+  bot: Bot,
+  { session, asked }: Readonly<{ session: string | null; asked: boolean }>,
+  saveRun: () => void,
+) {
   try {
-    const opened = await startBot(computer, bot, session);
+    const tooOld = await rexTooOld(computer.run);
+    if (tooOld) return tooOld;
+    const opened = await startBot(computer, bot, session, asked);
     saveRun();
     if (session && opened) await closeFinished(computer.run, session, bot.name, opened);
     return null;

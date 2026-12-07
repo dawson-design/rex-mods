@@ -4,6 +4,7 @@ import type { Run } from "../../shared/program.ts";
 import {
   type Addon,
   createAddon,
+  loadsMod,
   type Mod,
   readAddon,
   updateAddon,
@@ -17,7 +18,20 @@ import ADDON from "./rex-bots.lua" with { type: "text" };
 // started bots before didn't stop, so Rex can't start this version's.
 export type Updated = "unchanged" | "updated" | "old program running";
 
-export type RexBotsAddon = Addon & Readonly<{ update: () => Promise<Updated> }>;
+// Where the list stands in Rex's config. "can't be added": Rex didn't say where its config is.
+export type AddonState = "added" | "not added" | "can't be added";
+
+// state: where the list stands in Rex's config. update: brings what it added up to date.
+export type RexBotsAddon = Addon &
+  Readonly<{ state: () => Promise<AddonState>; update: () => Promise<Updated> }>;
+
+// Addon's isAdded says yes when Rex doesn't say where its config is, as the list can't be added
+// then, but the list mustn't take that to mean Rex starts bots.
+async function stateOf(run: Run, mod: Mod): Promise<AddonState> {
+  const loads = await loadsMod(run, mod);
+  if (loads === null) return "can't be added";
+  return loads ? "added" : "not added";
+}
 
 const luaString = (text: string) => `"${text.replace(/[\\"]/g, "\\$&").replace(/\n/g, "\\n")}"`;
 
@@ -55,5 +69,6 @@ export async function rexBotsAddon(
   const own = modWith(luaString(path));
   const saved = savedPath((await readAddon(run, own)) ?? "");
   const mod = saved ? modWith(saved) : own;
-  return { ...createAddon(run, mod), update: () => update(run, mod, sleep) };
+  const addon = createAddon(run, mod);
+  return { ...addon, state: () => stateOf(run, mod), update: () => update(run, mod, sleep) };
 }

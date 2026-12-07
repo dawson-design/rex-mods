@@ -5,7 +5,8 @@ import { explain, giveUpAfter, type Run } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
 import { ASKED_WAIT_MS, type Computer, checkBots, REX_ANSWER_MS } from "./check.ts";
 import { BOTS_SESSION, findBotsSession } from "./claude.ts";
-import { oneStartAtATime } from "./files.ts";
+import { oneStartAtATime, readRuns, saveRuns } from "./files.ts";
+import { recordShown } from "./schedule.ts";
 import type { Every } from "./start.tsx";
 
 // The whole command line of this program while it runs, for pgrep. Rex's config asks before it
@@ -19,6 +20,11 @@ const pgrep = (run: Run, pattern: string) =>
   run(["pgrep", "-U", String(userInfo().uid), "-f", pattern]);
 const running = async (run: Run, pattern: string) => (await pgrep(run, pattern)).code === 0;
 
+/**
+ * Whether this user's program that starts bots is running, as the list says in its first line.
+ * @param run runs pgrep.
+ * @returns true when it is, and false when it isn't or pgrep can't be run.
+ */
 export const isRunning = (run: Run) => running(run, RUNNING);
 
 // The PIDs of the programs that start bots.
@@ -45,18 +51,24 @@ export async function stopRunning(run: Run, pids: readonly string[], sleep: Slee
 const LIST_LABEL = "Bots"; // what Rex's palette action looks for
 
 // With no screen of its own, this program can't say why a bot didn't start, but the list can, and
-// Rex marks its tab. It starts the way Rex's config starts this program: no shell, and this PATH
-// to find it. A bot that starts meanwhile could make the Bots session too, so it waits for that,
-// unless it's told to stop.
-async function openList({ run: given, home }: Computer, stop: AbortSignal) {
+// Rex marks its tab. It's opened once for each reason, so bots that keep failing the same way
+// don't open it again after you close it. The reason counts as shown once the list is open, so
+// when it can't open, the next failure tries again. It starts the way Rex's config starts this
+// program: no shell, and this PATH to find it. A bot that starts meanwhile could make the Bots
+// session too, so it waits for that, unless it's told to stop, and only then asks whether the
+// list is running, as it may have opened or closed meanwhile.
+async function openList({ run: given, home }: Computer, reason: string, stop: AbortSignal) {
   const run = giveUpAfter(REX_ANSWER_MS, given);
-  if (await running(run, LIST_RUNNING)) return;
   const open = async () => {
-    const session = await findBotsSession(run);
-    const place = session
-      ? ["window", "new", LIST_LABEL, "--focus=false", "-s", session]
-      : ["new", BOTS_SESSION, "--window", LIST_LABEL];
-    await rexWith(run)(...place, "--shell=none", "--env", "PATH", "--", "rex-bots");
+    const listed = await running(run, LIST_RUNNING); // and shows the reason
+    if (!listed) {
+      const session = await findBotsSession(run);
+      const place = session
+        ? ["window", "new", LIST_LABEL, "--focus=false", "-s", session]
+        : ["new", BOTS_SESSION, "--window", LIST_LABEL];
+      await rexWith(run)(...place, "--shell=none", "--env", "PATH", "--", "rex-bots");
+    }
+    saveRuns(home, recordShown(readRuns(home), reason));
   };
   await oneStartAtATime(home, ASKED_WAIT_MS, open, stop);
 }
@@ -82,9 +94,9 @@ export async function startInBackground(
   const checking = new Set<Promise<void>>();
   async function check() {
     try {
-      const { rex, failed } = await checkBots(computer);
+      const { rex, unshown } = await checkBots(computer, false);
       if (rex === "stopped") ended.resolve();
-      if (failed && !stopping.signal.aborted) await openList(computer, stopping.signal);
+      if (unshown && !stopping.signal.aborted) await openList(computer, unshown, stopping.signal);
     } catch (e) {
       console.error(explain(e)); // the next check may work
     }

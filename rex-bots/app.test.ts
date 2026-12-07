@@ -51,8 +51,10 @@ let rex: {
   others?: string[]; // the command lines of other people's programs
   installedIn?: string; // rex-bots's folder, so Rex can start it from a PATH that has it
   cantLoad?: string; // why Rex can't load a config file it's asked to check
+  noConfig?: boolean; // Rex doesn't say where its config is
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
   old?: boolean; // Rex is from before it could start Claude this way
+  server?: string; // the running server's version, when it isn't the one rex itself is from
   error?: string;
   starting?: PromiseWithResolvers<void>;
   slowToMake?: boolean; // Rex takes a while to make a session
@@ -147,7 +149,10 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
     const { app, state } = typeof shown === "object" ? shown : { app: "claude-code", state: shown };
     return ok({ records: [{ state, app, effective_app: app }] });
   }
-  if (command === "rex config check --json") return ok({ path: inHome("rex/init.lua") });
+  if (command === "rex config check --json") {
+    if (rex.noConfig) return { code: 1, stdout: "", stderr: "Error: no config" };
+    return ok({ path: inHome("rex/init.lua") });
+  }
   if (command.startsWith("rex config check ") && rex.cantLoad) {
     const report = { diagnostics: [{ severity: "error", message: rex.cantLoad }] };
     return {
@@ -155,6 +160,10 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
       stdout: JSON.stringify(report),
       stderr: "Error: the configuration has errors",
     };
+  }
+  if (command === "rex --autostart=false server status --json") {
+    const version = rex.server ?? (rex.old ? "0.1.0-preview.25" : "1.0.2-preview.1");
+    return { code: 0, stdout: JSON.stringify({ rex_version: version }), stderr: "" };
   }
   // An old Rex doesn't know the flag that gives Claude its PATH.
   if (rex.old && command === "rex version")
@@ -682,6 +691,30 @@ describe("Run now", () => {
     expect(rex.closed).toEqual([]);
   });
 
+  it("says so when the bot's file has a mistake or has gone since the list last looked", async () => {
+    writeBot("github.md", "Check my PRs.");
+    await click("Run now");
+    expect(started()).toEqual([]);
+    expect(await frame()).toContain(
+      "github.md has a mistake: The file must start with its settings, between two --- lines.",
+    );
+    rmSync(inHome(".config/rex-bots/github.md"));
+    await click("Run now");
+    expect(await frame()).toContain("There's no bot in github.md.");
+  });
+
+  it("tells the bot you started it by hand, not its schedule", async () => {
+    const role = () => {
+      const call = calls.find(([, noun, verb]) => noun === "window" && verb === "new") ?? [];
+      return call[call.indexOf("--append-system-prompt") + 1] ?? "";
+    };
+    await click("Run now");
+    expect(role()).toContain("the user started you by hand");
+    expect(role()).not.toContain("started you on your schedule");
+    await checkAt(at(4, 9));
+    expect(role()).toContain("started you on your schedule");
+  });
+
   it("isn't offered for a file with a mistake", async () => {
     writeBot("github.md", "Check my PRs.");
     await checkAt(at(4, 8));
@@ -782,10 +815,40 @@ describe("a Rex that's too old to start Claude", () => {
     expect(await frame()).toContain("Update Rex");
   });
 
-  it("is the reason a bot gives for not starting", async () => {
-    await click("Run now");
+  // The list was open before Rex was found too old, so what's shown is the bot's own reason.
+  it.each([
+    ["at its time", () => checkAt(at(4, 9))],
+    ["by Run now", () => click("Run now")],
+  ])("is the reason a bot gives for not starting %s", async (_how, startIt) => {
+    await startIt();
     expect(await frame()).toContain("needs a newer Rex than 0.1.0-preview.25");
     expect(await frame()).not.toContain("unknown flag");
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]?.error).toStartWith("This needs a newer Rex than 0.1.0-preview.25.");
+  });
+});
+
+// After the Rex app updates, its new rex command passes --env on, but the server still running
+// starts the program without the variables.
+describe("a Rex server too old to start Claude, behind a newer rex command", () => {
+  beforeEach(() => {
+    rex.server = "0.1.0-preview.25";
+  });
+
+  it.each([
+    ["at its time", () => checkAt(at(4, 9))],
+    ["by Run now", () => click("Run now")],
+  ])("keeps a bot from starting %s, and says why", async (_how, startIt) => {
+    await startIt();
+    expect(started()).toEqual([]);
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]?.error).toStartWith("This needs a newer Rex than 0.1.0-preview.25.");
+  });
+
+  it("starts a bot once the server is new enough", async () => {
+    rex.server = "0.1.0-preview.26";
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
   });
 });
 
@@ -1068,15 +1131,17 @@ describe("a bot that can't start with the list closed", () => {
 
   it("doesn't keep the program waiting to open the list once it's told to stop", async () => {
     const told = Promise.withResolvers<void>();
-    const program = await background({ claude: null, told: told.promise });
-    const found = Promise.withResolvers<void>();
-    rex.finding = found.promise; // the program looks for a list that's running first
+    const program = await background({ told: told.promise });
+    rex.opening = Promise.withResolvers();
     void program.tickAt(at(4, 9));
-    await settle();
-    const other = await anotherStarting(); // and another program starts a bot meanwhile
+    await settle(); // Rex is opening Check GitHub's tab
+    const long = new Date(Date.now() - 3 * 60_000);
+    utimesSync(inHome(".local/state/rex-bots/starting.lock"), long, long);
+    const other = await anotherStarting(); // and another program takes over the lock, as it's old
     try {
-      found.resolve();
-      await settle(); // the program waits for that start to finish
+      rex.error = "no such folder";
+      rex.opening.resolve(); // Check GitHub can't start
+      await settle(); // and the program waits for the other start to finish, to open the list
       told.resolve();
       const stopped = await Promise.race([
         program.ended.then(() => true),
@@ -1088,6 +1153,27 @@ describe("a bot that can't start with the list closed", () => {
       other.kill("SIGKILL");
       await other.exited;
     }
+  });
+
+  it("opens it when you close the list while the program waits for a start to open it", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    rex.processes = ["rex-bots"]; // the list is open
+    const program = await background();
+    const [first, then] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    rex.opening = first;
+    void program.tickAt(at(4, 9)); // Rex is opening Check GitHub's tab
+    await settle();
+    const asking = command("run", "inbox.md"); // and you start Inbox meanwhile
+    await settle();
+    [rex.opening, rex.error] = [then, "no such folder"];
+    first.resolve(); // Check GitHub can't start
+    await settle(); // and the program waits for Inbox's start, to open the list
+    rex.processes = []; // and you close the list
+    delete rex.error;
+    then.resolve();
+    expect(await asking).toEqual({ text: "", code: 0 });
+    await settle();
+    expect(listOpened()).toHaveLength(1);
   });
 
   it("doesn't make a second Bots session when Rex doesn't say which sessions there are", async () => {
@@ -1104,8 +1190,61 @@ describe("a bot that can't start with the list closed", () => {
     expect(listOpened()).toEqual([]);
   });
 
+  it("opens it once for each reason, not each time the bot fails the same way", async () => {
+    writeBot("github.md", bot("Check GitHub", "*/5 * * * *"));
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 8, 5));
+    expect(listOpened()).toHaveLength(1);
+    await program.tickAt(at(4, 8, 10));
+    expect(calls.filter(([, noun, verb]) => noun === "window" && verb === "new")).toEqual([]);
+    expect(reason()).toBe("claude is not on PATH.");
+  });
+
+  it("opens it once for a reason, not again when another bot fails the same way", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 9));
+    expect(listOpened()).toHaveLength(1);
+    await program.tickAt(at(4, 9, 30));
+    expect(listOpened()).toEqual([]);
+  });
+
+  it("tries again when the bot next fails, if the list couldn't open", async () => {
+    writeBot("github.md", bot("Check GitHub", "*/5 * * * *"));
+    const program = await background({ claude: null });
+    rex.error = "the session is busy";
+    await program.tickAt(at(4, 8, 5));
+    expect(listOpened()).toHaveLength(1);
+    rex.error = "";
+    await program.tickAt(at(4, 8, 10));
+    expect(listOpened()).toHaveLength(1);
+  });
+
+  it("opens it again for a reason once the bot has started since", async () => {
+    writeBot("github.md", bot("Check GitHub", "*/5 * * * *"));
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 8, 5));
+    expect(listOpened()).toHaveLength(1);
+    await (await background()).tickAt(at(4, 8, 10)); // another program, with claude
+    expect(started()).toEqual(["Check GitHub"]);
+    await program.tickAt(at(4, 8, 15));
+    expect(listOpened()).toHaveLength(1);
+  });
+
+  it("doesn't open it for a reason the list has already shown", async () => {
+    await open();
+    rex.error = "no such folder";
+    await click("Run now");
+    screen.renderer.destroy();
+    const program = await background();
+    await program.tickAt(at(4, 9));
+    expect(reason()).toBe("Rex: no such folder");
+    expect(listOpened()).toEqual([]);
+  });
+
   it("carries on when the list can't open either, and keeps why the bot didn't start", async () => {
-    rex.old = true; // too old to give the list its PATH
+    rex.old = true; // the rex command is too old to give the list its PATH
+    rex.server = "1.0.2-preview.1"; // but the server isn't, so the bot gets as far as claude
     writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
     const program = await background({ claude: null });
     await program.tickAt(at(4, 9));
@@ -1282,6 +1421,20 @@ describe("a bot's row", () => {
       expect(await frame()).toContain("Working");
     },
   );
+
+  // The list counts each reason it finds as shown, so the background program doesn't open it.
+  it("says why its bot didn't start, whatever else the list says", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    await checkAt(at(4, 8, 1)); // the list sees Inbox
+    rex.error = "no such folder";
+    await checkAt(at(4, 9));
+    rex.error = "no such session";
+    await checkAt(at(4, 9, 30));
+    await click("New bot"); // which goes wrong too
+    expect(await frame()).toContain("Rex: no such session");
+    expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
+    expect(await frame()).toContain("Inbox didn't start. Rex: no such session");
+  });
 
   it("is brought up to date at each check too", async () => {
     rex.tabs = { "Check GitHub": "working" };
@@ -1597,6 +1750,14 @@ describe("adding the list to Rex", () => {
     expect(await frame()).toContain("Add to Rex");
   });
 
+  it("asks Rex where its config is once to tell whether it's added, so both come from one answer", async () => {
+    screen.renderer.destroy();
+    calls = [];
+    await open({ addable: true });
+    const asked = calls.filter((argv) => argv.join(" ") === "rex config check --json");
+    expect(asked).toHaveLength(2); // and once for the PATH saved in rex-bots.lua
+  });
+
   it("doesn't come before your first bot", async () => {
     rmSync(inHome(".config/rex-bots"), { recursive: true });
     await reopen();
@@ -1625,6 +1786,26 @@ describe("adding the list to Rex", () => {
     await checkAt(at(4, 8, 2));
     expect(await frame()).toContain("Bots start while the Rex app is open.");
     expect(await frame()).not.toContain("rex config reload");
+  });
+
+  it("is added once when the answer comes twice", async () => {
+    await reopen();
+    await frame();
+    calls = [];
+    screen.mockInput.pressKey("y");
+    screen.mockInput.pressKey("y");
+    await settle();
+    expect(read("rex/init.lua")).toBe(`require("rex-bots")\n`);
+    expect(calls.filter((argv) => argv.join(" ") === "rex config reload")).toHaveLength(1);
+  });
+
+  it("isn't offered, and isn't said to have stopped, when Rex doesn't say where its config is", async () => {
+    rex.noConfig = true;
+    await reopen();
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).not.toContain("Add to Rex");
+    expect(await frame()).not.toContain("rex config reload");
+    expect(await frame()).toContain("Bots start while this list and the Rex app are open.");
   });
 
   it("changes nothing when Rex can't load it", async () => {
@@ -1833,6 +2014,13 @@ anything else           the usage on stderr, exit 2
     expect(await program([flag])).toEqual({ stdout: USAGE, stderr: "", code: 0 });
   });
 
+  it.each([[["new", "--help"]], [["new", "-h"]], [["run", "--help"]]])(
+    "prints how to use it, and opens nothing, for %p",
+    async (args) => {
+      expect(await program(args)).toEqual({ stdout: USAGE, stderr: "", code: 0 });
+    },
+  );
+
   it("prints its version", async () => {
     expect(await program(["--version"])).toEqual({ stdout: "rex-bots dev\n", stderr: "", code: 0 });
   });
@@ -1845,6 +2033,7 @@ anything else           the usage on stderr, exit 2
     [["list", "--json"]],
     [["background", "now"]],
     [["--help", "run"]],
+    [["run", "--nope"]],
   ])("prints how to use it on stderr for anything else: %p", async (args) => {
     expect(await program(args)).toEqual({ stdout: "", stderr: USAGE, code: 2 });
   });
@@ -1941,6 +2130,16 @@ describe("rex-bots run", () => {
     expect(calls.filter(([, verb]) => verb === "new")).toEqual([]);
   });
 
+  it("keeps when it first saw a new bot, even when there's no bot in the file", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    now = at(4, 8, 10);
+    expect(await command("run", "gone.md")).toEqual({
+      text: "There's no bot in gone.md.",
+      code: 1,
+    });
+    expect(runs()["inbox.md"]).toMatchObject({ since: at(4, 8, 10).toISOString() });
+  });
+
   // Rex's palette stops rex-bots run after 30 seconds, which may be before the tab opens.
   it("counts the run only once the bot's tab is open", async () => {
     rex.starting = Promise.withResolvers();
@@ -1981,6 +2180,41 @@ describe("rex-bots new", () => {
     calls = [];
     expect(await command("new")).toEqual({ text: "", code: 0 });
     expect(asked()).toEqual(button);
+  });
+
+  it("brings the skill it tells Claude to use up to date first, as the installed program", async () => {
+    const skills = [".claude/skills/rex-bots/SKILL.md", ".agents/skills/rex-bots/SKILL.md"];
+    for (const path of skills) {
+      mkdirSync(inHome(path.replace(/\/SKILL\.md$/, "")), { recursive: true });
+      writeFileSync(inHome(path), "An older skill");
+    }
+    const computer = { run, home, claude: "/bin/claude", now: () => now };
+    expect(await carryOut(computer, { kind: "new", what: null }, true)).toEqual({
+      text: "",
+      code: 0,
+    });
+    for (const path of skills) expect(read(path)).toContain("# Rex bots");
+  });
+
+  // A file in place of the skill's folder stops it being written, even for root.
+  it("still opens Claude when the skill can't be written", async () => {
+    writeFileSync(inHome(".agents"), "");
+    calls = [];
+    const computer = { run, home, claude: "/bin/claude", now: () => now };
+    expect(await carryOut(computer, { kind: "new", what: null }, true)).toEqual({
+      text: "",
+      code: 0,
+    });
+    expect(asked()?.slice(3, 6)).toEqual(["New bot", "--cwd", inHome(".config/rex-bots")]);
+  });
+
+  // As the palette's New Bot… passes what you type.
+  it("takes words that start with a dash as what the bot should do", async () => {
+    calls = [];
+    expect(await command("new", "--daily-standup")).toEqual({ text: "", code: 0 });
+    expect(asked()?.at(-1)).toBe(
+      "Use the rex-bots skill to help me create a bot. Here's what it should do, in my words: --daily-standup",
+    );
   });
 
   it("tells Claude what the bot should do, in your words", async () => {
