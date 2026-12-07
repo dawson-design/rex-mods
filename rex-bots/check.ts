@@ -5,8 +5,8 @@ import { z } from "zod";
 import { type AgentState, readTabs, type Tab } from "../shared/agents/tabs.ts";
 import { explain, Failure, giveUpAfter, NoAnswer, type Run, readJson } from "../shared/program.ts";
 import { rexTooOld, rexWith } from "../shared/rex/command.ts";
+import { continueBot, findBotsSession, type Launcher, startBot } from "./agent.ts";
 import type { Bot, BotFile } from "./bot.ts";
-import { continueBot, findBotsSession, type Launcher, startBot } from "./claude.ts";
 import {
   forgetOpening,
   noteOpening,

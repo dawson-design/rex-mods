@@ -3,8 +3,8 @@
 import { userInfo } from "node:os";
 import { explain, giveUpAfter, type Run } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
+import { BOTS_SESSION, findBotsSession } from "./agent.ts";
 import { ASKED_WAIT_MS, type Computer, checkBots, REX_ANSWER_MS } from "./check.ts";
-import { BOTS_SESSION, findBotsSession } from "./claude.ts";
 import { oneStartAtATime, readRuns, recordProgram, saveRuns } from "./files.ts";
 import { recordShown } from "./schedule.ts";
 import type { Every } from "./start.tsx";

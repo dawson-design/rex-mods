@@ -5,8 +5,8 @@
 import { explain, Failure } from "../shared/program.ts";
 import { type Answer, answerFlags } from "../shared/usage.ts";
 import { VERSION } from "../shared/version.ts";
+import { askForBot } from "./agent.ts";
 import { type Computer, runBot, whyNotStarted } from "./check.ts";
-import { askForBot } from "./claude.ts";
 import { installSkill, makeBotsFolder, readBots } from "./files.ts";
 import { scheduleShown } from "./words.ts";
 
