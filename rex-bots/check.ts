@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { type ClaudeState, readTabs, type Tab } from "../shared/claude/tabs.ts";
-import { explain, Failure, giveUpAfter, type Run, readJson } from "../shared/program.ts";
+import { explain, Failure, giveUpAfter, NoAnswer, type Run, readJson } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
@@ -83,7 +83,8 @@ type Looked = Awaited<ReturnType<typeof look>>;
 
 // The run is saved once the bot's tab is open, so a start that's stopped halfway before the tab
 // opens isn't counted, as when Rex's palette stops rex-bots run after 30 seconds. One stopped
-// after it opened is counted by the next start. Nothing else starts a bot meanwhile.
+// after it opened, or whose tab Rex opened after rex gave up on it, is counted by the next start.
+// Nothing else starts a bot meanwhile.
 async function start(computer: Computer, rex: RexState, asked: string | null): Promise<Checked> {
   const { home } = computer;
   const looked = await look(computer, rex);
@@ -243,7 +244,9 @@ async function closeFinished(run: Run, session: string, name: string, opened: st
 }
 
 // Opens the bot's tab, and closes its finished ones. saveRun: saves the run, once the tab is
-// open. Gives why the bot didn't start, or null.
+// open. Gives why the bot didn't start, or null. Rex may still open the tab after rex gives up
+// on it, so then it throws NoAnswer and records nothing, and the start's note stays, for the next
+// start to count the run if the tab is there.
 async function open(computer: Computer, bot: Bot, session: string | null, saveRun: () => void) {
   try {
     const opened = await startBot(computer, bot, session);
@@ -251,6 +254,8 @@ async function open(computer: Computer, bot: Bot, session: string | null, saveRu
     if (session && opened) await closeFinished(computer.run, session, bot.name, opened);
     return null;
   } catch (e) {
+    if (e instanceof NoAnswer)
+      throw new NoAnswer(`Rex didn't answer in time, so ${bot.name} may not have started.`);
     return explain(e);
   }
 }

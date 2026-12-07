@@ -520,17 +520,24 @@ describe("a bot", () => {
     expect(started()).toEqual([]);
   });
 
-  // As when Rex's server hangs.
-  it("gives up when Rex doesn't answer as it starts, says why, and others still start", async () => {
+  // As when Rex's server hangs. Rex may still open the tab, so whether the bot started isn't
+  // known until the next start looks.
+  it("gives up when Rex doesn't answer as it starts, says so, and starts it once Rex has no tab for it", async () => {
     writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    await checkAt(at(4, 8, 1)); // the list sees Inbox
     rex.stuck = Promise.withResolvers();
     void checkAt(at(4, 9));
     await settle(); // Rex is asked to open the tab
     rex.stuck.resolve(); // the time a rex call has is up
     await settle();
-    expect(await frame()).toContain("Check GitHub didn't start. Rex didn't answer in time.");
+    expect(await frame()).toContain(
+      "Rex didn't answer in time, so Check GitHub may not have started.",
+    );
+    expect(await frame()).not.toContain("didn't start");
     delete rex.stuck;
     await checkAt(at(4, 9, 30));
+    expect(started()).toEqual(["Check GitHub"]);
+    await checkAt(at(4, 9, 31));
     expect(started()).toEqual(["Inbox"]);
   });
 
@@ -548,6 +555,23 @@ describe("a bot", () => {
     await settle();
     expect(calls.filter((argv) => argv.includes("new"))).toEqual([]);
     expect(await frame()).toContain("Rex didn't answer in time.");
+  });
+
+  // Rex can still open the tab after rex has given up on it.
+  it("doesn't start again when Rex opened its tab after rex gave up", async () => {
+    rex.stuck = Promise.withResolvers();
+    void checkAt(at(4, 9));
+    await settle(); // Rex is asked to open the tab
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    delete rex.stuck;
+    rex.tabs = { "Check GitHub": "idle" }; // Rex opened it anyway, and Claude is starting
+    calls = [];
+    await click("Run now");
+    expect(started()).toEqual([]);
+    expect(await frame()).toContain("Check GitHub started less than a minute ago.");
+    const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
+    expect(runs["github.md"]).toMatchObject({ lastRun: at(4, 9).toISOString(), error: null });
   });
 
   it("lets the list's program end when Rex doesn't answer as it starts", async () => {
@@ -809,6 +833,8 @@ describe("with the list closed", () => {
     await settle();
     delete rex.stuck;
     await program.tickAt(at(4, 9, 30));
+    expect(started()).toEqual(["Check GitHub"]); // as Rex has no tab for it
+    await program.tickAt(at(4, 9, 31));
     expect(started()).toEqual(["Inbox"]);
   });
 
