@@ -55,15 +55,28 @@ const isOwnFlag = (arg: string | undefined) =>
  */
 export function readCommand(args: readonly string[]): Command {
   const [name, ...rest] = args;
-  if (name === undefined) return { kind: "open" };
-  if ((name === "new" && isOwnFlag(rest[0])) || (name === "run" && isFlag(rest[0]))) {
-    return { kind: "answer", answer: answerFlags("rex-bots", USAGE, rest) ?? usageError };
+  switch (name) {
+    case undefined:
+      return { kind: "open" };
+    case "new":
+      if (isOwnFlag(rest[0])) return answer(rest);
+      return { kind: "new", what: rest.join(" ").trim() || null };
+    case "run": {
+      if (isFlag(rest[0])) return answer(rest);
+      const [file] = rest;
+      if (file !== undefined && rest.length === 1) return { kind: "run", file };
+      break;
+    }
+    case "list":
+    case "background":
+      if (rest.length === 0) return { kind: name };
+      break;
   }
-  if (name === "new") return { kind: "new", what: rest.join(" ").trim() || null };
-  if (name === "run" && rest[0] !== undefined && rest.length === 1) {
-    return { kind: "run", file: rest[0] };
-  }
-  if ((name === "list" || name === "background") && rest.length === 0) return { kind: name };
+  return answer(args);
+}
+
+// The help or version for flags rex-bots knows, and the usage with exit 2 for anything else.
+function answer(args: readonly string[]): Command {
   return { kind: "answer", answer: answerFlags("rex-bots", USAGE, args) ?? usageError };
 }
 
