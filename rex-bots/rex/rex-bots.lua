@@ -2,7 +2,7 @@
 -- file again when it starts, so changes you make here are lost. To undo adding it, delete this
 -- file and the require("rex-bots") line in init.lua, then run: rex config reload
 -- The program that starts bots keeps running until Rex's server stops. To stop it now, run:
--- pkill -f '^rex-bots background$'
+-- pkill -U "$(id -u)" -f '@RUNNING@'
 
 local LABEL = "Bots"
 

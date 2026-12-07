@@ -1,9 +1,9 @@
 // The list's state, and what each click does to it.
 
 import { batch, createSignal } from "solid-js";
-import { explain, Failure, giveUpAfter } from "../shared/program.ts";
+import { explain, giveUpAfter } from "../shared/program.ts";
 import { rexTooOld } from "../shared/rex/command.ts";
-import { isRunning } from "./background.ts";
+import { isRunning, RUNNING } from "./background.ts";
 import {
   type Activity,
   type Checked,
@@ -15,12 +15,13 @@ import {
   whyNotStarted,
 } from "./check.ts";
 import { askClaude, askForBot } from "./claude.ts";
-import { addExample, installSkill, makeBotsFolder } from "./files.ts";
-import type { RexBotsAddon, Updated } from "./rex/config.ts";
+import { addExample, hasSettings, installSkill, makeBotsFolder } from "./files.ts";
+import { type RexBotsAddon, SwapNotDone } from "./rex/config.ts";
 import { oneAtATime } from "./watch.ts";
 
-// What went wrong in the last click and the last check.
-type Errors = Readonly<Record<"click" | "check", string | null>>;
+// What went wrong in the last click, the last check, and as the list started: as it asked Rex,
+// and in the upgrade.
+type Errors = Readonly<Record<"click" | "check" | "load" | "upgrade", string | null>>;
 
 // A bot's start fails wherever it was tried, so the reason is kept with its runs until it starts.
 function startError(checked: Checked | null) {
@@ -28,19 +29,16 @@ function startError(checked: Checked | null) {
   return checked.files.map((file) => whyNotStarted(checked, file)).find(Boolean) ?? null;
 }
 
-// The old program ignored being told to stop, so the remedy kills it.
+// The old program ignored being told to stop, so the remedy kills it. It finds the program as
+// the list does: only yours, wherever it's installed.
 const OLD_PROGRAM_RUNNING =
   "rex-bots.lua is up to date, but the old program that starts bots didn't stop. It runs until " +
-  "Rex's server stops. To swap it now, run: pkill -KILL -f '^rex-bots background$'; rex config reload";
+  `Rex's server stops. To swap it now, run: pkill -KILL -U "$(id -u)" -f '${RUNNING}'; rex config reload`;
 
 async function update(addon: RexBotsAddon) {
-  let updated: Updated;
-  try {
-    updated = await addon.update();
-  } catch (e) {
-    throw new Failure(`rex-bots.lua in Rex's config wasn't updated. ${explain(e)}`);
-  }
-  if (updated === "old program running") throw new Failure(OLD_PROGRAM_RUNNING);
+  const updated = await addon.update();
+  if (updated === "old program running") throw new SwapNotDone(OLD_PROGRAM_RUNNING);
+  return updated;
 }
 
 export type List = ReturnType<typeof createList>;
@@ -49,12 +47,18 @@ export type List = ReturnType<typeof createList>;
 export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const { home } = computer;
   const [checked, setChecked] = createSignal<Checked | null>(null);
-  const [errors, setErrors] = createSignal<Errors>({ click: null, check: null });
+  const [errors, setErrors] = createSignal<Errors>({
+    click: null,
+    check: null,
+    load: null,
+    upgrade: null,
+  });
   const [offering, setOffering] = createSignal(false); // to be added to Rex
   const [added, setAdded] = createSignal(false); // so Rex starts bots without the list
   const [running, setRunning] = createSignal(false); // whether the program that starts them is
   const [tooOld, setTooOld] = createSignal<string | null>(null); // why this Rex can't start Claude
   const [activity, setActivity] = createSignal<Activity>(new Map());
+  const [settingsThere, setSettingsThere] = createSignal(false); // which the example keeps
   const report = (latest: Partial<Errors>) => setErrors((errors) => ({ ...errors, ...latest }));
   // How many times lookAtTabs has begun to read the bots' tabs, and whether it's reading them.
   // A read that hangs would leave it reading, and each check would then leave its activity
@@ -97,10 +101,13 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
       await inTurn(async () => {
         const begun = looks;
         const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
+        const swapped = await isSwapDone();
+        const settings = hasSettings(home);
         batch(() => {
           show(found, begun);
           setRunning(isUp);
-          report({ check: null });
+          setSettingsThere(settings);
+          report(swapped ? { check: null, upgrade: null } : { check: null });
         });
       });
     } catch (e) {
@@ -135,17 +142,41 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     });
   }
 
+  // Rex says as the list starts whether it's too old, and whether the list is added, so is to be
+  // upgraded. When it can't, the list can't tell, which stays a problem until it starts again.
   // Agents need the skill whether or not the list is added to Rex, and an upgrade can change
-  // it, so the installed program writes it again at each start. An upgrade can change what's
-  // added to Rex too.
+  // it, so the installed program writes it again at each start. That doesn't stop bots, so what
+  // goes wrong there is said as for a click.
   async function load() {
-    setTooOld(await rexTooOld(computer.run));
+    const say = (e: unknown) => report({ load: explain(e) });
+    await rexTooOld(computer.run).then((why) => setTooOld(why), say);
     if (!addon) return;
-    const state = await addon.state();
+    const state = await addon.state().catch(say);
     setOffering(state === "not added");
     setAdded(state === "added");
-    installSkill(home);
-    if (state === "added") await update(addon);
+    await click(() => installSkill(home));
+  }
+
+  // An upgrade can change what's added to Rex too, and swap the program that starts bots. Rex
+  // starts the new one a moment after it reloads its config, so the list says it's running, as
+  // add does, and the next check finds out if it isn't.
+  async function upgrade() {
+    if (!addon || !added()) return;
+    if ((await update(addon)) === "updated") setRunning(true);
+  }
+
+  // What goes wrong in an upgrade stays until the list starts again. When it's that the swap the
+  // upgrade began isn't done, it goes once a check finds the swap done, as when you've run what
+  // it said, but not when it's anything else, such as rex-bots.lua not being updated.
+  let swapNotDone = false;
+  const upgrading = () =>
+    upgrade().catch((e: unknown) => {
+      swapNotDone = e instanceof SwapNotDone;
+      report({ upgrade: explain(e) });
+    });
+  async function isSwapDone() {
+    if (!addon || !swapNotDone) return false;
+    return addon.swapped().catch(() => false); // and what went wrong stays
   }
 
   // Rex was told to start bots, but the program that does it isn't there.
@@ -154,24 +185,40 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
       ? "Rex isn't starting bots without this list. To start that again, run: rex config reload"
       : null;
 
-  // What stops bots from starting. A click that goes wrong isn't, as the person is looking.
-  const problem = () => tooOld() ?? errors().check ?? startError(checked()) ?? stopped();
+  // What stops bots from starting. A click that goes wrong isn't, as the person is looking, but
+  // an upgrade that goes wrong as the list starts can leave the old program starting bots, and
+  // when Rex didn't say what the list asked as it started, the list can't tell.
+  const problem = () =>
+    tooOld() ??
+    errors().load ??
+    errors().upgrade ??
+    errors().check ??
+    startError(checked()) ??
+    stopped();
 
   const ask = (tab: string, request: string) =>
     click(() => askClaude(computer, makeBotsFolder(home), tab, request));
 
   return {
     checked,
+    settingsThere,
     offering,
     running,
     activity,
     problem,
     // What the list says above the bots: each bot's row says why it didn't start, so not that.
-    error: () => errors().click ?? tooOld() ?? errors().check ?? stopped(),
+    error: () =>
+      errors().click ??
+      tooOld() ??
+      errors().load ??
+      errors().upgrade ??
+      errors().check ??
+      stopped(),
     check,
     finished: () => turn, // once the check or Run now that's going on is done
     lookAtTabs,
-    load: () => click(load),
+    load,
+    upgrade: upgrading, // after a check, as it can wait for the old program
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),

@@ -2,13 +2,14 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -18,6 +19,8 @@ import { createTestRenderer } from "@opentui/core/testing";
 import { type Run, runProgram, TIMED_OUT } from "../shared/program.ts";
 import { RUNNING, startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
+import { recordProgram } from "./files.ts";
+import { rexBotsAddon } from "./rex/config.ts";
 import type { Report } from "./rex/status.ts";
 import { start } from "./start.tsx";
 import type { Follow } from "./watch.ts";
@@ -53,6 +56,11 @@ let rex: {
   cantLoad?: string; // why Rex can't load a config file it's asked to check
   noConfig?: boolean; // Rex doesn't say where its config is
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
+  startsLate?: boolean; // Rex starts the background program a moment after it reloads
+  // The background program Rex starts records its PID only once this resolves, as one that has
+  // only just started.
+  recording?: Promise<void>;
+  reloadsLeft?: number; // how many more times Rex reloads its config before it can't
   old?: boolean; // Rex is from before it could start Claude this way
   server?: string; // the running server's version, when it isn't the one rex itself is from
   error?: string;
@@ -64,6 +72,9 @@ let rex: {
   // Then a call that was given a time limit gives up, and one that wasn't waits on.
   stuck?: PromiseWithResolvers<void>;
   hangs?: string; // the start of the rex command that's stuck, when it isn't opening a tab
+  // The start of a command that can't be started, as when the computer can't start another
+  // program for a moment.
+  cantStart?: string;
 };
 // The background programs Rex started, by PID, with the first line of the rex-bots.lua each was
 // started from.
@@ -105,6 +116,8 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
   calls.push(argv);
   const command = argv.join(" ");
   const ok = (value: unknown) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
+  if (rex.cantStart && command.startsWith(rex.cantStart))
+    throw Object.assign(new Error("spawn EAGAIN"), { code: "EAGAIN" });
   if (rex.stuck && (rex.hangs ? command.startsWith(rex.hangs) : argv.includes("new"))) {
     pending--; // nothing to wait for until the test says
     await rex.stuck.promise;
@@ -200,7 +213,11 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
     return openTab(argv[3] ?? "", argv.includes("--json"));
   }
   if (command.startsWith("rex window close ")) return closeTabs(argv.slice(3));
-  if (command === "rex config reload") reloadConfig();
+  if (command === "rex config reload") {
+    if (rex.reloadsLeft === 0) return { code: 1, stdout: "", stderr: "Error: lost the server" };
+    if (rex.reloadsLeft !== undefined) rex.reloadsLeft--;
+    reloadConfig();
+  }
   return ok({});
 }
 
@@ -229,6 +246,7 @@ function stop(pid: string) {
 
 // Rex runs rex-bots.lua when init.lua loads it. Unless the program that starts bots is running,
 // the file starts it with the PATH saved there, which works only when rex-bots is on that PATH.
+// The program records its PID as it starts.
 function reloadConfig() {
   const [init, addon] = [inHome("rex/init.lua"), inHome("rex/rex-bots.lua")];
   if (!existsSync(init) || !existsSync(addon)) return;
@@ -239,7 +257,16 @@ function reloadConfig() {
   if (!saved.split(":").includes(rex.installedIn)) return;
   const uid = String(userInfo().uid);
   if (running(["-U", uid]).some(({ line }) => new RegExp(RUNNING).test(line))) return;
-  programs.set(String(nextPid++), lua.split("\n")[0] ?? "");
+  const startIt = () => {
+    const pid = String(nextPid++);
+    programs.set(pid, lua.split("\n")[0] ?? "");
+    const record = () => recordProgram(home, pid); // as the program does when it starts
+    if (rex.recording) void rex.recording.then(record);
+    else record();
+  };
+  if (rex.startsLate)
+    setImmediate(startIt); // once what's waiting for the reload has gone on
+  else startIt();
 }
 
 // A new tab in the Bots session. Rex prints its ID, or with --json, what it made.
@@ -296,7 +323,14 @@ async function eventsEnd(followed: string) {
 
 // path: the PATH of the terminal the list was opened from. Resolves with what the list's program
 // waits for before it ends.
-async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/bin' } = {}) {
+// sleep: what waiting for the old background program to stop waits for, which is nothing unless
+// the test says.
+async function open({
+  addable = false,
+  width = 100,
+  path = '/opt/it"s/bin:/usr/bin',
+  sleep = (_ms: number): Promise<unknown> => Promise.resolve(),
+} = {}) {
   screen = await createTestRenderer({ width, height: 30 });
   const every = (act: () => unknown) => {
     check = act;
@@ -315,7 +349,7 @@ async function open({ addable = false, width = 100, path = '/opt/it"s/bin:/usr/b
       statuses.push(status);
     },
     follow,
-    sleep: async () => {}, // the old background program stops at once, or never
+    sleep,
   });
   await settle(); // the list finds the Bots session
   return finished;
@@ -901,6 +935,14 @@ describe("with the list closed", () => {
     expect(started()).toEqual(["Inbox"]);
   });
 
+  // A folder in place of the file stops it being written, even for root.
+  it("the program still starts bots when it can't record its PID", async () => {
+    mkdirSync(inHome(".local/state/rex-bots/background.pid"), { recursive: true });
+    const program = await background();
+    await program.tickAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+  });
+
   it("the program ends when Rex's server stops, and doesn't start it again", async () => {
     const program = await background();
     rex.stopped = true;
@@ -1323,6 +1365,15 @@ describe("the example bot", () => {
     await checkAt(at(4, 10));
   }
 
+  it("shows the whole warning about gh in a narrow pane", async () => {
+    await offered(50);
+    // As one line, wherever it wraps, which can be after a / in the folder's path.
+    const shown = (await frame()).replace(/\s+/g, " ").replaceAll("/ ", "/");
+    expect(shown).toContain(
+      "Adding it lets Claude in ~/.config/rex-bots run gh search prs and gh pr view without asking.",
+    );
+  });
+
   it("says before you add it that Claude may run its gh commands without asking", async () => {
     await offered(80);
     const shown = await frame();
@@ -1335,6 +1386,18 @@ describe("the example bot", () => {
       expect(shown).toContain(line);
     }
     expect(existsSync(inHome(SETTINGS))).toBe(false);
+  });
+
+  it("says Claude's settings in the bots' folder stay as they are, when there are some", async () => {
+    await offered();
+    mkdirSync(inHome(".config/rex-bots/.claude"), { recursive: true });
+    writeFileSync(inHome(SETTINGS), '{ "permissions": { "allow": [] } }');
+    await checkAt(at(4, 10, 1));
+    const shown = (await frame()).replace(/\s+/g, " "); // as one line, wherever it wraps
+    expect(shown).toContain(
+      "Claude's settings in ~/.config/rex-bots are already there, so they stay as they are, and Claude may ask before it runs gh.",
+    );
+    expect(shown).not.toContain("without asking");
   });
 
   it("lets Claude run those two commands in the bots' folder once it's added", async () => {
@@ -1354,12 +1417,67 @@ describe("the example bot", () => {
     expect(await frame()).toContain("Next: Fri Dec 04 13:00");
   });
 
+  // A file in place of the settings' folder stops them being written, even for root.
   it("says why when its settings can't be written, and can be added again", async () => {
     await offered();
-    mkdirSync(inHome(".config/rex-bots/.claude"), { recursive: true });
-    chmodSync(inHome(".config/rex-bots/.claude"), 0o555); // read-only
+    mkdirSync(inHome(".config/rex-bots"));
+    writeFileSync(inHome(".config/rex-bots/.claude"), "");
     await click("  Add  ");
-    expect(await frame()).toContain("settings.local.json can't be written (EACCES).");
+    expect(await frame()).toContain("settings.local.json can't be written (ENOTDIR).");
+    expect(await frame()).toContain("No bots yet.");
+    rmSync(inHome(".config/rex-bots/.claude"));
+    await click("  Add  ");
+    expect(read(SETTINGS)).toBe(ALLOWED);
+    expect(await frame()).toContain("Next: Fri Dec 04 13:00");
+  });
+
+  it("says where .claude links to when that isn't there, rather than that something is", async () => {
+    await offered(240);
+    mkdirSync(inHome(".config/rex-bots"));
+    symlinkSync(inHome("dotfiles/claude"), inHome(".config/rex-bots/.claude"));
+    await click("  Add  ");
+    const shown = (await frame()).replace(/\s+/g, ""); // wherever the paths wrap
+    expect(shown).not.toContain("EEXIST");
+    const why = `settings.local.json can't be written, as .claude links to ${inHome("dotfiles/claude")},`;
+    expect(shown).toContain(why.replace(/\s+/g, ""));
+  });
+
+  // A disk that fills up as a file is written leaves it there, empty. Here a limit on how big a
+  // file the program may write does it.
+  it("keeps no settings it couldn't finish writing, so adding it again works", async () => {
+    await offered();
+    const script = `import { addExample } from "./files.ts";
+      import { explain } from "../shared/program.ts";
+      try { addExample(${JSON.stringify(home)}); } catch (e) { console.log(explain(e)); }`;
+    const limited = 'trap "" XFSZ; ulimit -f 0; exec "$0" -e "$1"';
+    const child = Bun.spawn(["/bin/sh", "-c", limited, process.execPath, script], {
+      cwd: import.meta.dir,
+      stdout: "pipe",
+    });
+    expect(await new Response(child.stdout).text()).toContain(
+      "settings.local.json can't be written (EFBIG).",
+    );
+    expect(existsSync(inHome(SETTINGS))).toBe(false);
+    expect(existsSync(inHome(".config/rex-bots/check-github.md"))).toBe(false);
+    await click("  Add  ");
+    expect(read(SETTINGS)).toBe(ALLOWED);
+    expect(await frame()).toContain("Next: Fri Dec 04 13:00");
+  });
+
+  it("is added, and leaves its settings alone, when they link to a file that isn't there yet", async () => {
+    await offered();
+    mkdirSync(inHome(".config/rex-bots/.claude"), { recursive: true });
+    symlinkSync(inHome("dotfiles/settings.local.json"), inHome(SETTINGS));
+    await click("  Add  ");
+    expect(readlinkSync(inHome(SETTINGS))).toBe(inHome("dotfiles/settings.local.json"));
+    expect(await frame()).toContain("Next: Fri Dec 04 13:00");
+  });
+
+  it("says why, and isn't added, when a folder is where its settings go", async () => {
+    await offered();
+    mkdirSync(inHome(SETTINGS), { recursive: true });
+    await click("  Add  ");
+    expect(await frame()).toContain("settings.local.json can't be written (EISDIR).");
     expect(await frame()).toContain("No bots yet.");
   });
 });
@@ -1573,6 +1691,16 @@ describe("the list's tab in Rex", () => {
     expect(statuses).toEqual([IDLE, wrong("Check GitHub didn't start. Rex: no such folder")]);
     await checkAt(at(7, 9));
     expect(statuses).toEqual([IDLE, wrong("Check GitHub didn't start. Rex: no such folder"), IDLE]);
+  });
+
+  // A file in place of the skill's folder stops it being written, even for root.
+  it("isn't marked when the skill can't be written as the list opens, which it says until you click", async () => {
+    writeFileSync(inHome(".agents"), "");
+    await reopen({ addable: true });
+    expect(statuses).toEqual([IDLE]);
+    expect(await frame()).toContain("ENOTDIR");
+    await click("New bot");
+    expect(await frame()).not.toContain("ENOTDIR");
   });
 
   it("is marked as soon as the list opens on a Rex too old to start bots", async () => {
@@ -1828,6 +1956,17 @@ describe("a new version of the list", () => {
   const checks = () =>
     calls.filter((argv) => argv.join(" ") === `rex config check --json ${inHome(ADDON)}`);
   const sayingRunning = "Bots start while the Rex app is open.";
+  // Whether pkill -f with this pattern finds the program that starts bots, installed anywhere,
+  // and nothing else.
+  const findsProgram = (pattern = "$^") =>
+    [
+      "rex-bots background",
+      "/opt/homebrew/bin/rex-bots background",
+      "/Users/me/.local/bin/rex-bots background",
+    ].every((line) => new RegExp(pattern).test(line)) &&
+    !["rex-bots background now", "/bin/sh -c pgrep -f 'rex-bots background'"].some((line) =>
+      new RegExp(pattern).test(line),
+    );
 
   // Added to Rex by an older version, from a terminal with OLD_PATH, and Rex runs that version's
   // program to start bots.
@@ -1845,6 +1984,16 @@ describe("a new version of the list", () => {
     screen.renderer.destroy();
     calls = [];
     return older;
+  }
+  // Added to Rex by the first version, which started no program, and rex-bots is installed in
+  // /opt/homebrew/bin.
+  async function fromBeforeBackground() {
+    mkdirSync(inHome("rex"));
+    writeFileSync(inHome("rex/init.lua"), 'require("rex-bots")\n');
+    writeFileSync(inHome(ADDON), BEFORE_BACKGROUND);
+    rex.installedIn = "/opt/homebrew/bin";
+    screen.renderer.destroy();
+    calls = [];
   }
   // This version's list, opened from a terminal with this PATH.
   const upgraded = (path = "/usr/local/elsewhere:/bin") => open({ addable: true, path });
@@ -1913,9 +2062,297 @@ describe("a new version of the list", () => {
     expect(shown).toContain(
       "rex-bots.lua is up to date, but the old program that starts bots didn't stop. It runs until Rex's server stops.",
     );
-    expect(shown).toContain(
-      "To swap it now, run: pkill -KILL -f '^rex-bots background$'; rex config reload",
-    );
+  });
+
+  it("swaps the old program at a later start, when it didn't stop the first time", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await upgraded();
+    rex.ignoresKill = false;
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect(kills()).toEqual([["kill", "41"]]);
+    expect([...programs.values()]).toEqual([firstLine()]);
+    expect(await frame()).not.toContain("didn't stop");
+    expect(await frame()).toContain(sayingRunning);
+  });
+
+  it("has Rex load the file at a later start, when it couldn't once the old program had stopped", async () => {
+    await addedByOlderVersion();
+    rex.reloadsLeft = 1;
+    await upgraded();
+    expect(programs.size).toBe(0);
+    delete rex.reloadsLeft;
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect([...programs.values()]).toEqual([firstLine()]);
+    expect(await frame()).not.toContain("couldn't reload");
+    expect(await frame()).toContain(sayingRunning);
+  });
+
+  it("says so again at a later start, while the old program still doesn't stop", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await upgraded();
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect(kills()).toEqual([["kill", "41"]]);
+    expect(await frame()).toContain("the old program that starts bots didn't stop.");
+  });
+
+  // Two versions can be installed, such as one from brew and one in ~/.local/bin, and each list
+  // that opens brings what's added to Rex up to date. This test's list is dev, which is newest.
+  describe("when another version is installed too", () => {
+    const addonOf = (version: string) =>
+      rexBotsAddon(run, OLD_PATH, { home, sleep: async () => {}, version });
+
+    // Added to Rex by this version, and Rex runs its program, started from the file.
+    async function addedBy(version: string) {
+      rex.installedIn = "/opt/homebrew/bin";
+      screen.renderer.destroy();
+      await open({ addable: true, path: OLD_PATH });
+      await click("Add to Rex");
+      const lua = read(ADDON).replace(
+        /^-- Written by rex-bots dev /,
+        `-- Written by rex-bots ${version} `,
+      );
+      writeFileSync(inHome(ADDON), lua);
+      programs.clear();
+      await run(["rex", "config", "reload"]);
+      calls = [];
+    }
+
+    it("leaves a newer version's file, and the program Rex started from it, as they are", async () => {
+      await addedBy("0.10.0");
+      const before = read(ADDON);
+      expect(await (await addonOf("0.9.0")).update()).toBe("unchanged");
+      expect(read(ADDON)).toBe(before);
+      expect([reloads(), kills()]).toEqual([[], []]);
+    });
+
+    // The rex-bots on the saved PATH is 0.9.0, and you open 0.10.0's list from elsewhere, such as
+    // a clone, so Rex runs the 0.9.0 program from 0.10.0's file.
+    it("keeps a newer version's file whichever version's program Rex runs from it", async () => {
+      await addedBy("0.9.0");
+      expect(await (await addonOf("0.10.0")).update()).toBe("updated");
+      const newer = read(ADDON);
+      calls = [];
+      expect(await (await addonOf("0.9.0")).update()).toBe("unchanged");
+      expect(await (await addonOf("0.10.0")).update()).toBe("unchanged");
+      expect(read(ADDON)).toBe(newer);
+      expect([reloads(), kills()]).toEqual([[], []]);
+    });
+
+    // As the README says to do after you've gone back to the older version.
+    it("writes the older one's file once you delete the newer one's, with the list's PATH", async () => {
+      await addedBy("0.10.0");
+      const running = [...programs.keys()];
+      rmSync(inHome(ADDON));
+      const path = "/opt/homebrew/bin:/bin";
+      const older = await rexBotsAddon(run, path, {
+        home,
+        sleep: async () => {},
+        version: "0.9.0",
+      });
+      expect(await older.update()).toBe("updated");
+      expect(firstLine()).toStartWith("-- Written by rex-bots 0.9.0 ");
+      expect(savedPath(read(ADDON))).toBe(JSON.stringify(path));
+      expect(kills()).toEqual(running.map((pid) => ["kill", pid]));
+      expect([...programs.values()]).toEqual([firstLine()]);
+    });
+
+    it("replaces an older version's file, and swaps its program", async () => {
+      await addedBy("0.9.0");
+      const running = [...programs.keys()];
+      expect(await (await addonOf("0.10.0")).update()).toBe("updated");
+      expect(firstLine()).toStartWith("-- Written by rex-bots 0.10.0 ");
+      expect(kills()).toEqual(running.map((pid) => ["kill", pid]));
+      expect([...programs.values()]).toEqual([firstLine()]);
+    });
+
+    it("leaves the older one's program running when Rex turned the newer one's file down", async () => {
+      await addedBy("0.9.0");
+      const running = [...programs.keys()];
+      rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";
+      const newer = await addonOf("0.10.0");
+      await expect(newer.update()).rejects.toThrow("wasn't updated");
+      delete rex.cantLoad;
+      calls = [];
+      expect(await (await addonOf("0.9.0")).update()).toBe("unchanged");
+      expect([reloads(), kills()]).toEqual([[], []]);
+      expect([...programs.keys()]).toEqual(running);
+    });
+
+    // A file's time comes from a clock that may tick only every few milliseconds, as on Linux,
+    // or have gone back since the program started, so it can't tell which was first.
+    it("swaps its program even when the clock says that started after the new file", async () => {
+      await addedBy("0.9.0");
+      const running = [...programs.keys()];
+      const later = new Date(Date.now() + 60 * 60_000);
+      utimesSync(inHome(".local/state/rex-bots/background.pid"), later, later);
+      expect(await (await addonOf("0.10.0")).update()).toBe("updated");
+      expect(kills()).toEqual(running.map((pid) => ["kill", pid]));
+      expect([...programs.values()]).toEqual([firstLine()]);
+    });
+  });
+
+  it("leaves alone the program Rex started from the file as it is now", async () => {
+    screen.renderer.destroy();
+    await open({ addable: true, path: OLD_PATH });
+    await click("Add to Rex");
+    await background(); // as Rex starts it from the file
+    programs.set(String(process.pid), firstLine());
+    screen.renderer.destroy();
+    calls = [];
+    await upgraded();
+    expect([reloads(), kills()]).toEqual([[], []]);
+  });
+
+  it("marks the list's tab while the old program still runs, whatever you click", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    statuses = [];
+    await upgraded();
+    const marked = statuses.at(-1);
+    expect(marked).toEqual({
+      state: "error",
+      app: "rex-bots",
+      message: expect.stringContaining("the old program that starts bots didn't stop."),
+    });
+    await click("New bot");
+    expect(await frame()).toContain("didn't stop.");
+    expect(statuses.at(-1)).toEqual(marked);
+  });
+
+  it("stops marking the list's tab once you've swapped the old program as it says", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    statuses = [];
+    await upgraded();
+    expect(statuses.at(-1)).toMatchObject({ state: "error" });
+    programs.delete("41"); // pkill -KILL
+    await run(["rex", "config", "reload"]);
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).not.toContain("didn't stop");
+    expect(statuses.at(-1)).toEqual({ state: "idle", app: "rex-bots" });
+  });
+
+  // You swapped it with the list closed, so the swap is still noted when the file, changed by hand
+  // since, can't be brought up to date.
+  it("keeps marking the list's tab when the file wasn't updated, though an earlier swap is done", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await upgraded();
+    screen.renderer.destroy();
+    rex.ignoresKill = false;
+    programs.delete("41"); // pkill -KILL
+    await run(["rex", "config", "reload"]);
+    writeFileSync(inHome(ADDON), `${read(ADDON)}-- changed by hand\n`);
+    rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";
+    statuses = [];
+    await upgraded();
+    expect(await frame()).toContain("rex-bots.lua in Rex's config wasn't updated.");
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).toContain("rex-bots.lua in Rex's config wasn't updated.");
+    expect(statuses.at(-1)).toEqual({
+      state: "error",
+      app: "rex-bots",
+      message: expect.stringContaining("rex-bots.lua in Rex's config wasn't updated."),
+    });
+  });
+
+  it("still writes the file, and marks the list's tab whatever you click, when it can't ask whether Rex is too old as it starts", async () => {
+    await addedByOlderVersion();
+    rex.cantStart = "rex --autostart=false server status";
+    statuses = [];
+    await upgraded();
+    delete rex.cantStart;
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    const marked = statuses.at(-1);
+    expect(marked).toEqual({
+      state: "error",
+      app: "rex-bots",
+      message: expect.stringContaining("spawn EAGAIN"),
+    });
+    await click("New bot");
+    expect(await frame()).toContain("spawn EAGAIN");
+    expect(statuses.at(-1)).toEqual(marked);
+  });
+
+  // A file in place of the skill's folder stops it being written, even for root.
+  it("still writes the file when the skill can't be written", async () => {
+    await addedByOlderVersion();
+    rmSync(inHome(".agents"), { recursive: true });
+    writeFileSync(inHome(".agents"), "");
+    await upgraded();
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    expect(kills()).toEqual([["kill", "41"]]);
+  });
+
+  it("marks the list's tab when Rex can't load the new file", async () => {
+    await addedByOlderVersion();
+    rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";
+    statuses = [];
+    await upgraded();
+    expect(statuses.at(-1)).toEqual({
+      state: "error",
+      app: "rex-bots",
+      message: expect.stringContaining("rex-bots.lua in Rex's config wasn't updated."),
+    });
+  });
+
+  it("shows your bots while the old program that starts bots stops", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true; // so the list waits for it
+    const [waiting, waited] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const sleep = () => {
+      waiting.resolve();
+      return waited.promise;
+    };
+    const opening = open({ addable: true, path: "/usr/local/elsewhere:/bin", sleep });
+    await waiting.promise;
+    expect(await frame()).toContain("Check GitHub");
+    waited.resolve();
+    await opening;
+  });
+
+  it.each([
+    ["the old one", addedByOlderVersion],
+    ["none, as the file was from before bots started without the list", fromBeforeBackground],
+  ])(
+    "says Rex starts bots once it has swapped the program, which starts a moment later, when it replaced %s",
+    async (_what, before) => {
+      await before();
+      rex.startsLate = true;
+      await upgraded(OLD_PATH);
+      expect(await frame()).toContain(sayingRunning);
+      expect(await frame()).not.toContain("Rex isn't starting bots");
+      await checkAt(at(4, 8, 1));
+      expect([...programs.values()]).toEqual([firstLine()]);
+      expect(await frame()).toContain(sayingRunning);
+    },
+  );
+
+  // The command is read from what's shown, so it can be tried against programs as pgrep sees them.
+  it("suggests a command that kills only your old program, wherever it's installed", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    const shown = (await frame()).replace(/\s+/g, " ");
+    const command = shown.match(/To swap it now, run: (pkill .*?); rex config reload/)?.[1] ?? "";
+    expect(command).toStartWith(`pkill -KILL -U "$(id -u)" -f '`);
+    expect(findsProgram(command.match(/-f '([^']*)'$/)?.[1])).toBe(true);
+  });
+
+  it("says in rex-bots.lua how to stop the program, wherever it's installed", async () => {
+    await addedByOlderVersion();
+    await upgraded();
+    const line = read(ADDON).match(/^-- (pkill .*)$/m)?.[1] ?? "";
+    expect(line).toStartWith(`pkill -U "$(id -u)" -f '`);
+    expect(findsProgram(line.match(/-f '([^']*)'$/)?.[1])).toBe(true);
   });
 
   it("puts the old file back, and leaves the old program running, when Rex can't load it", async () => {
@@ -1928,6 +2365,58 @@ describe("a new version of the list", () => {
     const shown = await frame();
     expect(shown).toContain("rex-bots.lua in Rex's config wasn't updated. Rex: rex-bots.lua:40:");
     expect(shown).toContain(sayingRunning);
+  });
+
+  // Rex keeps the config it had, so the old file goes back, and a later start tries again.
+  it("puts the old file back, and says it wasn't updated, when Rex can't reload the new one", async () => {
+    const older = await addedByOlderVersion();
+    rex.reloadsLeft = 0;
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    expect(readFileSync(inHome(ADDON)).equals(Buffer.from(older))).toBe(true);
+    expect([...programs.keys()]).toEqual(["41"]);
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).toContain("rex-bots.lua in Rex's config wasn't updated.");
+    expect(shown).toContain("lost the server");
+    expect(shown).not.toContain("is up to date");
+  });
+
+  it("says the file is up to date, not that it wasn't, when Rex can't reload it once the old program has stopped", async () => {
+    await addedByOlderVersion();
+    rex.reloadsLeft = 1;
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    expect([...programs.keys()]).toEqual([]);
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).not.toContain("wasn't updated");
+    expect(shown).toContain(
+      "rex-bots.lua is up to date, but Rex couldn't reload it (Rex: Error: lost the server). To load it, run: rex config reload",
+    );
+  });
+
+  // A folder in place of a file stops it being read or removed, even for root.
+  it("says rex-bots.lua wasn't updated when what went wrong before was unexpected", async () => {
+    await addedByOlderVersion();
+    mkdirSync(inHome(".local/state/rex-bots/background.pid"), { recursive: true });
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).toContain(
+      "rex-bots.lua in Rex's config wasn't updated. Unexpected error: EISDIR",
+    );
+  });
+
+  it("says rex-bots.lua is up to date when what went wrong in the swap was unexpected", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await upgraded();
+    rex.ignoresKill = false;
+    rmSync(inHome(".local/state/rex-bots/swapping"));
+    mkdirSync(inHome(".local/state/rex-bots/swapping/stuck"), { recursive: true });
+    screen.renderer.destroy();
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).toContain(
+      "rex-bots.lua is up to date, but the swap of the program that starts bots went wrong. Unexpected error:",
+    );
   });
 
   it("writes nothing and stops nothing while the list isn't added to Rex", async () => {
@@ -1945,13 +2434,31 @@ describe("a new version of the list", () => {
     expect([reloads(), kills()]).toEqual([[], []]);
   });
 
-  it("replaces a file from before bots started without the list, and Rex starts them", async () => {
-    mkdirSync(inHome("rex"));
-    writeFileSync(inHome("rex/init.lua"), 'require("rex-bots")\n');
-    writeFileSync(inHome(ADDON), BEFORE_BACKGROUND);
-    rex.installedIn = "/opt/homebrew/bin";
+  // As when the rex-bots on the saved PATH is from before the program recorded its PID.
+  it("swaps a program that doesn't record its PID once, not at each start", async () => {
+    await addedByOlderVersion();
+    rex.recording = new Promise(() => {}); // it never does
+    await upgraded();
+    expect(kills()).toEqual([["kill", "41"]]);
     screen.renderer.destroy();
     calls = [];
+    await upgraded();
+    expect([reloads(), kills()]).toEqual([[], []]);
+    expect(await frame()).toContain(sayingRunning);
+  });
+
+  it("leaves the program Rex has only just started from the new file running", async () => {
+    await fromBeforeBackground();
+    const recording = Promise.withResolvers<void>();
+    rex.recording = recording.promise;
+    await upgraded(OLD_PATH);
+    expect(kills()).toEqual([]);
+    expect([...programs.values()]).toEqual([firstLine()]);
+    recording.resolve();
+  });
+
+  it("replaces a file from before bots started without the list, and Rex starts them", async () => {
+    await fromBeforeBackground();
     await upgraded(OLD_PATH);
     expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
     expect(kills()).toEqual([]);

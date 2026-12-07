@@ -1,16 +1,20 @@
 // The files the bots and their skill are in, and the one that remembers when each bot started.
 
 import {
+  closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import { errorCode, Failure, readJson } from "../shared/program.ts";
 import { parseBots } from "./bot.ts";
@@ -22,9 +26,12 @@ import SKILL from "./skill/SKILL.md" with { type: "text" };
 const SKILL_FOLDERS = [".claude/skills/rex-bots", ".agents/skills/rex-bots"];
 
 const botsFolder = (home: string) => join(home, ".config/rex-bots");
+const settingsPath = (home: string) => join(botsFolder(home), ".claude/settings.local.json");
 const runsPath = (home: string) => join(home, ".local/state/rex-bots/runs.json");
 const lockPath = (home: string) => join(home, ".local/state/rex-bots/starting.lock");
+const swapPath = (home: string) => join(home, ".local/state/rex-bots/swapping");
 const openingPath = (home: string) => join(home, ".local/state/rex-bots/opening.json");
+const programPath = (home: string) => join(home, ".local/state/rex-bots/background.pid");
 
 // Makes the folder the bots are in, if it isn't there, and gives its path.
 export function makeBotsFolder(home: string) {
@@ -47,18 +54,80 @@ export function readBots(home: string) {
 // What the example may run without asking: the two gh commands its prompt starts with.
 const EXAMPLE_ALLOWS = { permissions: { allow: ["Bash(gh search prs:*)", "Bash(gh pr view:*)"] } };
 
-// The settings go first, as the offer says the example comes with them. Settings that are already
-// there are someone's own, so they stay as they are.
+// Writes a file that isn't there yet, whole or not at all: one it made and couldn't finish, as
+// when the disk fills up, goes, so trying again works. Throws EEXIST when something is there.
+function writeNew(path: string, text: string) {
+  const file = openSync(path, "wx");
+  try {
+    writeFileSync(file, text);
+  } catch (e) {
+    rmSync(path, { force: true });
+    throw e;
+  } finally {
+    closeSync(file);
+  }
+}
+
+// Where a link leads, when it's a link to nothing, as to a folder not made yet, or null.
+function linkToNothing(path: string) {
+  try {
+    return lstatSync(path).isSymbolicLink() && !existsSync(path) ? readlinkSync(path) : null;
+  } catch {
+    return null; // and what went wrong before is said
+  }
+}
+
+// Settings that are already there, even as a link to a file that isn't there yet, are someone's
+// own, so they stay as they are. A folder in their place is a mistake to say, not settings, and
+// so is a link to nothing in place of the folder they go in.
+function writeSettings(path: string) {
+  const folder = dirname(path);
+  try {
+    if (!existsSync(folder)) mkdirSync(folder);
+    writeNew(path, `${JSON.stringify(EXAMPLE_ALLOWS, null, 2)}\n`);
+  } catch (e) {
+    const link = errorCode(e) === "EEXIST" ? linkToNothing(folder) : null;
+    if (link)
+      throw new Failure(
+        `${path} can't be written, as ${basename(folder)} links to ${link}, which isn't there.`,
+      );
+    const found = errorCode(e) === "EEXIST" ? lstatSync(path, { throwIfNoEntry: false }) : null;
+    if (found?.isDirectory()) throw new Failure(`${path} can't be written (EISDIR).`);
+    if (!found) throw new Failure(`${path} can't be written (${reason(e)}).`);
+  }
+}
+
+/**
+ * Whether Claude's settings are already in the bots' folder, which adding the example keeps as
+ * they are, even as a link to a file that isn't there yet.
+ * @param home the person's home folder.
+ * @returns false when they aren't, or can't be looked at.
+ */
+export function hasSettings(home: string) {
+  try {
+    const found = lstatSync(settingsPath(home), { throwIfNoEntry: false });
+    return found !== undefined && !found.isDirectory();
+  } catch {
+    return false; // as when .claude is a file, which adding the example says
+  }
+}
+
+// An error's code, such as EACCES, or what it says when it has none.
+const reason = (e: unknown) =>
+  String(errorCode(e) ?? (e instanceof Error ? e.message : e)).replace(/\.$/, "");
+
+/**
+ * Adds the example bot, Check GitHub, and settings in the bots' folder that let Claude run its
+ * two gh commands without asking. The settings go first, as the offer says the example comes
+ * with them.
+ * @param home the person's home folder.
+ * @throws a Failure that says why when the settings can't be written, and an error from the file
+ * system when the bot's file can't be, or is already there.
+ */
 export function addExample(home: string) {
   const folder = makeBotsFolder(home);
-  const settings = join(folder, ".claude/settings.local.json");
-  try {
-    mkdirSync(dirname(settings), { recursive: true });
-    writeFileSync(settings, `${JSON.stringify(EXAMPLE_ALLOWS, null, 2)}\n`, { flag: "wx" });
-  } catch (e) {
-    if (!existsSync(settings)) throw new Failure(`${settings} can't be written (${errorCode(e)}).`);
-  }
-  writeFileSync(join(folder, "check-github.md"), EXAMPLE, { flag: "wx" });
+  writeSettings(settingsPath(home));
+  writeNew(join(folder, "check-github.md"), EXAMPLE);
 }
 
 // Writes the skill where Claude looks for skills, and where other agents do, over what's there.
@@ -124,6 +193,72 @@ export function readOpening(home: string): Opening | null {
  */
 export function forgetOpening(home: string) {
   rmSync(openingPath(home), { force: true });
+}
+
+/**
+ * Records the PID of the program that starts bots as it starts, over the last one's, so an
+ * upgrade can tell it from a program Rex started before rex-bots.lua last changed.
+ * @param home the person's home folder.
+ * @param pid the program's PID.
+ * @throws an error from the file system when the file can't be written.
+ */
+export function recordProgram(home: string, pid: string) {
+  const path = programPath(home);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, pid);
+}
+
+/**
+ * The PID the program that starts bots last recorded.
+ * @param home the person's home folder.
+ * @returns the PID, or null when no program has recorded one since rex-bots.lua last changed,
+ * or the file doesn't say.
+ * @throws an error from the file system when the file is there but can't be read.
+ */
+export function recordedProgram(home: string) {
+  try {
+    const pid = readFileSync(programPath(home), "utf8").trim();
+    return /^\d+$/.test(pid) ? pid : null;
+  } catch (e) {
+    if (errorCode(e) === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/**
+ * Forgets the program that starts bots, before rex-bots.lua changes, so that only a program Rex
+ * starts from the new file records itself again.
+ * @param home the person's home folder.
+ * @throws an error from the file system when the file is there but can't be deleted.
+ */
+export function forgetProgram(home: string) {
+  rmSync(programPath(home), { force: true });
+}
+
+/**
+ * Notes that an upgrade is swapping the program that starts bots for the one Rex starts from a
+ * new rex-bots.lua, before it writes the file, so a later start finishes a swap that didn't.
+ * @param home the person's home folder.
+ * @throws an error from the file system when the note can't be written.
+ */
+export function noteSwap(home: string) {
+  replaceFile(swapPath(home), "");
+}
+
+/**
+ * Whether an upgrade has begun to swap the program that starts bots, and hasn't finished.
+ * @param home the person's home folder.
+ * @returns true from when noteSwap notes it until forgetSwap forgets it.
+ */
+export const isSwapping = (home: string) => existsSync(swapPath(home));
+
+/**
+ * Forgets the swap, once the old programs have stopped and Rex has loaded rex-bots.lua again.
+ * @param home the person's home folder.
+ * @throws an error from the file system when the note is there but can't be removed.
+ */
+export function forgetSwap(home: string) {
+  rmSync(swapPath(home), { force: true });
 }
 
 // A start makes only a few rex calls one after another, and each gives up after 10 seconds, so a

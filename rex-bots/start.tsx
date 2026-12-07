@@ -53,20 +53,27 @@ function markTab(list: List, report: Report) {
 
 /**
  * Puts the list on screen, and keeps it and the list's tab in Rex up to date until the renderer
- * is destroyed.
+ * is destroyed. Once it has checked for bots that are due, it brings what it added to Rex up to
+ * date, which can swap the program that starts bots.
  * @param options what the list needs, as Options says.
  * @returns a function that resolves once the list has finished any check or Run now it started,
  * which the program waits for before it ends.
  */
 export async function start(options: Options) {
   const { renderer, every, addable, path, report, follow, sleep, ...computer } = options;
-  const addon = addable ? await rexBotsAddon(computer.run, path, sleep) : null;
+  const addon = addable
+    ? await rexBotsAddon(computer.run, path, { home: computer.home, sleep })
+    : null;
   const list = createList(computer, addon);
+  // An upgrade can wait for the old program that starts bots to stop, so the list and its bots
+  // are on screen first.
+  await render(() => <BotsPage list={list} />, renderer);
   await list.load();
   await list.check();
+  if (renderer.isDestroyed) return list.finished; // closed meanwhile
   renderer.once("destroy", every(list.check));
   renderer.once("destroy", markTab(list, report));
   renderer.once("destroy", watchBots(computer.run, follow, list.lookAtTabs, sleep));
-  await render(() => <BotsPage list={list} />, renderer);
+  await list.upgrade();
   return list.finished;
 }
