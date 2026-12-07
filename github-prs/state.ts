@@ -11,6 +11,19 @@ export type Page =
 
 export type View = "review" | "tagged" | "opened";
 
+// When a message leaves the footer:
+//   "refresh": at the end of the next refresh, which says what it found instead. For news from
+//     a refresh.
+//   "pick": then too, or once the highlighted PR changes, or Claude starts or stops setting one
+//     up, any of which can make it untrue. For why Claude didn't start.
+//   "seen": once the person next clicks or presses a key, and not before, so a list they weren't
+//     watching still shows it. For what came of a click, and what went wrong as the list started.
+export type Lifetime = "refresh" | "pick" | "seen";
+
+// What the footer says in place of when the list was last updated. bad: an error, which shows
+// in red in place of the keys.
+export type Message = Readonly<{ text: string; bad: boolean; lasts: Lifetime }>;
+
 export type ListState = Readonly<{
   feed: Feed;
   refreshing: boolean;
@@ -22,6 +35,8 @@ export type ListState = Readonly<{
   preparing: PullId | null; // the PR Claude is being set up for
   signedOut: string | null; // why the last refresh failed, when signing in to GitHub again fixes it
   signingIn: boolean; // whether the tab for signing in to GitHub again is open
-  message: Readonly<{ text: string; bad: boolean }> | null;
+  // At most one of each lifetime, the newest last. The footer shows the newest, and an older one
+  // shows again once the newer one goes.
+  messages: readonly Message[];
   offer: "later" | "asking" | "answered"; // whether to ask about adding the list to Rex
 }>;

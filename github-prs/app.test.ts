@@ -3,23 +3,30 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
+  readSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
 import type { Run } from "../shared/program.ts";
 import type { Follow } from "../shared/rex/command.ts";
 import { marksFile } from "./pulls/marks.ts";
 import { Instant } from "./pulls/pull.ts";
 import ADDON from "./rex/github-prs.lua" with { type: "text" };
+import ADDON_0_1_0 from "./rex/github-prs-0.1.0.lua" with { type: "text" };
 import type { Report } from "./rex/news.ts";
 import { settingsFile } from "./settings.ts";
 import { start } from "./start.tsx";
@@ -73,6 +80,8 @@ let github: {
   opened: ReturnType<typeof openedPr>[];
   accounts: Record<string, AccountFixture[]>;
   error?: string | null;
+  authError?: string; // what gh says when it can't list its accounts
+  held?: PromiseWithResolvers<void>; // holds gh's answers about PRs, which are settled when asked
   branches?: PromiseWithResolvers<void>; // holds gh's answer about a PR's branches, so Claude stays starting
 };
 let rex: {
@@ -80,9 +89,18 @@ let rex: {
   refuses?: boolean;
   error?: string;
   checkError?: string; // what Rex says about a file it can't load
+  checkHeld?: PromiseWithResolvers<void>; // holds Rex's answer about a file it's asked to check
+  checking?: () => void; // what else happens while Rex checks a file
+  checked?: { code: number; stdout: string; stderr: string }; // Rex's whole answer about a file
+  signInError?: string; // what Rex says when it can't open the tab for signing in
+  waitError?: string; // what Rex says when it can't wait for that tab to close
   claude?: string;
   signInTab?: PromiseWithResolvers<void>;
-  old?: boolean; // Rex is from before it could start Claude this way
+  old?: boolean; // Rex is from before it could start Claude this way, or open links
+  noOpen?: boolean; // the computer has no open command of its own, as on Linux
+  server?: string; // the running server's version, when the rex command is newer than it
+  unknownFlag?: string; // a flag Rex turns down when it opens a tab
+  tabsHeld?: PromiseWithResolvers<void>; // holds Rex's next answer about which tabs are open
 };
 let tabs: TabFixture[];
 let calls: (readonly string[])[];
@@ -95,7 +113,9 @@ const run: Run = async (argv) => {
   calls.push(argv);
   const command = argv.join(" ");
   const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
-  if (github.error && argv[1] === "api") return { code: 1, stdout: "", stderr: github.error };
+  const failing = github.error;
+  if (argv[1] === "api") await github.held?.promise;
+  if (failing && argv[1] === "api") return { code: 1, stdout: "", stderr: failing };
   if (command.includes("opened: search"))
     return ok(
       JSON.stringify({ data: { viewer: { login: "alex" }, opened: { nodes: github.opened } } }),
@@ -110,7 +130,14 @@ const run: Run = async (argv) => {
   }
   if (command.includes("remote get-url origin"))
     return ok(`git@${HOST}:acme/${argv[2]?.split("/").pop()}.git\n`);
+  if (command.startsWith("gh auth status") && github.authError)
+    return { code: 1, stdout: "", stderr: github.authError };
   if (command.startsWith("gh auth status")) return ok(JSON.stringify({ hosts: github.accounts }));
+  if (command.startsWith("rex config check --json /")) {
+    await rex.checkHeld?.promise;
+    rex.checking?.();
+    if (rex.checked) return rex.checked;
+  }
   // As Rex does, the error is in the report, and stderr only says there was one.
   if (command.startsWith("rex config check --json /") && rex.checkError) {
     const diagnostics = [{ severity: "error", message: rex.checkError }];
@@ -118,16 +145,30 @@ const run: Run = async (argv) => {
     return { code: 1, stdout: JSON.stringify({ path: argv.at(-1), diagnostics }), stderr };
   }
   if (command.startsWith("rex config check --json")) return ok(JSON.stringify({ path: rex.init }));
+  if (command === "rex --autostart=false server status --json") {
+    const version = rex.server ?? (rex.old ? "0.1.0-preview.25" : "1.0.2-preview.1");
+    return ok(JSON.stringify({ rex_version: version, api_revision: 37 }));
+  }
   // An old Rex doesn't know the flag that gives Claude its PATH.
   if (rex.old && command === "rex version") return ok("rex 0.1.0-preview.25\ncommit: abc\n");
   if (rex.old && argv[0] === "rex" && argv.includes("--env"))
     return { code: 2, stdout: "", stderr: "Error: unknown flag: --env\n\nUsage:\n" };
+  if (rex.old && command.startsWith("rex open"))
+    return { code: 2, stdout: "", stderr: `Error: unknown command "open" for "rex"\n\nUsage:\n` };
+  if (rex.noOpen && argv[0] === "open")
+    return { code: 127, stdout: "", stderr: "open is not on PATH." };
+  if (rex.unknownFlag && command.startsWith("rex window new"))
+    return { code: 1, stdout: "", stderr: `Error: unknown flag: ${rex.unknownFlag}\n` };
   if (command.startsWith("rex open") && rex.refuses)
     return { code: 1, stdout: "", stderr: "Rex.app is not accepting actions." };
   if (command.startsWith("rex config reload") && rex.error)
     return { code: 1, stdout: "", stderr: rex.error };
+  if (command.startsWith("rex window new Sign in") && rex.signInError)
+    return { code: 1, stdout: "", stderr: rex.signInError };
   if (command.startsWith("rex window new Sign in"))
     return ok(JSON.stringify({ window_id: "window:9" }));
+  if (command === "rex wait window:9" && rex.waitError)
+    return { code: 1, stdout: "", stderr: rex.waitError };
   if (command === "rex wait window:9") await rex.signInTab?.promise;
   if (command.endsWith("program_status"))
     return ok(
@@ -135,7 +176,12 @@ const run: Run = async (argv) => {
         records: rex.claude ? [{ state: rex.claude, effective_app: "claude-code" }] : [],
       }),
     );
-  if (command.startsWith("rex window ls")) return ok(JSON.stringify({ windows: tabs }));
+  if (command.startsWith("rex window ls")) {
+    const held = rex.tabsHeld;
+    delete rex.tabsHeld; // only the next answer
+    await held?.promise;
+    return ok(JSON.stringify({ windows: tabs }));
+  }
   return ok("");
 };
 
@@ -441,6 +487,35 @@ describe("Claude", () => {
     expect(await frame()).not.toContain("unknown flag");
   });
 
+  // After the Rex app updates, its new rex command knows --env, but the server still running
+  // starts the program without it.
+  it("says so when the running Rex is too old to start it, though its rex command is newer", async () => {
+    rex.server = "0.1.0-preview.25";
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain("This needs a newer Rex than 0.1.0-preview.25. Update Rex");
+    expect(rexCall("new")).toBeUndefined();
+  });
+
+  // Rex's changelog adds --env in 0.1.0-preview.26, so that server and every later one start it.
+  for (const server of ["0.1.0-preview.26", "1.0.0-preview.1", "1.0.0"]) {
+    it(`starts it on a Rex server as new as ${server}`, async () => {
+      rex.server = server;
+      await point("api #12");
+      await click("Review  ");
+      expect(await frame()).not.toContain("newer Rex");
+      expect(rexCall("new")?.[3]).toBe("Review api#12");
+    });
+  }
+
+  it("shows Rex's own error for a flag that a newer Rex wouldn't know either", async () => {
+    rex.unknownFlag = "--cwdd";
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain("Rex: Error: unknown flag: --cwdd");
+    expect(await frame()).not.toContain("newer Rex");
+  });
+
   it("is returned to when its tab is already open", async () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
@@ -450,6 +525,16 @@ describe("Claude", () => {
     await frame();
     expect(rexCall("focus")).toEqual(["rex", "window", "focus", "window:7"]);
     expect(rexCall("new")).toBeUndefined();
+  });
+
+  it("is returned to when its tab is open, even with a mistake in the settings", async () => {
+    tabs = [reviewTab];
+    emit({ type: "session_view_changed", payload: {} });
+    write(inHome(".config/github-prs/settings.json"), `{ "checkouts": ["/src"], }`);
+    await point("api #12");
+    await click("Resume");
+    expect((await frame()).replace(/\s+/g, " ")).not.toContain("not valid"); // wherever it wraps
+    expect(rexCall("focus")).toEqual(["rex", "window", "focus", "window:7"]);
   });
 
   describe("in its tab", () => {
@@ -515,6 +600,48 @@ describe("Claude", () => {
     expect(await frame()).toContain("This PR has no feedback for Claude to work on yet.");
   });
 
+  it("doesn't start on a PR with no feedback when its tab closed since the list looked", async () => {
+    tabs = [{ ...reviewTab, window_id: "window:8", label: "Revise docs#30" }];
+    emit({ type: "session_view_changed", payload: {} });
+    await click("My PRs");
+    await point("docs #30");
+    expect(await frame()).toContain("Resume");
+    tabs = []; // and Rex hasn't said so yet
+    await press("c");
+    await frame();
+    expect(rexCall("new")).toBeUndefined();
+    expect(await frame()).toContain(`Could not go back to "Revise docs#30": Its tab has closed.`);
+  });
+
+  it("starts again on a PR it can start when its tab closed since the list looked", async () => {
+    tabs = [reviewTab];
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    expect(await frame()).toContain("Resume");
+    tabs = []; // and Rex hasn't said so yet
+    await click("Resume");
+    await frame();
+    expect(rexCall("new")?.[3]).toBe("Review api#12");
+    expect(await frame()).not.toContain("Its tab has closed.");
+  });
+
+  it("starts again on a PR it can start when its tab closed as the list was looking at the tabs", async () => {
+    tabs = [reviewTab];
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    expect(await frame()).toContain("Resume");
+    tabs = [];
+    rex.tabsHeld = Promise.withResolvers<void>(); // Rex is slow to say which tabs are left
+    const looking = rex.tabsHeld;
+    emit({ type: "session_view_changed", payload: {} });
+    await click("Resume");
+    await frame();
+    looking.resolve();
+    await frame();
+    expect(rexCall("new")?.[3]).toBe("Review api#12");
+    expect(await frame()).not.toContain("Its tab has closed.");
+  });
+
   it("says why when you ask it to revise a PR you opened that has no feedback, until a refresh", async () => {
     await click("My PRs");
     await point("docs #30");
@@ -525,6 +652,16 @@ describe("Claude", () => {
     expect(await frame()).not.toContain("no feedback");
   });
 
+  it("stops saying a PR has no feedback once you move to another PR", async () => {
+    await click("My PRs");
+    await point("docs #30");
+    await press("c");
+    expect(await frame()).toContain("no feedback");
+    await point("api #20");
+    expect(await frame()).not.toContain("no feedback");
+    expect(await frame()).toContain("Updated");
+  });
+
   it("says it's still starting on another PR when you ask for a second one", async () => {
     github.branches = Promise.withResolvers<void>();
     await point("api #12");
@@ -533,6 +670,17 @@ describe("Claude", () => {
     await click("Review  ");
     expect(await frame()).toContain("Claude is starting on another PR. Try again once it has.");
     github.branches.resolve();
+  });
+
+  it("stops saying to try again once Claude has started on the other PR", async () => {
+    github.branches = Promise.withResolvers<void>();
+    await point("api #12");
+    await click("Review  ");
+    await point("web #59");
+    await click("Review  ");
+    expect(await frame()).toContain("Try again once it has.");
+    github.branches.resolve();
+    expect(await frame()).not.toContain("Try again once it has.");
   });
 
   it("says it's already starting when you ask again for the same PR", async () => {
@@ -579,6 +727,15 @@ describe("GitHub", () => {
     expect(calls).toContainEqual(["open", `https://${HOST}/acme/api/pull/12`]);
   });
 
+  // Rex's changelog adds rex open in 0.1.0-preview.26, with --env.
+  it("says to update Rex when it's too old to open a PR and the computer can't either", async () => {
+    rex.old = true;
+    rex.noOpen = true;
+    await click("Retry webhooks");
+    expect(await frame()).toContain("This needs a newer Rex than 0.1.0-preview.25. Update Rex");
+    expect(await frame()).not.toContain("unknown command");
+  });
+
   it("leaves the last good list on screen when a refresh fails, and says why", async () => {
     github.error = "HTTP 502";
     await click("Refresh");
@@ -604,6 +761,14 @@ describe("GitHub", () => {
     await reopen();
     expect(await frame()).toContain("gh is not signed in to ghe.example.com");
     expect(await frame()).not.toContain("rate limit");
+  });
+
+  it("says how to sign in when gh can't list its accounts, without naming a host", async () => {
+    github.authError = "To get started with GitHub CLI, please run:  gh auth login";
+    rmSync(inHome(".config"), { recursive: true });
+    await reopen();
+    expect(await frame()).toContain("gh is not signed in to GitHub. Run: gh auth login");
+    expect(await frame()).not.toContain("--hostname");
   });
 
   it("says to wait when your account reaches GitHub's rate limit", async () => {
@@ -730,6 +895,80 @@ describe("GitHub", () => {
     },
   );
 
+  it("keeps why Claude couldn't start on screen when a refresh then finds gh signed out", async () => {
+    write(inHome(".config/github-prs/settings.json"), JSON.stringify({ host: HOST }));
+    github.error = ANONYMOUS_LIMIT;
+    github.held = Promise.withResolvers<void>();
+    await click("Refresh");
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain(`Claude needs "checkouts"`);
+    github.held.resolve();
+    expect(await frame()).toContain("Sign in l");
+    expect(await frame()).toContain(`Claude needs "checkouts"`);
+  });
+
+  it("says why the tab for signing in didn't open, while your PRs are on screen", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.signInError = "Error: session not found";
+    await click("Refresh");
+    await press("l");
+    expect(await frame()).toContain("Rex: Error: session not found");
+    expect(await frame()).toContain("Sign in l");
+  });
+
+  // Rex's changelog adds --interactive after 0.1.0-preview.13.
+  it("says to update Rex when it's too old to open the tab for signing in", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.unknownFlag = "--interactive";
+    await click("Refresh");
+    await press("l");
+    expect(await frame()).toContain("This needs a newer Rex. Update Rex");
+    expect(await frame()).not.toContain("unknown flag");
+  });
+
+  it("says why when Rex can't wait for the tab for signing in to close", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.waitError = "Error: lost the connection to the server";
+    await click("Refresh");
+    await press("l");
+    expect(await frame()).toContain("Rex: Error: lost the connection to the server");
+  });
+
+  it("shows your PRs once you've signed in, even when a refresh was already under way", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.signInTab = Promise.withResolvers<void>();
+    await click("Refresh");
+    await press("l");
+    github.held = Promise.withResolvers<void>();
+    await press("r"); // gh is asked before it has the new sign-in
+    github.error = null;
+    github.review.push(pr("api", 1, "Fix the build"));
+    rex.signInTab.resolve();
+    await frame();
+    github.held.resolve();
+    expect(await frame()).toContain("Fix the build");
+    expect(await frame()).not.toContain("Sign in");
+  });
+
+  it("shows your PRs once you've signed in, even when a refresh was finishing as you did", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    rex.signInTab = Promise.withResolvers<void>();
+    await click("Refresh");
+    await press("l");
+    rex.tabsHeld = Promise.withResolvers<void>(); // Rex is slow to say which tabs are open
+    const looking = rex.tabsHeld;
+    await press("r"); // gh is asked before it has the new sign-in
+    await frame();
+    github.error = null;
+    github.review.push(pr("api", 1, "Fix the build"));
+    rex.signInTab.resolve();
+    await frame();
+    looking.resolve();
+    expect(await frame()).toContain("Fix the build");
+    expect(await frame()).not.toContain("Sign in");
+  });
+
   it("offers to sign in again when the tab closes and a refresh still finds gh signed out", async () => {
     github.error = ANONYMOUS_LIMIT;
     rex.signInTab = Promise.withResolvers<void>();
@@ -739,6 +978,22 @@ describe("GitHub", () => {
     rex.signInTab.resolve();
     expect(await frame()).toContain("Sign in l");
     expect(await frame()).toContain("Retry webhooks");
+  });
+
+  it("names enter as the key that signs in when the offer takes the place of your PRs", async () => {
+    github.error = "HTTP 401: Bad credentials (https://ghe.example.com/api/graphql)";
+    await reopen();
+    const shown = (await footer()).join("\n");
+    expect(shown).toContain("enter Sign in");
+    expect(shown).not.toContain("enter Open");
+  });
+
+  it("names l as the key that signs in when the offer is above your PRs", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    await click("Refresh");
+    const shown = (await footer()).join("\n");
+    expect(shown).toContain("l Sign in");
+    expect(shown).toContain("enter Open");
   });
 
   it("shows the offer to sign in again and its reason whole in an 80-column pane", async () => {
@@ -915,6 +1170,21 @@ describe("the first run", () => {
     ]);
   });
 
+  it("leaves the sign-in tab's PATH alone when the list has none of its own", async () => {
+    asNewUser();
+    github.accounts = {};
+    await reopen();
+    const path = process.env.PATH;
+    delete process.env.PATH;
+    try {
+      await click("Sign in enter");
+      await frame();
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(rexCall("new")?.slice(7)).toEqual(["gh", "auth", "login"]);
+  });
+
   const checked = (error: string) => [{ login: "alex", active: true, state: "error", error }];
 
   it("offers to sign in when GitHub turns down gh's token for your account", async () => {
@@ -979,6 +1249,92 @@ describe("adding the list to Rex", () => {
     expect(initLua()).toBe("-- mine\n");
   });
 
+  it("keeps an init.lua that links to your dotfiles a link, with its permissions", async () => {
+    const mine = inHome("dotfiles/init.lua");
+    write(mine, "-- mine\n");
+    chmodSync(mine, 0o600);
+    mkdirSync(dirname(rex.init), { recursive: true });
+    symlinkSync(mine, rex.init);
+    await reopen({ addable: true });
+    await click("Add y");
+    expect(await frame()).toContain("Added.");
+    expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
+    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n-- mine\n`);
+    expect(statSync(mine).mode & 0o777).toBe(0o600);
+  });
+
+  // A dotfiles setup can link init.lua to a file it hasn't made yet.
+  const linkToNothing = () => {
+    const mine = inHome("dotfiles/init.lua");
+    mkdirSync(dirname(mine), { recursive: true });
+    mkdirSync(dirname(rex.init), { recursive: true });
+    symlinkSync(mine, rex.init);
+    return mine;
+  };
+
+  it("keeps an init.lua that links to a file not made yet a link, and makes that file", async () => {
+    const mine = linkToNothing();
+    await reopen({ addable: true });
+    await click("Add y");
+    expect(await frame()).toContain("Added.");
+    expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
+    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n`);
+  });
+
+  it.each([
+    ["by its full path", (mine: string) => mine],
+    ["from its own folder", (mine: string) => relative(dirname(rex.init), mine)],
+  ])(
+    "keeps an init.lua that links to a file in a folder not made yet a link, and makes both: %s",
+    async (_how, linkTo) => {
+      const mine = inHome("dotfiles/rex/init.lua");
+      mkdirSync(dirname(rex.init), { recursive: true });
+      symlinkSync(linkTo(mine), rex.init);
+      await reopen({ addable: true });
+      await click("Add y");
+      expect(await frame()).toContain("Added.");
+      expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
+      expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n`);
+    },
+  );
+
+  it("leaves an init.lua that links to a file not made yet a link when Rex can't load the change", async () => {
+    const mine = linkToNothing();
+    rex.error = "error init.lua:1: unexpected symbol";
+    await reopen({ addable: true });
+    await click("Add y");
+    expect(await frame()).toContain("This list wasn't added.");
+    expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
+    expect(existsSync(mine)).toBe(false);
+  });
+
+  it("keeps an init.lua that's a hard link to your dotfiles linked", async () => {
+    const mine = inHome("dotfiles/init.lua");
+    write(mine, "-- mine\n");
+    mkdirSync(dirname(rex.init), { recursive: true });
+    linkSync(mine, rex.init);
+    await reopen({ addable: true });
+    await click("Add y");
+    expect(await frame()).toContain("Added.");
+    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n-- mine\n`);
+  });
+
+  it("loads it from an init.lua you can change in a folder you can't", async () => {
+    const mine = inHome("dotfiles/init.lua");
+    write(mine, "-- mine\n");
+    mkdirSync(dirname(rex.init), { recursive: true });
+    symlinkSync(mine, rex.init);
+    chmodSync(dirname(mine), 0o555);
+    try {
+      await reopen({ addable: true });
+      await click("Add y");
+      expect(await frame()).toContain("Added.");
+    } finally {
+      chmodSync(dirname(mine), 0o755); // so the test's folder can be deleted
+    }
+    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n-- mine\n`);
+  });
+
   it("leaves your config alone when it's read-only, and says so", async () => {
     write(rex.init, "-- mine\n");
     chmodSync(rex.init, 0o444);
@@ -997,6 +1353,8 @@ describe("the list's file in Rex's config", () => {
     write(addonLua(), lua);
   };
   const ran = (command: string) => calls.findIndex((argv) => argv.join(" ") === command);
+  // Without spaces, so a path matches wherever the screen wraps it, even at a hyphen.
+  const flat = (text: string) => text.replace(/\s/g, "");
   const reloaded = () => ran("rex config reload") >= 0;
 
   it("is brought up to date when a newer list starts, and Rex loads the new one", async () => {
@@ -1017,6 +1375,144 @@ describe("the list's file in Rex's config", () => {
     expect(await frame()).toContain("Rex: github-prs.lua:12: unexpected symbol near 'end'");
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
     expect(reloaded()).toBe(false);
+  });
+
+  it("is put back when Rex's report finds an error in the new one, whatever Rex exits with", async () => {
+    asAdded(OLD);
+    const diagnostics = [{ severity: "error", message: "attempt to call a nil value" }];
+    rex.checked = {
+      code: 0,
+      stdout: JSON.stringify({ path: addonLua(), diagnostics }),
+      stderr: "",
+    };
+    await reopen({ addable: true });
+    expect(await frame()).toContain("wasn't updated. Rex: attempt to call a nil value");
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
+    expect(reloaded()).toBe(false);
+  });
+
+  it("says what Rex exited with when it says nothing about why it can't load the new one", async () => {
+    asAdded(OLD);
+    rex.checked = { code: 137, stdout: "", stderr: "" };
+    await reopen({ addable: true });
+    expect(await frame()).toContain("wasn't updated. Rex exited with code 137");
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
+  });
+
+  it("says why Rex turned the new one down, and that it couldn't be put back", async () => {
+    asAdded(OLD);
+    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    rex.checking = () => chmodSync(addonLua(), 0o444);
+    await reopen({ addable: true });
+    const shown = flat(await frame());
+    expect(shown).toContain(flat("Rex: github-prs.lua:12: unexpected symbol near 'end'."));
+    const putBack = `The old file couldn't be put back: ${addonLua()} can't be changed (EACCES).`;
+    expect(shown).toContain(flat(putBack));
+  });
+
+  it("is put back as it was when Rex can't reload with the new one, and tried again next time", async () => {
+    asAdded(OLD);
+    rex.error = `error: github-prs.lua:64: action "github_prs" is already defined`;
+    await reopen({ addable: true });
+    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated. Rex: error:");
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
+    delete rex.error;
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+  });
+
+  it("says it wasn't updated until you've seen that, whatever refreshes come", async () => {
+    asAdded(OLD);
+    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    rex.checkHeld = Promise.withResolvers<void>();
+    await reopen({ addable: true });
+    github.held = Promise.withResolvers<void>();
+    await press("r");
+    rex.checkHeld.resolve();
+    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
+    github.held.resolve(); // a refresh that ends after it
+    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
+    await press("ARROW_DOWN");
+    expect(await frame()).not.toContain("wasn't updated");
+    expect(await frame()).toContain("Updated");
+  });
+
+  it("is saved first when it has changes the list didn't make, and the list says where", async () => {
+    const changed = `${ADDON_0_1_0}-- mine\n`;
+    asAdded(changed);
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+    expect(readFileSync(`${addonLua()}.bak`, "utf8")).toBe(changed);
+    expect(flat(await frame())).toContain(
+      flat(`It had changes the list didn't make, so the old one is saved as ${addonLua()}.bak.`),
+    );
+  });
+
+  it("keeps the changes it saved before when you change it again, and says where the new ones are", async () => {
+    const first = `${ADDON_0_1_0}-- mine\n`;
+    asAdded(first);
+    await reopen({ addable: true });
+    await frame();
+    const again = `${ADDON}-- mine again\n`;
+    write(addonLua(), again);
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+    expect(readFileSync(`${addonLua()}.bak`, "utf8")).toBe(first);
+    expect(readFileSync(`${addonLua()}.2.bak`, "utf8")).toBe(again);
+    expect(flat(await frame())).toContain(flat(`so the old one is saved as ${addonLua()}.2.bak.`));
+  });
+
+  it("saves the same changes once, when an update that went wrong is tried again", async () => {
+    const changed = `${ADDON_0_1_0}-- mine\n`;
+    asAdded(changed);
+    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    await reopen({ addable: true });
+    expect(await frame()).toContain("wasn't updated");
+    delete rex.checkError;
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+    expect(readFileSync(`${addonLua()}.bak`, "utf8")).toBe(changed);
+    expect(existsSync(`${addonLua()}.2.bak`)).toBe(false);
+    expect(flat(await frame())).toContain(flat(`so the old one is saved as ${addonLua()}.bak.`));
+  });
+
+  it("isn't saved first when it's as an earlier version of the list wrote it", async () => {
+    asAdded(ADDON_0_1_0);
+    await reopen({ addable: true });
+    await frame();
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+    expect(existsSync(`${addonLua()}.bak`)).toBe(false);
+    expect(await frame()).not.toContain("saved as");
+  });
+
+  it("is replaced whole, so a list reading it at the same moment never gets half of each", async () => {
+    asAdded(OLD);
+    const reader = openSync(addonLua(), "r"); // another list, partway through reading it
+    const start = Buffer.alloc(10);
+    readSync(reader, start, 0, 10, 0);
+    await reopen({ addable: true });
+    await frame();
+    const rest = Buffer.alloc(OLD.length + ADDON.length);
+    const length = readSync(reader, rest, 0, rest.length, 10);
+    closeSync(reader);
+    expect(Buffer.concat([start, rest.subarray(0, length)]).toString()).toBe(OLD);
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+  });
+
+  it("is brought up to date in a folder you can't write to, when the file itself can be", async () => {
+    asAdded(ADDON_0_1_0);
+    chmodSync(dirname(addonLua()), 0o555);
+    try {
+      await reopen({ addable: true });
+      await frame();
+    } finally {
+      chmodSync(dirname(addonLua()), 0o755); // so the test's folder can be deleted
+    }
+    expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
   });
 
   it("isn't written again when it's already this version's", async () => {

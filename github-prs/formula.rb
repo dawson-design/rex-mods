@@ -23,6 +23,7 @@ class GithubPrs < Formula
   end
 
   test do
+    assert_equal "github-prs #{version}\n", shell_output("#{bin}/github-prs --version")
     (testpath/".config/github-prs/settings.json").write '{ "host": "not a host" }'
     assert_match "must be a host name", shell_output("#{bin}/github-prs 2>&1", 1)
   end

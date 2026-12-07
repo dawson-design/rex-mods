@@ -2,7 +2,7 @@
 
 import { readTabs } from "../../shared/claude/tabs.ts";
 import { Failure, firstLine, type Run } from "../../shared/program.ts";
-import { rexWith } from "../../shared/rex/command.ts";
+import { rexTooOld, rexWith } from "../../shared/rex/command.ts";
 import { ghOn } from "../pulls/github.ts";
 import { type Pull, shortRepo } from "../pulls/pull.ts";
 import {
@@ -16,29 +16,44 @@ import {
 import { revisePrompt } from "./revise.ts";
 import { findTab, isClaudeTab, tabName } from "./tab.ts";
 
+// What openClaude needs from outside the list.
 export type Launcher = Readonly<{
   run: Run;
   host: string;
-  checkouts: readonly string[]; // the folders that hold the person's clones
+  // The folders that hold the person's clones, read from the settings only when a clone is
+  // needed, so a mistake there doesn't stop the list going back to an open tab.
+  checkouts: () => readonly string[];
   claude: string | null; // where the claude program is
 }>;
 
-// The prompt quotes the PR's title, which someone else wrote, so --shell=none keeps every
-// shell away from it.
-export async function openClaude(launcher: Launcher, item: Pull) {
+// Returns to Claude's tab for the PR, or with starts, opens one when there's none. Resolves with
+// whether it did either. Without starts, a tab that has closed since the list looked opens
+// nothing, so only a start the list checked can open a tab. The prompt quotes the PR's title,
+// which someone else wrote, so --shell=none keeps every shell away from it. Claude gets the
+// list's PATH with --env, which a Rex too old to pass on would drop, so that Rex gets a Failure
+// instead. Throws a Failure that says why when Claude can't start or its tab can't be shown.
+export async function openClaude(launcher: Launcher, item: Pull, starts: boolean) {
   const rex = rexWith(launcher.run);
   const open = findTab(await readTabs(launcher.run, isClaudeTab), item);
-  if (open) return rex("window", "focus", open.id);
+  if (open) {
+    await rex("window", "focus", open.id);
+    return true;
+  }
+  if (!starts) return false;
   if (!launcher.claude) throw new Failure("claude is not on PATH.");
+  const tooOld = await rexTooOld(launcher.run);
+  if (tooOld) throw new Failure(tooOld);
   const checkout = await findCheckout(launcher, item.repo);
   const prepare = item.reason === "opened" ? prepareRevision : prepareReview;
   const prompt = await prepare(launcher, item, checkout);
   const tab = [tabName(item), "--cwd", checkout, "--shell=none", "--env", "PATH"];
-  return rex("window", "new", ...tab, "--", launcher.claude, prompt);
+  await rex("window", "new", ...tab, "--", launcher.claude, prompt);
+  return true;
 }
 
 // Each repo's clone is at <folder>/<repo name>, with its origin on the host.
-async function findCheckout({ run, host, checkouts }: Launcher, repo: string) {
+async function findCheckout({ run, host, checkouts: readCheckouts }: Launcher, repo: string) {
+  const checkouts = readCheckouts();
   if (checkouts.length === 0) {
     throw new Failure(
       `Claude needs "checkouts" in ~/.config/github-prs/settings.json: the folders that hold your clones, such as ["~/src"].`,

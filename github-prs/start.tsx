@@ -5,7 +5,7 @@ import { render } from "@opentui/solid";
 import { createSignal, Match, Switch } from "solid-js";
 import { readTabs, watchTabs } from "../shared/claude/tabs.ts";
 import { type Run, runProgram } from "../shared/program.ts";
-import { createAddon, updateAddon } from "../shared/rex/addon.ts";
+import { createAddon, keepChanges, updateAddon } from "../shared/rex/addon.ts";
 import { type Follow, followRex, openUrl } from "../shared/rex/command.ts";
 import { type Ask, chooseAccount, signInTo } from "./accounts.ts";
 import { openClaude } from "./claude/launch.ts";
@@ -14,6 +14,7 @@ import type { Services } from "./list.ts";
 import { loadFeed } from "./pulls/github.ts";
 import { marksFile } from "./pulls/marks.ts";
 import ADDON from "./rex/github-prs.lua" with { type: "text" };
+import ADDON_0_1_0 from "./rex/github-prs-0.1.0.lua" with { type: "text" };
 import { type Report, tabStatus } from "./rex/news.ts";
 import { ListPage } from "./screen/list.tsx";
 import { Question } from "./screen/question.tsx";
@@ -34,6 +35,19 @@ type Options = Readonly<{
 
 const MOD = { name: "github-prs", label: "GitHub PRs", lua: ADDON };
 
+// github-prs.lua as each released version wrote it, which holds no changes of the person's to
+// keep. Once a release ships a github-prs.lua that isn't here, add a copy of it, byte for byte,
+// as rex/github-prs-<version>.lua.
+const SHIPPED = [ADDON_0_1_0];
+
+// Brings github-prs.lua up to date, after saving a copy when it has changes the list didn't
+// make. Resolves with the copy's path, or null.
+async function updateMod(run: Run) {
+  const kept = await keepChanges(run, MOD, SHIPPED);
+  await updateAddon(run, MOD);
+  return kept;
+}
+
 function servicesFor(host: string, options: Options): Services {
   const { run = runProgram, follow = followRex, checkouts, claude, home } = options;
   return {
@@ -41,13 +55,11 @@ function servicesFor(host: string, options: Options): Services {
     readTabs: () => readTabs(run, isClaudeTab),
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
-    openClaude: (item) => openClaude({ run, host, checkouts: checkouts(), claude }, item),
+    openClaude: (item, starts) => openClaude({ run, host, checkouts, claude }, item, starts),
     openSignIn: () => signInTo(run, host),
     marks: marksFile(`${home}/.local/state/github-prs/${host}.json`),
     report: options.report,
-    addon: options.addable
-      ? { ...createAddon(run, MOD), update: () => updateAddon(run, MOD) }
-      : null,
+    addon: options.addable ? { ...createAddon(run, MOD), update: () => updateMod(run) } : null,
   };
 }
 

@@ -22,6 +22,7 @@ class RexBots < Formula
   end
 
   test do
+    assert_equal "rex-bots #{version}\n", shell_output("#{bin}/rex-bots --version")
     ENV.delete "REX_BLOCK"
     assert_match "only works in a Rex terminal", shell_output("#{bin}/rex-bots 2>&1", 1)
   end

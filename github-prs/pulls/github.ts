@@ -12,11 +12,17 @@ const SIGNED_OUT = /auth login|HTTP 401|bad credentials/i;
 // gh has no usable sign-in for the host, which signing in again fixes.
 export class SignedOut extends Failure {}
 
-export function ghFailure({ code, stdout, stderr }: Result, host: string): Failure {
+// Why gh failed, as the list says it. host: the GitHub host gh was asked about, or null when it
+// was asked about every host, so signing in names none.
+export function ghFailure({ code, stdout, stderr }: Result, host: string | null): Failure {
   const text = `${stderr}\n${stdout}`.trim();
   if (code === 127) return new Failure("gh is not installed or not on PATH.");
   if (ANONYMOUS_LIMIT.test(text) || SIGNED_OUT.test(text)) {
-    return new SignedOut(`gh is not signed in to ${host}. Run: gh auth login --hostname ${host}`);
+    return new SignedOut(
+      host
+        ? `gh is not signed in to ${host}. Run: gh auth login --hostname ${host}`
+        : "gh is not signed in to GitHub. Run: gh auth login",
+    );
   }
   if (/rate limit/i.test(text)) {
     return new Failure("GitHub's rate limit was reached. Try again in a few minutes.");
@@ -51,7 +57,7 @@ const usable = ({ active, error }: z.infer<typeof User>) => active && !/HTTP 401
 // The account gh uses on each host.
 export async function findAccounts(run: Run): Promise<Account[]> {
   const result = await run(["gh", "auth", "status", "--json", "hosts"]);
-  if (result.code !== 0) throw ghFailure(result, "GitHub");
+  if (result.code !== 0) throw ghFailure(result, null);
   const accounts = readJson(Accounts, result.stdout);
   if (!accounts) throw new Failure("gh printed accounts this list can't read.");
   return Object.entries(accounts.hosts).flatMap(([host, users]) =>

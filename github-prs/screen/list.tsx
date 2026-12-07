@@ -5,7 +5,7 @@ import { useKeyboard } from "@opentui/solid";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
-import { createList, type List, offersSignIn, type Services } from "../list.ts";
+import { createList, inPlaceOfList, type List, offersSignIn, type Services } from "../list.ts";
 import { LIMIT } from "../pulls/feed.ts";
 import { VIEWS } from "../pulls/list.ts";
 import type { ListState } from "../state.ts";
@@ -115,10 +115,6 @@ function Offer(props: { list: List }) {
     </Across>
   );
 }
-
-// With no PRs to show, the offer to sign in again takes the list's place, and enter accepts it.
-// Above PRs, enter still opens the highlighted one, so l accepts it.
-const inPlaceOfList = ({ feed }: ListState) => feed.kind === "failed";
 
 function SignInOffer(props: { list: List }) {
   const signingIn = () => props.list.state.signingIn;

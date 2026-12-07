@@ -1,10 +1,25 @@
 // Adds a mod to Rex, so it's in the command palette and comes back after a restart, and keeps
 // what it added up to date when a new version of the mod starts.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  type Stats,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { errorCode, Failure, firstLine, type Run, readJson } from "../program.ts";
+import { errorCode, explain, Failure, firstLine, type Run, readJson } from "../program.ts";
 import { rexWith } from "./command.ts";
 
 export type Addon = Readonly<{ isAdded: () => Promise<boolean>; add: () => Promise<void> }>;
@@ -22,12 +37,71 @@ async function configPath(run: Run) {
 
 const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 
-function save(path: string, text: string | Uint8Array) {
+const cantChange = (path: string, e: unknown) =>
+  new Failure(`${path} can't be changed (${errorCode(e)}).`);
+
+const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink();
+
+// The file that writing to path changes: the one a link leads to, or path itself. A link to a
+// file not made yet is followed, through any other links, to where that file will be, so its
+// folder can be made first. Stops after 40 links, as Linux does, so a loop of links ends.
+function fileAt(path: string) {
+  let file = path;
+  for (let links = 0; links < 40 && !existsSync(file) && isLink(file); links++) {
+    // A relative link starts from the folder the link is really in, as the system reads it.
+    file = resolve(realpathSync(dirname(file)), readlinkSync(file));
+  }
+  return existsSync(file) ? realpathSync(file) : file;
+}
+
+const canWrite = (path: string) => {
   try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, text);
+    accessSync(path, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// Whether a new file can take the place of target, the file path leads to, without breaking
+// what the person set up: its folder can be written to, the file has no other name (a hard
+// link) that would keep the old text, and path isn't a link to a file not made yet. There's no
+// old text there for another list to read, so writing into target does as well, and it can't
+// take the link's place even where fileAt stopped at a link. stats: target's, or null when
+// there's no file there.
+const canReplace = (path: string, target: string, stats: Stats | null) =>
+  canWrite(dirname(target)) && (stats ? stats.nlink === 1 : !isLink(path));
+
+// Writes the whole file at once where it can: the text goes to a new file beside it, which then
+// takes its place, so another list reading it at the same moment reads all of the old text or
+// all of the new. Where a new file would break something, as canReplace says, the text goes
+// into the file itself. A link is followed, so it stays a link, and the file keeps its
+// permissions. A file that can't be written to, such as a read-only one, is left as it is.
+// Throws a Failure that names path when the file can't be written.
+function save(path: string, text: string | Uint8Array) {
+  let temp: string | null = null;
+  try {
+    const target = fileAt(path);
+    mkdirSync(dirname(target), { recursive: true });
+    const stats = existsSync(target) ? statSync(target) : null;
+    if (stats) accessSync(target, constants.W_OK);
+    if (!canReplace(path, target, stats)) return writeFileSync(target, text);
+    temp = `${target}.${process.pid}.new`;
+    writeFileSync(temp, text);
+    if (stats) chmodSync(temp, stats.mode & 0o7777);
+    renameSync(temp, target);
   } catch (e) {
-    throw new Failure(`${path} can't be changed (${errorCode(e)}).`);
+    if (temp && existsSync(temp)) rmSync(temp);
+    throw cantChange(path, e);
+  }
+}
+
+// Deletes the file path leads to, so a link to a file not made yet goes back to being one.
+function remove(path: string) {
+  try {
+    rmSync(fileAt(path));
+  } catch (e) {
+    throw cantChange(path, e);
   }
 }
 
@@ -60,11 +134,30 @@ export const createAddon = (run: Run, mod: Mod): Addon => ({
 async function loadFrom(run: Run, init: string, line: string) {
   const before = read(init);
   save(init, `${line}\n${before ?? ""}`);
+  await reloadOrPutBack(run, init, before);
+}
+
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+// Puts the file back as it was, after Rex turned the change down for why. before: what it held,
+// or null when there was none. When it can't, throws a Failure that gives both reasons, so the
+// one Rex gave isn't lost.
+function putBack(path: string, before: string | Uint8Array | null, why: unknown) {
+  try {
+    if (before === null) remove(path);
+    else save(path, before);
+  } catch (e) {
+    throw new Failure(`${sentence(explain(why))} The old file couldn't be put back: ${explain(e)}`);
+  }
+}
+
+// Has Rex reload its config with the file as it now is. When Rex can't, the file goes back to
+// what it held, and Rex reloads that, if it can.
+async function reloadOrPutBack(run: Run, path: string, before: string | Uint8Array | null) {
   try {
     await rexWith(run)("config", "reload");
   } catch (e) {
-    if (before === null) rmSync(init);
-    else save(init, before);
+    putBack(path, before, e);
     await run(["rex", "config", "reload"]);
     throw e;
   }
@@ -74,8 +167,9 @@ async function loadFrom(run: Run, init: string, line: string) {
 // holds something else, as after an upgrade, then has Rex reload its config. Does nothing when
 // the mod isn't added, or Rex doesn't say where its config is. Call it from the installed
 // program only, as with add. Resolves with whether it wrote the file. Throws a Failure that says
-// why when Rex can't load the new file, which is then put back as it was, byte for byte, without
-// a reload, or when the file can't be written or Rex can't reload.
+// why when the file can't be written, or when Rex can't load the new file or reload with it. The
+// file is then put back as it was, byte for byte, so the next start tries again; Rex reloads it
+// only when the reload was what failed.
 export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
   const init = await configPath(run);
   if (init === null || !loadsFrom(init, mod)) return false;
@@ -84,8 +178,34 @@ export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
   if (before?.equals(Buffer.from(mod.lua))) return false;
   save(addon, mod.lua);
   await checkOrPutBack(run, addon, before);
-  await rexWith(run)("config", "reload");
+  await reloadOrPutBack(run, addon, before);
   return true;
+}
+
+// Copies the mod's file beside init.lua when it holds what no version of the mod wrote, as when
+// the person changed it, so that writing mod.lua over it doesn't lose their changes. The copy
+// has the same name with .bak added, or .2.bak, .3.bak and so on when an earlier copy holds
+// other changes, so those aren't lost either. A copy that already holds the same text, as when
+// an update went wrong and is tried again, is used as it is. shipped: the file as each released
+// version wrote it. Resolves with the copy's path, or null when there's nothing to keep: the mod
+// isn't added, Rex doesn't say where its config is, there's no file, or it holds mod.lua or one
+// of shipped. Throws a Failure when the copy can't be written.
+export async function keepChanges(
+  run: Run,
+  mod: Mod,
+  shipped: readonly string[],
+): Promise<string | null> {
+  const init = await configPath(run);
+  if (init === null || !loadsFrom(init, mod)) return null;
+  const addon = addonPath(init, mod);
+  const text = read(addon);
+  if (text === null || text === mod.lua || shipped.includes(text)) return null;
+  for (let n = 1; ; n++) {
+    const copy = n === 1 ? `${addon}.bak` : `${addon}.${n}.bak`;
+    const held = read(copy);
+    if (held === null) save(copy, text);
+    if (held === null || held === text) return copy;
+  }
 }
 
 // What the mod's file beside init.lua holds, as it stands, so a mod can carry something saved
@@ -101,24 +221,26 @@ const Checked = z.object({
   diagnostics: z.array(z.object({ severity: z.string(), message: z.string() })),
 });
 
-// Rex's first error in the file, or null when Rex can load it. Rex writes the error in its
-// report, and on stderr says only that there was one.
+// Why Rex can't load the file, or null when it can. Rex writes the error in its report, and on
+// stderr says only that there was one. An error in the report counts whatever the exit code,
+// and so does an exit code other than 0 with none, as when rex is killed.
 async function loadError(run: Run, path: string) {
-  const result = await run(["rex", "config", "check", "--json", path]);
-  if (result.code === 0) return null;
-  const errors = readJson(Checked, result.stdout)?.diagnostics ?? [];
-  const error = errors.find(({ severity }) => severity === "error")?.message;
-  return (error ?? firstLine(result.stderr)).replace(/\s+/g, " ");
+  const { code, stdout, stderr } = await run(["rex", "config", "check", "--json", path]);
+  const errors = readJson(Checked, stdout)?.diagnostics ?? [];
+  const reported = errors.find(({ severity }) => severity === "error")?.message;
+  if (reported) return `Rex: ${reported.replace(/\s+/g, " ")}`;
+  if (code === 0) return null;
+  const said = firstLine(stderr);
+  return said ? `Rex: ${said}` : `Rex exited with code ${code} and didn't say why.`;
 }
 
 // before: what the file held, or null when there was none.
 async function checkOrPutBack(run: Run, addon: string, before: Uint8Array | null) {
   try {
     const error = await loadError(run, addon);
-    if (error !== null) throw new Failure(`Rex: ${error}`);
+    if (error !== null) throw new Failure(error);
   } catch (e) {
-    if (before === null) rmSync(addon);
-    else save(addon, before);
+    putBack(addon, before, e);
     throw e;
   }
 }

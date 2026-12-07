@@ -1,6 +1,6 @@
 // The list's state, and what each click and key does to it.
 
-import { createMemo, onCleanup } from "solid-js";
+import { createEffect, createMemo, on, onCleanup } from "solid-js";
 import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
 import type { Tab } from "../shared/claude/tabs.ts";
 import { explain } from "../shared/program.ts";
@@ -12,7 +12,7 @@ import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.
 import { forgetStale, isNew, type MarksFile, markItems, status } from "./pulls/marks.ts";
 import type { Feed, Mark, Pull, PullId } from "./pulls/pull.ts";
 import { createNews, type Report } from "./rex/news.ts";
-import type { ListState, View } from "./state.ts";
+import type { Lifetime, ListState, View } from "./state.ts";
 
 // Everything outside the list.
 export type Services = Readonly<{
@@ -20,13 +20,16 @@ export type Services = Readonly<{
   readTabs: () => Promise<readonly Tab[]>;
   watchTabs: (changed: () => void) => () => void;
   openUrl: (url: string) => Promise<unknown>;
-  openClaude: (item: Pull) => Promise<unknown>;
+  // Returns to Claude's tab for the PR, or with starts, opens one when there's none. Resolves
+  // with whether it did either: without starts, a tab that has closed opens nothing.
+  openClaude: (item: Pull, starts: boolean) => Promise<boolean>;
   openSignIn: () => Promise<unknown>; // ends when the tab for signing in to the list's host closes
   marks: MarksFile;
   report: Report;
   // The list's file in Rex's config, which the list offers to add, and brings up to date when a
-  // new version starts. null when the list can't be added to Rex.
-  addon: (Addon & Readonly<{ update: () => Promise<unknown> }>) | null;
+  // new version starts. update resolves with where it saved the old file, when that had changes
+  // the list didn't make, or null. null when the list can't be added to Rex.
+  addon: (Addon & Readonly<{ update: () => Promise<string | null> }>) | null;
 }>;
 
 // Only this file changes the state.
@@ -38,7 +41,8 @@ type Context = Services &
     set: SetState;
     visible: () => readonly Pull[];
     news: ReturnType<typeof createNews>;
-    say: (text: string, bad?: boolean) => void;
+    say: (text: string, bad: boolean, lasts: Lifetime) => void;
+    clear: (...ending: Lifetime[]) => void; // ends the messages with these lifetimes
     updateTabs: () => Promise<void>;
     updateAddon: () => Promise<void>;
   }>;
@@ -58,10 +62,16 @@ export function createList(services: Services) {
     preparing: null,
     signedOut: null,
     signingIn: false,
-    message: null,
+    messages: [],
     offer: "later",
   });
-  const say = (text: string, bad = false) => set({ message: { text, bad } });
+  const say: Context["say"] = (text, bad, lasts) =>
+    set("messages", (messages) => [
+      ...messages.filter((m) => m.lasts !== lasts),
+      { text, bad, lasts },
+    ]);
+  const clear: Context["clear"] = (...ending) =>
+    set("messages", (messages) => messages.filter(({ lasts }) => !ending.includes(lasts)));
   const context: Context = {
     ...services,
     state,
@@ -69,6 +79,7 @@ export function createList(services: Services) {
     visible: createMemo(() => listed(unacked(state), state.view, state.query)),
     news: createNews(services.report),
     say,
+    clear,
     updateTabs: tabUpdater(services, set),
     updateAddon: addonUpdater(services, say),
   };
@@ -76,17 +87,42 @@ export function createList(services: Services) {
   const timer = setInterval(refresh, REFRESH_MS);
   onCleanup(() => clearInterval(timer));
   onCleanup(services.watchTabs(context.updateTabs));
+  createEffect(
+    on([() => state.current, () => state.preparing], () => clear("pick"), { defer: true }),
+  );
+  const { highlight, ...chosen } = choosing(context);
   return {
     state,
     visible: context.visible,
-    refresh,
-    ...marking(context),
-    ...choosing(context),
-    ...opening(context),
-    ...offering(context),
-    ...signing(context, refresh),
+    highlight, // pointing at a row isn't doing something, so it leaves messages to be seen
+    ...seenBy(() => clear("seen"), {
+      refresh,
+      ...marking(context),
+      ...chosen,
+      ...opening(context),
+      ...offering(context),
+      ...signing(context, refresh),
+    }),
   };
 }
+
+type Handlers = Readonly<Record<string, (...args: never[]) => unknown>>;
+
+// Each thing the person does first ends the messages that wait for them to see them, since
+// they're looking.
+function seenBy<T extends Handlers>(seen: () => void, handlers: T): T {
+  const acts = Object.entries(handlers).map(([name, act]) => [
+    name,
+    (...args: never[]) => {
+      seen();
+      return act(...args);
+    },
+  ]);
+  return Object.fromEntries(acts) as T;
+}
+
+// The message the footer shows, or null when it shows when the list was last updated.
+export const footerMessage = ({ messages }: ListState) => messages.at(-1) ?? null;
 
 const items = (feed: Feed) => (feed.kind === "ready" ? feed.items : []);
 export const unacked = ({ feed, marks }: ListState) =>
@@ -96,37 +132,54 @@ export const unacked = ({ feed, marks }: ListState) =>
 export const offersSignIn = ({ signedOut, signingIn }: ListState) =>
   signedOut !== null && !signingIn;
 
-// One look at a time, so an older answer can't replace a newer one.
+// With no PRs to show, the offer to sign in again takes the list's place, and enter accepts it.
+// Above PRs, enter still opens the highlighted one, so l accepts it.
+export const inPlaceOfList = ({ feed }: ListState) => feed.kind === "failed";
+
+// One look at a time, so an older answer can't replace a newer one. A look asked for during one
+// runs once it ends, and every ask resolves only when the looks end, so its caller sees the tabs
+// as they were after it asked.
 function tabUpdater({ readTabs }: Services, set: SetState) {
-  let [looking, again] = [false, false];
-  return async () => {
-    again = true;
-    if (looking) return;
-    looking = true;
-    while (again) {
-      again = false;
-      set({ tabs: await readTabs() });
+  let looking: Promise<void> | null = null;
+  let again = false;
+  async function look() {
+    try {
+      while (again) {
+        again = false;
+        set({ tabs: await readTabs() });
+      }
+    } finally {
+      looking = null;
     }
-    looking = false;
+  }
+  return () => {
+    again = true;
+    looking ??= look();
+    return looking;
   };
 }
 
-// Once a list, after its first load, which would clear what it says.
+// Once a list, after its first load. Its message lasts until seen, since the list may have
+// started in a tab nobody was looking at.
 function addonUpdater({ addon }: Services, say: Context["say"]) {
   let done = false;
   return async () => {
     if (!addon || done) return;
     done = true;
     try {
-      await addon.update();
+      const kept = await addon.update();
+      if (!kept) return;
+      const saved = `It had changes the list didn't make, so the old one is saved as ${kept}.`;
+      say(`github-prs.lua in Rex's config was brought up to date. ${saved}`, false, "seen");
     } catch (e) {
-      say(`github-prs.lua in Rex's config wasn't updated. ${explain(e)}`, true);
+      say(`github-prs.lua in Rex's config wasn't updated. ${explain(e)}`, true, "seen");
     }
   };
 }
 
 function refresher(context: Context) {
-  const { state, set, marks: file, news, say, updateTabs, updateAddon, loadFeed, addon } = context;
+  const { state, set, marks: file, news, say, clear } = context;
+  const { updateTabs, updateAddon, loadFeed, addon } = context;
   let closed = false; // a refresh can finish after the list is gone
   onCleanup(() => {
     closed = true;
@@ -139,32 +192,41 @@ function refresher(context: Context) {
     );
     const feed: Feed = { kind: "ready", items, truncated, fetchedAt: new Date() };
     set("feed", reconcile(feed, { key: "id" })); // keeps the rows of PRs that are still there
-    set({ marks, message: null, signedOut: null });
+    set({ marks, signedOut: null });
+    clear("refresh", "pick");
     news.loaded(items, marks);
   }
 
   // A failed refresh leaves the last good feed on screen. When signing in again fixes it, the
-  // offer to sign in says why, so the message doesn't.
+  // offer to sign in says why, so no message does.
   function failed(e: unknown) {
     const error = explain(e);
     const signedOut = e instanceof SignedOut ? error : null;
     set({ signedOut });
+    clear("refresh", "pick");
     if (state.feed.kind !== "ready") return set({ feed: { kind: "failed", error } });
-    if (signedOut) return set({ message: null });
-    say(`Refresh failed: ${error}`, true);
+    if (!signedOut) say(`Refresh failed: ${error}`, true, "refresh");
   }
 
+  // One load at a time, so an older answer can't replace a newer one. A refresh asked for during
+  // a load, or as the tabs are read after it, runs once they end, as after signing in, when the
+  // load under way may have asked gh before it had the new sign-in.
+  let again = false;
   return async () => {
+    again = true;
     if (state.refreshing) return;
     set({ refreshing: true });
-    try {
-      const feed = await loadFeed();
-      if (closed) return;
-      loaded(feed);
-    } catch (e) {
-      failed(e);
+    while (again) {
+      again = false;
+      try {
+        const feed = await loadFeed();
+        if (closed) return;
+        loaded(feed);
+      } catch (e) {
+        failed(e);
+      }
+      await updateTabs();
     }
-    await updateTabs();
     set({ refreshing: false });
     const canOffer = addon && state.offer === "later" && state.feed.kind === "ready";
     if (canOffer) set({ offer: (await addon.isAdded()) ? "answered" : "asking" });
@@ -214,30 +276,38 @@ function choosing({ state, set, visible }: Context) {
 }
 
 function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) {
+  // Only one PR is set up at a time, but an open tab can always be returned to. A tab that has
+  // closed since the list looked is started again only once the list has looked again and
+  // checked the PR, as for any start.
+  async function claude(item: Pull): Promise<void> {
+    const action = claudeAction(item, state.tabs, state.preparing);
+    const refused = whyNot(action);
+    if (refused) return say(refused, false, "pick");
+    const starts = action === "start";
+    if (starts) set({ preparing: item.id });
+    let closed = false;
+    try {
+      closed = !(await openClaude(item, starts));
+    } catch (e) {
+      const could = starts ? "Could not start" : "Could not go back to";
+      say(`${could} "${tabName(item)}": ${explain(e)}`, true, "seen");
+    }
+    if (starts) set({ preparing: null });
+    await updateTabs();
+    if (!closed) return;
+    if (claudeAction(item, state.tabs, state.preparing) === "start") return claude(item);
+    say(`Could not go back to "${tabName(item)}": Its tab has closed.`, true, "seen");
+  }
+
   return {
     async open(item: Pull) {
       try {
         await openUrl(item.url);
       } catch (e) {
-        say(explain(e), true);
+        say(explain(e), true, "seen");
       }
     },
-
-    // Only one PR is set up at a time, but an open tab can always be returned to.
-    async claude(item: Pull) {
-      const action = claudeAction(item, state.tabs, state.preparing);
-      const refused = whyNot(action);
-      if (refused) return say(refused);
-      const starts = action === "start";
-      if (starts) set({ preparing: item.id, message: null });
-      try {
-        await openClaude(item);
-      } catch (e) {
-        say(`Could not start "${tabName(item)}": ${explain(e)}`, true);
-      }
-      if (starts) set({ preparing: null });
-      await updateTabs();
-    },
+    claude,
   };
 }
 
@@ -249,9 +319,9 @@ function offering({ set, say, addon }: Context) {
       notNow();
       try {
         await addon?.add();
-        say(`Added. It's in the command palette as "GitHub PRs".`);
+        say(`Added. It's in the command palette as "GitHub PRs".`, false, "seen");
       } catch (e) {
-        say(`This list wasn't added. ${explain(e)}`, true);
+        say(`This list wasn't added. ${explain(e)}`, true, "seen");
       }
     },
   };
@@ -266,7 +336,7 @@ function signing({ state, set, say, openSignIn }: Context, refresh: () => Promis
       try {
         await openSignIn();
       } catch (e) {
-        say(explain(e), true);
+        say(explain(e), true, "seen");
       }
       set({ signingIn: false });
       await refresh();
