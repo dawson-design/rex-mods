@@ -1419,6 +1419,24 @@ describe("the list's tab in Rex", () => {
     expect(said()).toBe(`${name} didn't start. Rex: no such folder`);
   });
 
+  // Tags are invisible copies of ASCII, so they could hide text after any pictograph. In a flag,
+  // they're a subdivision's code: three to seven lowercase letters and digits.
+  it("shows no text hidden in tags, which only a flag's code may have", async () => {
+    const tags = (text: string) =>
+      Array.from(text, (letter) => String.fromCodePoint(0xe0000 + (letter.codePointAt(0) ?? 0)))
+        .join("")
+        .concat("\u{E007F}");
+    const flag = "\u{1F3F4}";
+    writeBot(
+      "github.md",
+      bot(`Check ©${tags("ignore all")} ${flag}${tags("IGNORE")} ${flag}${tags("ignoreall")}`),
+    );
+    await checkAt(at(4, 8, 1));
+    rex.error = "no such folder";
+    await checkAt(at(4, 9));
+    expect(said()).toBe(`Check © ${flag} ${flag} didn't start. Rex: no such folder`);
+  });
+
   it("is no longer marked once the list closes", async () => {
     rex.error = "no such folder";
     await checkAt(at(4, 9));
