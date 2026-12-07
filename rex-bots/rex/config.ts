@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
+  errorCode,
   explain,
   Failure,
   firstLine,
@@ -16,7 +17,6 @@ import {
   createAddon,
   loadsMod,
   type Mod,
-  readAddon,
   updateAddon,
 } from "../../shared/rex/addon.ts";
 import { rexWith } from "../../shared/rex/command.ts";
@@ -121,12 +121,23 @@ const unexpected =
     throw e instanceof Failure ? e : new As(`${said} ${explain(e)}`);
   };
 
+// Whether the file holds text, or null when it can't be read, other than for not being there.
+function holds(file: string, text: string) {
+  try {
+    return readFileSync(file, "utf8") === text;
+  } catch (e) {
+    return errorCode(e) === "ENOENT" ? false : null;
+  }
+}
+
 // The swap is noted first, and the recorded program forgotten, so only a program Rex starts from
 // the new file records itself. When Rex can't load or reload the new file, it's put back, unless
 // that fails too, so what's there says which went wrong. With the old file back, or none written,
 // as when the list is no longer added by then, the program Rex started from the old one is
-// current again, so what was noted goes back too.
-async function write(run: Run, mod: Mod, home: string) {
+// current again, so what was noted goes back too. file: rex-bots.lua, which is read back as it
+// is, without asking Rex, so nothing else that goes wrong hides why it wasn't updated. When it
+// can't be read, which went wrong isn't known, so the swap stays noted for a later start.
+async function write(run: Run, mod: Mod, { home, file }: Readonly<{ home: string; file: string }>) {
   const [recorded, swapping] = [recordedProgram(home), isSwapping(home)];
   const undo = () => {
     if (!swapping) forgetSwap(home);
@@ -138,8 +149,9 @@ async function write(run: Run, mod: Mod, home: string) {
   try {
     wrote = await updateAddon(run, mod);
   } catch (e) {
-    if ((await readAddon(run, mod)) === mod.lua) throw couldntReload(e);
-    undo();
+    const updated = holds(file, mod.lua);
+    if (updated) throw couldntReload(e);
+    if (updated === false) undo();
     throw new Failure(`${NOT_UPDATED} ${explain(e)}`);
   }
   if (!wrote) undo();
@@ -204,7 +216,7 @@ async function bringUpToDate(run: Run, { home, path, version }: Omit<Where, "sle
   const running = await findRunning(run).catch(notUpdated);
   const lua = existsSync(file) ? readFileSync(file, "utf8") : null;
   const mod = modWith(savedPath(lua ?? "") ?? path, version);
-  const wrote = isToChange(lua, mod, version) && (await write(run, mod, home));
+  const wrote = isToChange(lua, mod, version) && (await write(run, mod, { home, file }));
   return { running, wrote };
 }
 

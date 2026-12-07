@@ -2504,6 +2504,19 @@ describe("a new version of the list", () => {
     expect(shown).toContain(sayingRunning);
   });
 
+  it("says why it wasn't updated, and puts back what it noted, though Rex then doesn't say where its config is", async () => {
+    const older = await addedByOlderVersion();
+    rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";
+    rex.configAsked = () => {
+      if (checks().length > 0) rex.noConfig = true; // once Rex has checked the new file
+    };
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    expect(readFileSync(inHome(ADDON)).equals(Buffer.from(older))).toBe(true);
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).toContain("rex-bots.lua in Rex's config wasn't updated. Rex: rex-bots.lua:40:");
+    expect(swapping()).toBe(false);
+  });
+
   // Rex keeps the config it had, so the old file goes back, and a later start tries again.
   it("puts the old file back, and says it wasn't updated, when Rex can't reload the new one", async () => {
     const older = await addedByOlderVersion();
