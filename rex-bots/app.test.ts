@@ -55,6 +55,7 @@ let rex: {
   installedIn?: string; // rex-bots's folder, so Rex can start it from a PATH that has it
   cantLoad?: string; // why Rex can't load a config file it's asked to check
   noConfig?: boolean; // Rex doesn't say where its config is
+  noConfigFor?: number; // how many more times it doesn't, as when it fails for a moment
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
   startsLate?: boolean; // Rex starts the background program a moment after it reloads
   // The background program Rex starts records its PID only once this resolves, as one that has
@@ -163,8 +164,9 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
     return ok({ records: [{ state, app, effective_app: app }] });
   }
   if (command === "rex config check --json") {
-    if (rex.noConfig) return { code: 1, stdout: "", stderr: "Error: no config" };
-    return ok({ path: inHome("rex/init.lua") });
+    if (rex.noConfigFor) rex.noConfigFor--;
+    else if (!rex.noConfig) return ok({ path: inHome("rex/init.lua") });
+    return { code: 1, stdout: "", stderr: "Error: no config" };
   }
   if (command.startsWith("rex config check ") && rex.cantLoad) {
     const report = { diagnostics: [{ severity: "error", message: rex.cantLoad }] };
@@ -1883,7 +1885,7 @@ describe("adding the list to Rex", () => {
     calls = [];
     await open({ addable: true });
     const asked = calls.filter((argv) => argv.join(" ") === "rex config check --json");
-    expect(asked).toHaveLength(2); // and once for the PATH saved in rex-bots.lua
+    expect(asked).toHaveLength(1);
   });
 
   it("doesn't come before your first bot", async () => {
@@ -1934,6 +1936,14 @@ describe("adding the list to Rex", () => {
     expect(await frame()).not.toContain("Add to Rex");
     expect(await frame()).not.toContain("rex config reload");
     expect(await frame()).toContain("Bots start while this list and the Rex app are open.");
+  });
+
+  // A folder in place of the file stops it being read, even for root.
+  it("doesn't keep the list from opening when Rex's init.lua can't be read, and says why", async () => {
+    mkdirSync(inHome("rex/init.lua"), { recursive: true });
+    await reopen();
+    expect(await frame()).toContain("Check GitHub");
+    expect(await frame()).toContain("EISDIR");
   });
 
   it("changes nothing when Rex can't load it", async () => {
@@ -2017,6 +2027,14 @@ describe("a new version of the list", () => {
     expect(savedPath(read(ADDON))).toBe(savedPath(older));
     expect(read(ADDON)).not.toContain("/usr/local/elsewhere");
     expect([...programs.values()]).toEqual([firstLine()]); // Rex found rex-bots on the saved PATH
+  });
+
+  it("keeps the saved PATH when Rex doesn't say where its config is as the list starts, then does", async () => {
+    const older = await addedByOlderVersion();
+    rex.noConfigFor = 1;
+    await upgraded();
+    expect(savedPath(read(ADDON))).toBe(savedPath(older));
+    expect(read(ADDON)).not.toContain("/usr/local/elsewhere");
   });
 
   it("changes nothing when the file is this version's, whatever the terminal's PATH", async () => {
