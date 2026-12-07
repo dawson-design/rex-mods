@@ -14,6 +14,24 @@ Then run `github-prs` in a Rex terminal. The first time, it helps you sign in to
 
 `github-prs --version` prints the version you have, and `github-prs --help` lists the options. Both work in any terminal.
 
+## Use it
+
+You can use the list with the keys or the mouse. The foot of the list names the keys:
+
+- **↑↓** move between PRs, and **←→** switch between your PRs and the ones waiting for your review.
+- **enter** opens the PR on GitHub.
+- **space** marks it seen, and **a** acks it, which hides it until it has new activity.
+- **c** starts Claude on the PR, or goes back to Claude's tab if it's open.
+- **/** searches. **esc** clears the search, and **enter** goes back to the list.
+- **r** refreshes the list.
+- **s** switches account, when you have more than one.
+- **l** signs in, when the list offers to. While the list asks to be added to Rex, **y** and **n** answer it.
+- **Ctrl-C** closes the list.
+
+Claude's tab is named after the PR, with its whole repo, such as `Review acme/api#12` or `Revise acme/api#12`. Tabs opened by github-prs 0.1.0 are named by the repo's short name, such as `Review api#12`, so 1.0.0 doesn't find them. They still work, and closing them is up to you.
+
+The list takes its colors from your terminal's theme, and keeps its text readable on it. When you switch between light and dark, an open list repaints.
+
 ## Tell it where your clones are
 
 Claude works on a PR in your own clone of its repo, so the list needs to know which folders hold your clones. List them in `~/.config/github-prs/settings.json`:
