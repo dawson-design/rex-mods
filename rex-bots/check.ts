@@ -92,8 +92,8 @@ async function check(given: Computer, asked: string | null, shows: boolean): Pro
 // that stopped halfway, rather than take Rex's silence for no session, no tabs or an idle Claude.
 async function look({ run, home, now }: Computer, rex: RexState) {
   const session = rex === "stopped" ? null : await findBotsSession(run);
-  const tabs = session ? await botTabs(run, session, readBots(home)) : [];
   const files = readBots(home);
+  const tabs = session ? await botTabs(run, session, files) : [];
   const at = now();
   const tracked = trackRuns(files, readRuns(home), at);
   return { session, tabs, activity: activityOf(tabs), now: at, files, tracked };
