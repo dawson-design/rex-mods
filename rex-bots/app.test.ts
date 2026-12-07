@@ -72,6 +72,9 @@ let rex: {
   // Then a call that was given a time limit gives up, and one that wasn't waits on.
   stuck?: PromiseWithResolvers<void>;
   hangs?: string; // the start of the rex command that's stuck, when it isn't opening a tab
+  // The start of a command that can't be started, as when the computer can't start another
+  // program for a moment.
+  cantStart?: string;
 };
 // The background programs Rex started, by PID, with the first line of the rex-bots.lua each was
 // started from.
@@ -113,6 +116,8 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
   calls.push(argv);
   const command = argv.join(" ");
   const ok = (value: unknown) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
+  if (rex.cantStart && command.startsWith(rex.cantStart))
+    throw Object.assign(new Error("spawn EAGAIN"), { code: "EAGAIN" });
   if (rex.stuck && (rex.hangs ? command.startsWith(rex.hangs) : argv.includes("new"))) {
     pending--; // nothing to wait for until the test says
     await rex.stuck.promise;
@@ -2257,6 +2262,34 @@ describe("a new version of the list", () => {
       app: "rex-bots",
       message: expect.stringContaining("rex-bots.lua in Rex's config wasn't updated."),
     });
+  });
+
+  it("still writes the file, and marks the list's tab whatever you click, when it can't ask whether Rex is too old as it starts", async () => {
+    await addedByOlderVersion();
+    rex.cantStart = "rex --autostart=false server status";
+    statuses = [];
+    await upgraded();
+    delete rex.cantStart;
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    const marked = statuses.at(-1);
+    expect(marked).toEqual({
+      state: "error",
+      app: "rex-bots",
+      message: expect.stringContaining("spawn EAGAIN"),
+    });
+    await click("New bot");
+    expect(await frame()).toContain("spawn EAGAIN");
+    expect(statuses.at(-1)).toEqual(marked);
+  });
+
+  // A file in place of the skill's folder stops it being written, even for root.
+  it("still writes the file when the skill can't be written", async () => {
+    await addedByOlderVersion();
+    rmSync(inHome(".agents"), { recursive: true });
+    writeFileSync(inHome(".agents"), "");
+    await upgraded();
+    expect(firstLine()).toStartWith("-- Written by rex-bots dev ");
+    expect(kills()).toEqual([["kill", "41"]]);
   });
 
   it("marks the list's tab when Rex can't load the new file", async () => {

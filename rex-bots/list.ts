@@ -19,8 +19,9 @@ import { addExample, hasSettings, installSkill, makeBotsFolder } from "./files.t
 import { type RexBotsAddon, SwapNotDone } from "./rex/config.ts";
 import { oneAtATime } from "./watch.ts";
 
-// What went wrong in the last click, the last check, and the upgrade as the list started.
-type Errors = Readonly<Record<"click" | "check" | "upgrade", string | null>>;
+// What went wrong in the last click, the last check, and as the list started: as it asked Rex,
+// and in the upgrade.
+type Errors = Readonly<Record<"click" | "check" | "load" | "upgrade", string | null>>;
 
 // A bot's start fails wherever it was tried, so the reason is kept with its runs until it starts.
 function startError(checked: Checked | null) {
@@ -46,7 +47,12 @@ export type List = ReturnType<typeof createList>;
 export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const { home } = computer;
   const [checked, setChecked] = createSignal<Checked | null>(null);
-  const [errors, setErrors] = createSignal<Errors>({ click: null, check: null, upgrade: null });
+  const [errors, setErrors] = createSignal<Errors>({
+    click: null,
+    check: null,
+    load: null,
+    upgrade: null,
+  });
   const [offering, setOffering] = createSignal(false); // to be added to Rex
   const [added, setAdded] = createSignal(false); // so Rex starts bots without the list
   const [running, setRunning] = createSignal(false); // whether the program that starts them is
@@ -136,15 +142,19 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     });
   }
 
+  // Rex says as the list starts whether it's too old, and whether the list is added, so is to be
+  // upgraded. When it can't, the list can't tell, which stays a problem until it starts again.
   // Agents need the skill whether or not the list is added to Rex, and an upgrade can change
-  // it, so the installed program writes it again at each start.
+  // it, so the installed program writes it again at each start. That doesn't stop bots, so what
+  // goes wrong there is said as for a click.
   async function load() {
-    setTooOld(await rexTooOld(computer.run));
+    const say = (e: unknown) => report({ load: explain(e) });
+    await rexTooOld(computer.run).then((why) => setTooOld(why), say);
     if (!addon) return;
-    const state = await addon.state();
+    const state = await addon.state().catch(say);
     setOffering(state === "not added");
     setAdded(state === "added");
-    installSkill(home);
+    await click(() => installSkill(home));
   }
 
   // An upgrade can change what's added to Rex too, and swap the program that starts bots. Rex
@@ -176,9 +186,15 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
       : null;
 
   // What stops bots from starting. A click that goes wrong isn't, as the person is looking, but
-  // an upgrade that goes wrong as the list starts can leave the old program starting bots.
+  // an upgrade that goes wrong as the list starts can leave the old program starting bots, and
+  // when Rex didn't say what the list asked as it started, the list can't tell.
   const problem = () =>
-    tooOld() ?? errors().upgrade ?? errors().check ?? startError(checked()) ?? stopped();
+    tooOld() ??
+    errors().load ??
+    errors().upgrade ??
+    errors().check ??
+    startError(checked()) ??
+    stopped();
 
   const ask = (tab: string, request: string) =>
     click(() => askClaude(computer, makeBotsFolder(home), tab, request));
@@ -191,11 +207,17 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     activity,
     problem,
     // What the list says above the bots: each bot's row says why it didn't start, so not that.
-    error: () => errors().click ?? tooOld() ?? errors().upgrade ?? errors().check ?? stopped(),
+    error: () =>
+      errors().click ??
+      tooOld() ??
+      errors().load ??
+      errors().upgrade ??
+      errors().check ??
+      stopped(),
     check,
     finished: () => turn, // once the check or Run now that's going on is done
     lookAtTabs,
-    load: () => click(load), // what goes wrong is said, as for a click
+    load,
     upgrade: upgrading, // after a check, as it can wait for the old program
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start
