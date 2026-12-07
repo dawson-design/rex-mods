@@ -129,7 +129,14 @@ async function start(
     forgetOpening(home); // as the run is saved
   };
   const where = { session, asked: Boolean(asked) };
-  const error = due && (await open(computer, due.bot, where, () => saveRun(runs)));
+  // When Rex doesn't answer, the runs are saved as they were, so a new bot's first-seen time is
+  // kept, and the note stays for the next start to count this one's run if its tab is there.
+  const keepTracked = (e: unknown): never => {
+    saveRuns(home, tracked);
+    throw e;
+  };
+  const error =
+    due && (await open(computer, due.bot, where, () => saveRun(runs)).catch(keepTracked));
   const shown = error ? shows || isShown(tracked, error) : false;
   const saved = error ? recordError(runs, due.file, error, shown) : runs;
   if (error) saveRun(saved);

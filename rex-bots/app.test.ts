@@ -586,6 +586,20 @@ describe("a bot", () => {
     expect(started()).toEqual(["Inbox"]);
   });
 
+  it("runs a new bot at its first time, though Rex didn't answer as the list first saw it", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    rex.stuck = Promise.withResolvers();
+    void checkAt(at(4, 9)); // the list sees Inbox, and starts Check GitHub
+    await settle(); // Rex is asked to open the tab
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    delete rex.stuck;
+    await checkAt(at(4, 9, 30));
+    expect(started()).toEqual(["Check GitHub"]); // as Rex has no tab for it
+    await checkAt(at(4, 9, 31));
+    expect(started()).toEqual(["Inbox"]);
+  });
+
   // As when Rex is slow for a moment: what it didn't say isn't known, so it isn't taken for none.
   it.each([
     ["which sessions there are", "rex --autostart=false ls"],
