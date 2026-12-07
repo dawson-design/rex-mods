@@ -1308,6 +1308,17 @@ describe("adding the list to Rex", () => {
     expect(existsSync(mine)).toBe(false);
   });
 
+  it("leaves no folder behind for an init.lua that links into folders not made yet when Rex can't load the change", async () => {
+    mkdirSync(dirname(rex.init), { recursive: true });
+    symlinkSync(inHome("dotfiles/rex/init.lua"), rex.init);
+    rex.error = "error init.lua:1: unexpected symbol";
+    await reopen({ addable: true });
+    await click("Add y");
+    expect(await frame()).toContain("This list wasn't added.");
+    expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
+    expect(existsSync(inHome("dotfiles"))).toBe(false);
+  });
+
   it("keeps an init.lua that's a hard link to your dotfiles linked", async () => {
     const mine = inHome("dotfiles/init.lua");
     write(mine, "-- mine\n");
@@ -1389,6 +1400,16 @@ describe("the list's file in Rex's config", () => {
     expect(await frame()).toContain("wasn't updated. Rex: attempt to call a nil value");
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
     expect(reloaded()).toBe(false);
+  });
+
+  it("leaves no folder behind when it links into folders not made yet and Rex can't load the new one", async () => {
+    write(rex.init, `require("github-prs")\n`);
+    symlinkSync(inHome("dotfiles/rex/github-prs.lua"), addonLua());
+    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    await reopen({ addable: true });
+    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
+    expect(lstatSync(addonLua()).isSymbolicLink()).toBe(true);
+    expect(existsSync(inHome("dotfiles"))).toBe(false);
   });
 
   it("says what Rex exited with when it says nothing about why it can't load the new one", async () => {

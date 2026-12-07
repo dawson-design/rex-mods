@@ -8,10 +8,12 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   type Stats,
   statSync,
@@ -72,34 +74,56 @@ const canWrite = (path: string) => {
 const canReplace = (path: string, target: string, stats: Stats | null) =>
   canWrite(dirname(target)) && (stats ? stats.nlink === 1 : !isLink(path));
 
+// The folders mkdirSync made for folder, deepest first. first: the first one it made, or
+// undefined when it made none.
+function foldersMade(folder: string, first: string | undefined) {
+  const made: string[] = [];
+  for (let at = folder; first !== undefined; at = dirname(at)) {
+    made.push(at);
+    if (at === first || at === dirname(at)) break;
+  }
+  return made;
+}
+
 // Writes the whole file at once where it can: the text goes to a new file beside it, which then
 // takes its place, so another list reading it at the same moment reads all of the old text or
 // all of the new. Where a new file would break something, as canReplace says, the text goes
 // into the file itself. A link is followed, so it stays a link, and the file keeps its
 // permissions. A file that can't be written to, such as a read-only one, is left as it is.
-// Throws a Failure that names path when the file can't be written.
+// Returns the folders it made for the file, deepest first, so that putting it back can take
+// them away too. Throws a Failure that names path when the file can't be written.
 function save(path: string, text: string | Uint8Array) {
   let temp: string | null = null;
   try {
     const target = fileAt(path);
-    mkdirSync(dirname(target), { recursive: true });
+    const made = foldersMade(dirname(target), mkdirSync(dirname(target), { recursive: true }));
     const stats = existsSync(target) ? statSync(target) : null;
     if (stats) accessSync(target, constants.W_OK);
-    if (!canReplace(path, target, stats)) return writeFileSync(target, text);
+    if (!canReplace(path, target, stats)) {
+      writeFileSync(target, text);
+      return made;
+    }
     temp = `${target}.${process.pid}.new`;
     writeFileSync(temp, text);
     if (stats) chmodSync(temp, stats.mode & 0o7777);
     renameSync(temp, target);
+    return made;
   } catch (e) {
     if (temp && existsSync(temp)) rmSync(temp);
     throw cantChange(path, e);
   }
 }
 
-// Deletes the file path leads to, so a link to a file not made yet goes back to being one.
-function remove(path: string) {
+// Deletes the file path leads to, so a link to a file not made yet goes back to being one. made:
+// the folders saving it made, deepest first, which go too while they're empty. One that isn't,
+// as when something else was put there since, stays, with those above it.
+function remove(path: string, made: readonly string[]) {
   try {
     rmSync(fileAt(path));
+    for (const folder of made) {
+      if (readdirSync(folder).length > 0) break;
+      rmdirSync(folder);
+    }
   } catch (e) {
     throw cantChange(path, e);
   }
@@ -143,20 +167,24 @@ export const createAddon = (run: Run, mod: Mod): Addon => ({
 // The line goes first in init.lua, where it's valid whatever the file ends with. If Rex
 // can't load the result, init.lua goes back to what it was.
 async function loadFrom(run: Run, init: string, line: string) {
-  const before = read(init);
-  save(init, `${line}\n${before ?? ""}`);
-  await reloadOrPutBack(run, init, before);
+  const text = read(init);
+  const made = save(init, `${line}\n${text ?? ""}`);
+  await reloadOrPutBack(run, init, { text, made });
 }
+
+// A file as it was before the list saved over it. text: what it held, or null when there was
+// none. made: the folders saving it made, deepest first.
+type Before = Readonly<{ text: string | Uint8Array | null; made: readonly string[] }>;
 
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
-// Puts the file back as it was, after Rex turned the change down for why. before: what it held,
-// or null when there was none. When it can't, throws a Failure that gives both reasons, so the
-// one Rex gave isn't lost.
-function putBack(path: string, before: string | Uint8Array | null, why: unknown) {
+// Puts the file back as it was, after Rex turned the change down for why, with no folder left
+// that the list made for it. When it can't, throws a Failure that gives both reasons, so the one
+// Rex gave isn't lost.
+function putBack(path: string, { text, made }: Before, why: unknown) {
   try {
-    if (before === null) remove(path);
-    else save(path, before);
+    if (text === null) remove(path, made);
+    else save(path, text);
   } catch (e) {
     throw new Failure(`${sentence(explain(why))} The old file couldn't be put back: ${explain(e)}`);
   }
@@ -164,7 +192,7 @@ function putBack(path: string, before: string | Uint8Array | null, why: unknown)
 
 // Has Rex reload its config with the file as it now is. When Rex can't, the file goes back to
 // what it held, and Rex reloads that, if it can.
-async function reloadOrPutBack(run: Run, path: string, before: string | Uint8Array | null) {
+async function reloadOrPutBack(run: Run, path: string, before: Before) {
   try {
     await rexWith(run)("config", "reload");
   } catch (e) {
@@ -185,9 +213,9 @@ export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
   const init = await configPath(run);
   if (init === null || !loadsFrom(init, mod)) return false;
   const addon = addonPath(init, mod);
-  const before = existsSync(addon) ? readFileSync(addon) : null;
-  if (before?.equals(Buffer.from(mod.lua))) return false;
-  save(addon, mod.lua);
+  const text = existsSync(addon) ? readFileSync(addon) : null;
+  if (text?.equals(Buffer.from(mod.lua))) return false;
+  const before = { text, made: save(addon, mod.lua) };
   await checkOrPutBack(run, addon, before);
   await reloadOrPutBack(run, addon, before);
   return true;
@@ -245,8 +273,8 @@ async function loadError(run: Run, path: string) {
   return said ? `Rex: ${said}` : `Rex exited with code ${code} and didn't say why.`;
 }
 
-// before: what the file held, or null when there was none.
-async function checkOrPutBack(run: Run, addon: string, before: Uint8Array | null) {
+// before: the file as it was, which it goes back to when Rex can't load it.
+async function checkOrPutBack(run: Run, addon: string, before: Before) {
   try {
     const error = await loadError(run, addon);
     if (error !== null) throw new Failure(error);
