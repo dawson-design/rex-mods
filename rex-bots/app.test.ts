@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { rgbToHex, type TerminalColors } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { type Run, runProgram, TIMED_OUT } from "../shared/program.ts";
+import { COLOR } from "../shared/screen/parts.tsx";
 import { type Theme, themeFrom } from "../shared/screen/theme.ts";
 import { RUNNING, startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
@@ -765,6 +766,90 @@ describe("closing the list", () => {
       await settle();
     }
     expect(screen.renderer.isDestroyed).toBe(false);
+  });
+});
+
+describe("keys", () => {
+  const asked = () => calls.findLast(([, noun, verb]) => noun === "window" && verb === "new");
+  // The rows filled as the current one, by what's written in them.
+  const filled = async () => {
+    await frame();
+    return screen
+      .captureSpans()
+      .lines.filter(({ spans }) => spans.some(({ bg }) => rgbToHex(bg) === COLOR.row))
+      .map(({ spans }) => spans.map(({ text }) => text).join(""));
+  };
+
+  beforeEach(async () => {
+    writeBot("inbox.md", bot("Inbox", "0 10 * * *"));
+    await checkAt(at(4, 8, 1));
+  });
+
+  it("move between the bots, from the first, and fill the one they act on", async () => {
+    expect(await filled()).toEqual([]);
+    await press("ARROW_DOWN");
+    expect((await filled()).join("\n")).toContain("Check GitHub");
+    await press("ARROW_DOWN");
+    await press("ARROW_DOWN"); // no further than the last
+    expect((await filled()).join("\n")).toContain("Inbox");
+    expect((await filled()).join("\n")).not.toContain("Check GitHub");
+    await press("ARROW_UP");
+    expect((await filled()).join("\n")).toContain("Check GitHub");
+  });
+
+  it("start from the last bot going up", async () => {
+    await press("ARROW_UP");
+    expect((await filled()).join("\n")).toContain("Inbox");
+  });
+
+  it("run a bot with enter, and edit it with e", async () => {
+    await press("ARROW_DOWN");
+    await press("RETURN");
+    expect(started()).toEqual(["Check GitHub"]);
+    await press("ARROW_DOWN");
+    await press("e");
+    expect(asked()?.at(-1)).toBe("Use the rex-bots skill to help me edit the bot in inbox.md.");
+  });
+
+  it("do nothing on a row until one is picked", async () => {
+    await press("RETURN");
+    await press("e");
+    expect(calls.filter(([, , verb]) => verb === "new")).toEqual([]);
+  });
+
+  it("edit a file with a mistake with enter, as it can't run", async () => {
+    writeBot("github.md", "Check my PRs.");
+    await checkAt(at(4, 8, 2));
+    await press("ARROW_DOWN");
+    await press("RETURN");
+    expect(asked()?.at(-1)).toBe("Use the rex-bots skill to help me edit the bot in github.md.");
+  });
+
+  it("make a bot with n", async () => {
+    await press("n");
+    expect(asked()?.at(-1)).toBe("Use the rex-bots skill to help me create a bot.");
+  });
+
+  it("add the example with enter when there are no bots", async () => {
+    rmSync(inHome(".config/rex-bots"), { recursive: true });
+    await checkAt(at(4, 10));
+    await press("ARROW_DOWN");
+    await press("RETURN");
+    expect(await frame()).toContain("Next: Fri Dec 04 13:00");
+  });
+
+  it("are named at the foot of the screen, with what enter does on the row", async () => {
+    expect(await frame()).toMatch(/↑↓ Move +n New bot +q Quit/);
+    await press("ARROW_DOWN");
+    expect(await frame()).toMatch(/↑↓ Move +enter Run now +e Edit +n New bot +q Quit/);
+  });
+
+  it("do nothing with Ctrl or Meta held", async () => {
+    for (const modifier of [{ ctrl: true }, { meta: true }]) {
+      screen.mockInput.pressKey("n", modifier);
+      await settle();
+    }
+    expect(asked()).toBeUndefined();
   });
 });
 
