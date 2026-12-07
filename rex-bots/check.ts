@@ -1,8 +1,9 @@
 // Reads the bots, and starts one that's due.
 
 import { z } from "zod";
-import { readTabs, type Tab } from "../shared/claude/tabs.ts";
+import { type ClaudeState, readTabs, type Tab } from "../shared/claude/tabs.ts";
 import { explain, Failure, type Run, readJson } from "../shared/program.ts";
+import { rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
 import { findBotsSession, type Launcher, startBot } from "./claude.ts";
 import { readBots, readRuns, saveRuns } from "./files.ts";
@@ -14,11 +15,13 @@ export type Computer = Launcher & Readonly<{ home: string; now: () => Date }>;
 // server isn't running.
 export type RexState = "open" | "closed" | "stopped";
 
+// failed: whether this check tried to start a bot and couldn't.
 export type Checked = Readonly<{
   at: Date;
   files: readonly BotFile[];
   runs: Runs;
   rex: RexState;
+  failed: boolean;
 }>;
 
 // Starts a bot that's due.
@@ -43,7 +46,8 @@ async function check(computer: Computer, asked: string | null): Promise<Checked>
   const runs = due ? recordRun(tracked, due.file, now) : tracked;
   saveRuns(home, runs);
   const error = due && (await start(computer, due.bot, session));
-  return { at: now, files, runs: error ? saveError(home, due.file, error) : runs, rex };
+  const saved = error ? saveError(home, due.file, error) : runs;
+  return { at: now, files, runs: saved, rex, failed: Boolean(error) };
 }
 
 // Like a scheduled run, one that's asked for waits for the bot's last run. null when the file
@@ -111,9 +115,27 @@ export async function readActivity(run: Run, files: readonly BotFile[]): Promise
 const busyBots = async (run: Run, session: string, files: readonly BotFile[]) =>
   Object.keys(await activityIn(run, session, files));
 
+const FINISHED: readonly (ClaudeState | null)[] = ["idle", "done", "error"];
+
+// The IDs of a bot's tabs where Claude has finished, apart from the one its new run opened.
+const finishedTabs = (tabs: readonly Tab[], name: string, opened: string) =>
+  tabs
+    .filter(({ id, label, claude }) => label === name && id !== opened && FINISHED.includes(claude))
+    .map(({ id }) => id);
+
+// Each run opens a tab, so they'd pile up. The tabs are read once the new one is open, so one
+// you've gone back to meanwhile stays. Rex closes none of the tabs it's given when one has gone,
+// so each is closed on its own. The run has started whatever happens here.
+async function closeFinished(run: Run, session: string, name: string, opened: string) {
+  const close = (id: string) => rexWith(run)("window", "close", "-s", session, id).catch(() => {});
+  const tabs = await readTabs(run, (label) => label === name, session).catch(() => []);
+  await Promise.all(finishedTabs(tabs, name, opened).map(close));
+}
+
 async function start(computer: Computer, bot: Bot, session: string | null) {
   try {
-    await startBot(computer, bot, session);
+    const opened = await startBot(computer, bot, session);
+    if (session && opened) await closeFinished(computer.run, session, bot.name, opened);
     return null;
   } catch (e) {
     return explain(e);
