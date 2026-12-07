@@ -5,7 +5,7 @@ import { render } from "@opentui/solid";
 import { createSignal, Match, Switch } from "solid-js";
 import { readTabs, watchTabs } from "../shared/claude/tabs.ts";
 import { type Run, runProgram } from "../shared/program.ts";
-import { createAddon } from "../shared/rex/addon.ts";
+import { createAddon, updateAddon } from "../shared/rex/addon.ts";
 import { type Follow, followRex, openUrl } from "../shared/rex/command.ts";
 import { type Ask, chooseAccount, signInTo } from "./accounts.ts";
 import { openClaude } from "./claude/launch.ts";
@@ -32,6 +32,8 @@ type Options = Readonly<{
   follow?: Follow;
 }>;
 
+const MOD = { name: "github-prs", label: "GitHub PRs", lua: ADDON };
+
 function servicesFor(host: string, options: Options): Services {
   const { run = runProgram, follow = followRex, checkouts, claude, home } = options;
   return {
@@ -44,7 +46,7 @@ function servicesFor(host: string, options: Options): Services {
     marks: marksFile(`${home}/.local/state/github-prs/${host}.json`),
     report: options.report,
     addon: options.addable
-      ? createAddon(run, { name: "github-prs", label: "GitHub PRs", lua: ADDON })
+      ? { ...createAddon(run, MOD), update: () => updateAddon(run, MOD) }
       : null,
   };
 }

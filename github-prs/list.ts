@@ -24,7 +24,9 @@ export type Services = Readonly<{
   openSignIn: () => Promise<unknown>; // ends when the tab for signing in to the list's host closes
   marks: MarksFile;
   report: Report;
-  addon: Addon | null; // null when the list can't be added to Rex
+  // The list's file in Rex's config, which the list offers to add, and brings up to date when a
+  // new version starts. null when the list can't be added to Rex.
+  addon: (Addon & Readonly<{ update: () => Promise<unknown> }>) | null;
 }>;
 
 // Only this file changes the state.
@@ -38,6 +40,7 @@ type Context = Services &
     news: ReturnType<typeof createNews>;
     say: (text: string, bad?: boolean) => void;
     updateTabs: () => Promise<void>;
+    updateAddon: () => Promise<void>;
   }>;
 
 export type List = ReturnType<typeof createList>;
@@ -58,14 +61,16 @@ export function createList(services: Services) {
     message: null,
     offer: "later",
   });
+  const say = (text: string, bad = false) => set({ message: { text, bad } });
   const context: Context = {
     ...services,
     state,
     set,
     visible: createMemo(() => listed(unacked(state), state.view, state.query)),
     news: createNews(services.report),
-    say: (text, bad = false) => set({ message: { text, bad } }),
+    say,
     updateTabs: tabUpdater(services, set),
+    updateAddon: addonUpdater(services, say),
   };
   const refresh = refresher(context);
   const timer = setInterval(refresh, REFRESH_MS);
@@ -106,7 +111,22 @@ function tabUpdater({ readTabs }: Services, set: SetState) {
   };
 }
 
-function refresher({ state, set, marks: file, news, say, updateTabs, loadFeed, addon }: Context) {
+// Once a list, after its first load, which would clear what it says.
+function addonUpdater({ addon }: Services, say: Context["say"]) {
+  let done = false;
+  return async () => {
+    if (!addon || done) return;
+    done = true;
+    try {
+      await addon.update();
+    } catch (e) {
+      say(`github-prs.lua in Rex's config wasn't updated. ${explain(e)}`, true);
+    }
+  };
+}
+
+function refresher(context: Context) {
+  const { state, set, marks: file, news, say, updateTabs, updateAddon, loadFeed, addon } = context;
   let closed = false; // a refresh can finish after the list is gone
   onCleanup(() => {
     closed = true;
@@ -148,6 +168,7 @@ function refresher({ state, set, marks: file, news, say, updateTabs, loadFeed, a
     set({ refreshing: false });
     const canOffer = addon && state.offer === "later" && state.feed.kind === "ready";
     if (canOffer) set({ offer: (await addon.isAdded()) ? "answered" : "asking" });
+    await updateAddon();
   };
 }
 
