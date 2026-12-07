@@ -6,21 +6,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
 import type { Run } from "../shared/program.ts";
+import type { Follow } from "../shared/rex/command.ts";
 import { RUNNING, startInBackground } from "./background.ts";
+import type { Report } from "./rex/status.ts";
 import { start } from "./start.tsx";
 
 // December 2026: the 4th is a Friday.
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute);
 
+type ProgramStatus = Parameters<Report>[0];
+
 let now: Date;
 let home: string;
+type Tabs = Record<string, string | readonly string[]>;
 // stopped: Rex's server isn't running. session: the Bots session is there. tabs: the tabs in it,
-// with what each shows.
+// with what each shows, and a list for a name that has several tabs.
 let rex: {
   apps: number;
   stopped?: boolean;
   session: boolean;
-  tabs: Record<string, string>;
+  id?: string; // the Bots session's ID, when it was made again
+  tabs: Tabs;
   background?: boolean; // the background program is running
   old?: boolean; // Rex is from before it could start Claude this way
   error?: string;
@@ -29,8 +35,11 @@ let rex: {
 let calls: (readonly string[])[];
 let check: () => unknown;
 let screen: Awaited<ReturnType<typeof createTestRenderer>>;
+let statuses: ProgramStatus[]; // what the list told Rex about its own tab
+// Who follows Rex's events: the server's, or a session's, by its ID.
+let followers: Map<string, (line: string) => void>;
 
-const botsId = () => "session:bots";
+const botsId = () => rex.id ?? "session:bots";
 
 const run: Run = async (argv) => {
   calls.push(argv);
@@ -49,18 +58,22 @@ const run: Run = async (argv) => {
     });
   }
   if (command === `rex window ls -s ${botsId()} --json`) {
-    const windows = Object.keys(rex.tabs).map((label) => ({
-      window_id: `window:${label}`,
-      label,
-      layers: [{ blocks: [{ block_id: label }] }],
-    }));
+    const windows = Object.entries(rex.tabs).flatMap(([label, states]) =>
+      [states].flat().map((_, at) => ({
+        window_id: `window:${label}:${at}`,
+        label,
+        layers: [{ blocks: [{ block_id: `${label}:${at}` }] }],
+      })),
+    );
     return ok({ windows });
   }
   if (command.endsWith("program_status")) {
     // In a Rex terminal, rex looks for a block only in the terminal's own session unless told.
     if (!command.includes(`-s ${botsId()}`))
       return { code: 3, stdout: "", stderr: `Error: block target "${argv.at(-2)}" not found` };
-    const state = rex.tabs[argv.at(-2) ?? ""];
+    const block = argv.at(-2) ?? "";
+    const label = block.slice(0, block.lastIndexOf(":"));
+    const state = [rex.tabs[label]].flat()[Number(block.slice(block.lastIndexOf(":") + 1))];
     return ok({ records: [{ state, app: "claude-code", effective_app: "claude-code" }] });
   }
   if (command === "rex config check --json") return ok({ path: inHome("rex/init.lua") });
@@ -92,6 +105,17 @@ const writeBot = (file: string, text: string) =>
 const bot = (name: string, schedule = "0 9 * * 1-5") =>
   `---\nname: ${name}\nschedule: "${schedule}"\nfolder: ~/work\n---\nCheck my PRs.\n`;
 
+// session: the session whose events to follow, or null for the server's own.
+const follow =
+  (session: string | null): Follow =>
+  (onLine) => {
+    const followed = session ?? "server";
+    followers.set(followed, onLine);
+    return () => {
+      if (followers.get(followed) === onLine) followers.delete(followed);
+    };
+  };
+
 async function open({ addable = false, width = 100 } = {}) {
   screen = await createTestRenderer({ width, height: 30 });
   const every = (act: () => unknown) => {
@@ -107,9 +131,40 @@ async function open({ addable = false, width = 100 } = {}) {
     every,
     addable,
     path: '/opt/it"s/bin:/usr/bin',
+    report: (status) => {
+      statuses.push(status);
+    },
+    follow,
   });
+  await Bun.sleep(5); // lets the list find the Bots session
 }
 
+// Rex tells whoever follows the server that a session was made, renamed or closed.
+async function sessionEvent(event: object) {
+  followers.get("server")?.(JSON.stringify(event));
+  await Bun.sleep(5); // lets the pretend rex's answers arrive
+}
+
+// Claude in each of these tabs of the Bots session reports what it's doing.
+async function claudeSays(tabs: typeof rex.tabs) {
+  rex.tabs = tabs;
+  for (const [label, states] of Object.entries(tabs)) {
+    for (const [at, state] of [states].flat().entries()) {
+      const record = { state, app: "claude-code", effective_app: "claude-code" };
+      const reported = { id: "", record, reason: "report" };
+      const block = {
+        block_id: `${label}:${at}`,
+        name: "program_status_changed",
+        payload: reported,
+      };
+      const event = { type: "block_event", payload: block };
+      followers.get(botsId())?.(
+        JSON.stringify({ type: "session_event", payload: { session_id: botsId(), event } }),
+      );
+    }
+  }
+  await Bun.sleep(5); // lets the pretend rex's answers arrive
+}
 const frame = async () => {
   await screen.flush();
   return screen.captureCharFrame();
@@ -163,7 +218,13 @@ async function background() {
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "rex-bots-"));
   mkdirSync(join(home, ".config/rex-bots"), { recursive: true });
-  [now, rex, calls] = [at(4, 8), { apps: 1, session: true, tabs: {} }, []];
+  [now, rex, calls, statuses, followers] = [
+    at(4, 8),
+    { apps: 1, session: true, tabs: {} },
+    [],
+    [],
+    new Map(),
+  ];
   writeBot("github.md", bot("Check GitHub"));
   await open();
 });
@@ -380,6 +441,184 @@ describe("the list", () => {
     expect(await frame()).toContain("Next: Fri Dec 04 13:00");
     expect(await frame()).not.toContain("No bots yet.");
     expect(started()).toEqual([]);
+  });
+});
+
+describe("a bot's row", () => {
+  const BUSY = /Working|Waiting for you/;
+
+  it("says when its last run is working or waiting for you, as soon as Claude says so", async () => {
+    await claudeSays({ "Check GitHub": "working" });
+    expect(await frame()).toContain("Working");
+    await claudeSays({ "Check GitHub": "blocked" });
+    expect(await frame()).toContain("Waiting for you");
+    expect(await frame()).not.toContain("Working");
+    await claudeSays({ "Check GitHub": "done" });
+    expect(await frame()).not.toMatch(BUSY);
+  });
+
+  it("says waiting for you when any of the bot's tabs is", async () => {
+    for (const states of [
+      ["working", "blocked"],
+      ["blocked", "working", "done"],
+    ]) {
+      await claudeSays({ "Check GitHub": states });
+      expect(await frame()).toContain("Waiting for you");
+      expect(await frame()).not.toContain("Working");
+    }
+  });
+
+  it("is brought up to date at each check too", async () => {
+    rex.tabs = { "Check GitHub": "working" };
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).toContain("Working");
+  });
+
+  it.each([
+    ["closed", { type: "session_destroyed", payload: { session_id: "session:bots" } }],
+    [
+      "renamed",
+      {
+        type: "session_event",
+        payload: {
+          session_id: "session:bots",
+          event: { type: "session_label_changed", payload: { label: "Old bots" } },
+        },
+      },
+    ],
+  ])("follows the Bots session once it's made, and again after it's %s", async (_how, gone) => {
+    screen.renderer.destroy();
+    rex.session = false;
+    await open();
+    rex.session = true;
+    const made = (id: string) => ({
+      type: "session_created",
+      payload: { session: { session_id: id, label: "Bots" } },
+    });
+    await sessionEvent(made("session:bots"));
+    await claudeSays({ "Check GitHub": "working" });
+    expect(await frame()).toContain("Working");
+    rex.session = false;
+    await sessionEvent(gone);
+    expect(await frame()).not.toMatch(BUSY);
+    expect(followers.has("session:bots")).toBe(false);
+    [rex.session, rex.id] = [true, "session:bots2"];
+    await sessionEvent(made("session:bots2"));
+    await claudeSays({ "Check GitHub": "blocked" });
+    expect(await frame()).toContain("Waiting for you");
+  });
+
+  it("only changes what's shown: a bot that's due waits for the next check", async () => {
+    now = at(4, 9);
+    const runs = read(".local/state/rex-bots/runs.json");
+    calls = [];
+    await claudeSays({ "Check GitHub": "done" });
+    await sessionEvent({ type: "session_created", payload: { session: { label: "Bots" } } });
+    expect(calls).toContainEqual(["rex", "window", "ls", "-s", "session:bots", "--json"]);
+    expect(calls.filter((argv) => argv.includes("new"))).toEqual([]);
+    expect(read(".local/state/rex-bots/runs.json")).toBe(runs);
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+  });
+
+  it("fits beside its buttons at 80 columns, with the times of its runs", async () => {
+    writeBot("github.md", bot("Check GitHub", "0 9,13 * * 1-5"));
+    screen.renderer.destroy();
+    await open({ width: 80 });
+    await click("Run now");
+    await claudeSays({ "Check GitHub": "blocked" });
+    const shown = await frame();
+    for (const text of [
+      "Check GitHub  Weekdays at 09:00, 13:00",
+      "Next: Fri Dec 04 09:00   Last: Fri Dec 04 08:00",
+      "Waiting for you",
+      "Run now",
+      "Edit",
+    ]) {
+      expect(shown).toContain(text);
+    }
+  });
+});
+
+describe("the list's tab in Rex", () => {
+  const IDLE: ProgramStatus = { state: "idle", app: "rex-bots" }; // Rex gives the tab its icon
+  const wrong = (message: string): ProgramStatus => ({ state: "error", app: "rex-bots", message });
+  const said = () => {
+    const last = statuses.at(-1);
+    return last && "message" in last ? (last.message ?? "") : "";
+  };
+  async function reopen(options?: { addable: boolean }) {
+    screen.renderer.destroy();
+    statuses = [];
+    await open(options);
+  }
+
+  it("is marked once with why a bot didn't start, until a bot starts", async () => {
+    expect(statuses).toEqual([IDLE]);
+    rex.error = "no such folder";
+    await checkAt(at(4, 9));
+    await checkAt(at(4, 9, 30));
+    rex.error = "";
+    await checkAt(at(4, 10));
+    expect(statuses).toEqual([IDLE, wrong("Check GitHub didn't start. Rex: no such folder")]);
+    await checkAt(at(7, 9));
+    expect(statuses).toEqual([IDLE, wrong("Check GitHub didn't start. Rex: no such folder"), IDLE]);
+  });
+
+  it("is marked as soon as the list opens on a Rex too old to start bots", async () => {
+    rex.old = true;
+    await reopen();
+    expect(statuses).toEqual([
+      wrong(
+        "This needs a newer Rex than 0.1.0-preview.25. Update Rex, and restart it if you already have.",
+      ),
+    ]);
+  });
+
+  it("is marked while Rex isn't starting bots on its own, until it is", async () => {
+    await reopen({ addable: true });
+    await click("Add to Rex");
+    expect(statuses).toEqual([IDLE]);
+    await checkAt(at(4, 8, 1));
+    await checkAt(at(4, 8, 2));
+    expect(statuses).toEqual([
+      IDLE,
+      wrong(
+        "Rex isn't starting bots without this list. To start that again, run: rex config reload",
+      ),
+    ]);
+    rex.background = true;
+    await checkAt(at(4, 8, 3));
+    expect(statuses.at(-1)).toEqual(IDLE);
+  });
+
+  it("is marked when a check fails", async () => {
+    rmSync(inHome(".local/state/rex-bots"), { recursive: true });
+    writeFileSync(inHome(".local/state/rex-bots"), "");
+    await checkAt(at(4, 8, 1));
+    expect(statuses.at(-1)).toEqual(wrong(expect.stringMatching(/^Unexpected error:/)));
+  });
+
+  it("isn't marked by a click that goes wrong", async () => {
+    rex.error = "no session";
+    await click("New bot");
+    expect(await frame()).toContain("Rex: no session");
+    expect(statuses).toEqual([IDLE]);
+  });
+
+  it("says what's wrong in one line Rex can show, whatever Rex's error holds", async () => {
+    rex.error = `no such\tfolder\u001b[31m\u0085${"é".repeat(3000)}`;
+    await checkAt(at(4, 9));
+    expect(said()).toStartWith("Check GitHub didn't start. Rex: no such folder");
+    expect(said()).not.toMatch(/\p{Cc}/u);
+    expect(Buffer.byteLength(said())).toBeLessThanOrEqual(2048);
+  });
+
+  it("is no longer marked once the list closes", async () => {
+    rex.error = "no such folder";
+    await checkAt(at(4, 9));
+    screen.renderer.destroy();
+    expect(statuses.at(-1)).toEqual({ state: "clear" });
   });
 });
 

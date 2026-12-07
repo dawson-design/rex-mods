@@ -5,9 +5,17 @@ import { explain } from "../shared/program.ts";
 import type { Addon } from "../shared/rex/addon.ts";
 import { rexTooOld } from "../shared/rex/command.ts";
 import { isRunning } from "./background.ts";
-import { type Checked, type Computer, checkBots, runBot } from "./check.ts";
+import {
+  type Activity,
+  type Checked,
+  type Computer,
+  checkBots,
+  readActivity,
+  runBot,
+} from "./check.ts";
 import { askClaude } from "./claude.ts";
 import { addExample, installSkill, makeBotsFolder } from "./files.ts";
+import { oneAtATime } from "./watch.ts";
 
 // What went wrong in the last click and the last check.
 type Errors = Readonly<Record<"click" | "check", string | null>>;
@@ -31,17 +39,25 @@ export function createList(computer: Computer, addon: Addon | null) {
   const [added, setAdded] = createSignal(false); // so Rex starts bots without the list
   const [running, setRunning] = createSignal(false); // whether the program that starts them is
   const [tooOld, setTooOld] = createSignal<string | null>(null); // why this Rex can't start Claude
+  const [activity, setActivity] = createSignal<Activity>({});
   const report = (latest: Partial<Errors>) => setErrors((errors) => ({ ...errors, ...latest }));
+  const lookAtTabs = oneAtATime(async () =>
+    setActivity(await readActivity(computer.run, checked()?.files ?? [])),
+  );
 
+  // Everything a check finds changes at once, so Rex's tab never shows a problem halfway through.
   async function check() {
     try {
       const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
-      setChecked(found);
-      setRunning(isUp);
-      report({ check: null });
+      batch(() => {
+        setChecked(found);
+        setRunning(isUp);
+        report({ check: null });
+      });
     } catch (e) {
       report({ check: explain(e) });
     }
+    await lookAtTabs();
   }
 
   async function click(act: () => unknown) {
@@ -79,7 +95,7 @@ export function createList(computer: Computer, addon: Addon | null) {
       ? "Rex isn't starting bots without this list. To start that again, run: rex config reload"
       : null;
 
-  // What stops bots from starting.
+  // What stops bots from starting. A click that goes wrong isn't, as the person is looking.
   const problem = () => tooOld() ?? errors().check ?? startError(checked()) ?? stopped();
 
   const ask = (tab: string, request: string) =>
@@ -89,8 +105,11 @@ export function createList(computer: Computer, addon: Addon | null) {
     checked,
     offering,
     running,
+    activity,
+    problem,
     error: () => errors().click ?? problem(),
     check,
+    lookAtTabs,
     load: () => click(load),
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start

@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { createCliRenderer } from "@opentui/core";
 import { runProgram } from "../shared/program.ts";
+import { followEvents } from "../shared/rex/command.ts";
 import { startInBackground } from "./background.ts";
 import { everyHalfMinute, start } from "./start.tsx";
 
@@ -30,6 +31,8 @@ await start({
   every: everyHalfMinute,
   addable: basename(process.execPath) === "rex-bots", // not when run as `bun main.tsx`
   path: process.env.PATH ?? "",
+  report: (status) => renderer.setProgramStatus(status),
+  follow: followEvents,
 });
 
 // A check may still be running, and nothing is left to show it.
