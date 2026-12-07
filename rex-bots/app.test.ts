@@ -2040,6 +2040,19 @@ describe("a new version of the list", () => {
     expect(statuses.at(-1)).toEqual({ state: "error", app: "rex-bots", message: why });
   });
 
+  it("says so, and goes on, when Rex doesn't answer as it's asked where its config is", async () => {
+    await addedByOlderVersion();
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex config check --json"];
+    rex.stuck.resolve(); // each call's time is up at once
+    const opened = await Promise.race([
+      upgraded().then(() => true),
+      Bun.sleep(2000).then(() => false),
+    ]);
+    expect(opened).toBe(true);
+    expect(await frame()).toContain("Rex didn't answer in time.");
+    expect(statuses.at(-1)).toMatchObject({ state: "error" });
+  });
+
   it("says rex-bots.lua wasn't updated when Rex doesn't say where its config is as it's updated", async () => {
     await addedByOlderVersion();
     const addon = rexBotsAddon(run, OLD_PATH, { home, sleep: async () => {} });

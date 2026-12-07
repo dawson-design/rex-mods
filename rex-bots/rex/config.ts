@@ -3,7 +3,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { explain, Failure, firstLine, type Run, readJson } from "../../shared/program.ts";
+import {
+  explain,
+  Failure,
+  firstLine,
+  giveUpAfter,
+  type Run,
+  readJson,
+} from "../../shared/program.ts";
 import {
   type Addon,
   createAddon,
@@ -15,6 +22,7 @@ import {
 import { rexWith } from "../../shared/rex/command.ts";
 import { VERSION } from "../../shared/version.ts";
 import { findRunning, RUNNING, type Sleep, stopRunning } from "../background.ts";
+import { REX_ANSWER_MS } from "../check.ts";
 import {
   forgetProgram,
   forgetSwap,
@@ -186,7 +194,7 @@ async function update(run: Run, { sleep, ...where }: Where): Promise<Updated> {
 async function bringUpToDate(run: Run, { home, path, version }: Omit<Where, "sleep">) {
   const file = await addedFile(run, createAddon(run, modWith(path, version))).catch(notUpdated);
   if (!file) return null;
-  const running = await findRunning(run);
+  const running = await findRunning(run).catch(notUpdated);
   const lua = existsSync(file) ? readFileSync(file, "utf8") : null;
   const mod = modWith(savedPath(lua ?? "") ?? path, version);
   const wrote = isToChange(lua, mod, version) && (await write(run, mod, home));
@@ -236,7 +244,8 @@ type Where = Readonly<{ home: string; sleep: Sleep; path: string; version: strin
 /**
  * What rex-bots adds to Rex's config, and how to bring it up to date. Nothing is read until it's
  * asked, so the list is on screen first, whatever goes wrong.
- * @param run runs rex, pgrep and kill.
+ * @param run runs rex, pgrep and kill. Each call gives up after REX_ANSWER_MS, as a start's do,
+ * so a Rex that hangs is said, and doesn't hold up the list.
  * @param path the list's own PATH, which adding the list saves. Once it's added, the PATH saved
  * in rex-bots.lua stays, read as the file is brought up to date, so where you open the list from
  * changes nothing.
@@ -252,7 +261,7 @@ export function rexBotsAddon(
   const { home, sleep = Bun.sleep, version = VERSION } = options;
   const where = { home, sleep, path: luaString(path), version };
   const own = modWith(where.path, version);
-  const asking = sayingWhereConfigIs(run);
+  const asking = sayingWhereConfigIs(giveUpAfter(REX_ANSWER_MS, run));
   return {
     ...createAddon(asking, own),
     state: () => stateOf(asking, own),
