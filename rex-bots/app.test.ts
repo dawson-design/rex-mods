@@ -586,6 +586,16 @@ describe("a bot", () => {
     expect(started()).toEqual(["Inbox"]);
   });
 
+  it("says it didn't start when Rex doesn't answer whether it's too old to start it", async () => {
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex --autostart=false server status"];
+    void checkAt(at(4, 9));
+    await settle(); // Rex is asked which version it is
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    expect(calls.filter((argv) => argv.includes("new"))).toEqual([]);
+    expect(await frame()).toContain("Rex didn't answer in time, so Check GitHub didn't start.");
+  });
+
   it("runs a new bot at its first time, though Rex didn't answer as the list first saw it", async () => {
     writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
     rex.stuck = Promise.withResolvers();
