@@ -90,6 +90,7 @@ let rex: {
   error?: string;
   checkError?: string; // what Rex says about a file it can't load
   checkHeld?: PromiseWithResolvers<void>; // holds Rex's answer about a file it's asked to check
+  configHeld?: PromiseWithResolvers<void>; // holds Rex's next answer about where its config is
   checking?: () => void; // what else happens while Rex checks a file
   checked?: { code: number; stdout: string; stderr: string }; // Rex's whole answer about a file
   signInError?: string; // what Rex says when it can't open the tab for signing in
@@ -143,6 +144,11 @@ const run: Run = async (argv) => {
     const diagnostics = [{ severity: "error", message: rex.checkError }];
     const stderr = "Error: the configuration has errors\n";
     return { code: 1, stdout: JSON.stringify({ path: argv.at(-1), diagnostics }), stderr };
+  }
+  if (command === "rex config check --json") {
+    const held = rex.configHeld;
+    delete rex.configHeld; // only the next answer
+    await held?.promise;
   }
   if (command.startsWith("rex config check --json")) return ok(JSON.stringify({ path: rex.init }));
   if (command === "rex --autostart=false server status --json") {
@@ -1545,6 +1551,39 @@ describe("the list's file in Rex's config", () => {
     expect(statSync(addonLua()).mtime).toEqual(before);
     expect(reloaded()).toBe(false);
   });
+
+  it.each([
+    [
+      "whether the list is added",
+      () => {
+        rex.configHeld = Promise.withResolvers<void>();
+        return rex.configHeld;
+      },
+    ],
+    [
+      "the new one",
+      () => {
+        asAdded(OLD);
+        rex.checkHeld = Promise.withResolvers<void>();
+        return rex.checkHeld;
+      },
+    ],
+  ])(
+    "is checked before a refresh you ask for as Rex checks %s, not beside it",
+    async (_what, hold) => {
+      const held = hold();
+      await reopen({ addable: true });
+      const loads = () =>
+        calls.filter(([program, verb]) => program === "gh" && verb === "api").length;
+      const before = loads();
+      await press("r");
+      await frame();
+      expect(loads()).toBe(before);
+      held.resolve();
+      await frame();
+      expect(loads()).toBeGreaterThan(before);
+    },
+  );
 
   it.each([
     ["the list isn't added to Rex", () => write(addonLua(), OLD), true],
