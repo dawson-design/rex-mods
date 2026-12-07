@@ -26,7 +26,7 @@ The first time, the list asks whether to add bots to Rex. Press `y` to add them,
 
 Rex starts bots with the `PATH` your terminal had when you added them, and the palette runs `rex-bots` with it too. If `claude` or `rex-bots` moves later, undo this and add them again.
 
-Each new version of rex-bots writes `rex-bots.lua` again when the list starts, so it replaces changes you made to that file by hand. With two versions installed, an older one's list leaves a newer one's file as it is, since it can't tell whether you still use the newer one. It keeps the `PATH`, and Rex swaps the program that starts bots for the new version's. If the old program doesn't stop, or Rex can't load the new file once it has, the list says so, and tries again each time it starts until the swap is done. If you swap it yourself, as the list says how, the list stops saying so at its next check. After that, it leaves the program Rex starts alone.
+Each new version of rex-bots writes `rex-bots.lua` again when the list starts, so it replaces changes you made to that file by hand. With two versions installed, an older one's list leaves a newer one's file as it is, since it can't tell whether you still use the newer one. It keeps the `PATH`, and Rex swaps the program that starts bots for the new version's. If the old program doesn't stop, or Rex can't load the new file once it has, the list says so, and tries again each time it starts until the swap is done. If you swap it yourself, as the list says how, the list stops saying so at its next check, once the new program has written its PID. If it couldn't, the list says so until it next starts, and then has Rex start that program again. After that, it leaves the program Rex starts alone.
 
 After you go back to an older version, delete `rex-bots.lua` beside Rex's `init.lua`, then open the list. It writes the older version's file, with your terminal's `PATH`, as when you added bots, and Rex swaps the program that starts bots.
 
@@ -61,7 +61,7 @@ rex-bots --help          # print how to use rex-bots
 rex-bots --version       # print its version
 ```
 
-`rex-bots list` leaves out a bot whose file has a mistake. When a bot doesn't start, `rex-bots run` prints why and exits with 1. With WHAT, `rex-bots new` tells Claude what the bot should do. Rex runs `rex-bots background` itself, to start bots without the list.
+`rex-bots list` leaves out a bot whose file has a mistake. When a bot doesn't start, `rex-bots run` prints why and exits with 1. With WHAT, `rex-bots new` tells Claude what the bot should do. When it can't write the skill first, it still opens Claude, then prints why on stderr and exits with 0. The palette's **New Bot…** doesn't show that, but the list says why when it next starts. Rex runs `rex-bots background` itself, to start bots without the list.
 
 ## When a bot runs
 

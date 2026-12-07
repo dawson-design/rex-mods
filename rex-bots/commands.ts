@@ -55,15 +55,28 @@ const isOwnFlag = (arg: string | undefined) =>
  */
 export function readCommand(args: readonly string[]): Command {
   const [name, ...rest] = args;
-  if (name === undefined) return { kind: "open" };
-  if ((name === "new" && isOwnFlag(rest[0])) || (name === "run" && isFlag(rest[0]))) {
-    return { kind: "answer", answer: answerFlags("rex-bots", USAGE, rest) ?? usageError };
+  switch (name) {
+    case undefined:
+      return { kind: "open" };
+    case "new":
+      if (isOwnFlag(rest[0])) return answer(rest);
+      return { kind: "new", what: rest.join(" ").trim() || null };
+    case "run": {
+      if (isFlag(rest[0])) return answer(rest);
+      const [file] = rest;
+      if (file !== undefined && rest.length === 1) return { kind: "run", file };
+      break;
+    }
+    case "list":
+    case "background":
+      if (rest.length === 0) return { kind: name };
+      break;
   }
-  if (name === "new") return { kind: "new", what: rest.join(" ").trim() || null };
-  if (name === "run" && rest[0] !== undefined && rest.length === 1) {
-    return { kind: "run", file: rest[0] };
-  }
-  if ((name === "list" || name === "background") && rest.length === 0) return { kind: name };
+  return answer(args);
+}
+
+// The help or version for flags rex-bots knows, and the usage with exit 2 for anything else.
+function answer(args: readonly string[]): Command {
   return { kind: "answer", answer: answerFlags("rex-bots", USAGE, args) ?? usageError };
 }
 
@@ -90,23 +103,47 @@ type Asked = Exclude<Command, { kind: "open" | "background" }>;
 
 // Claude is told to use the skill, and an upgrade can change it, so the installed program writes
 // it first, as the list does when it starts. Claude still opens when it can't be written, as it
-// can help with the skill that's there, or without one, and the list says why when it starts.
-async function act(computer: Computer, command: Asked, installed: boolean) {
-  if (command.kind === "answer") return command.answer;
-  if (command.kind === "list") return { text: listBots(computer.home), code: 0 };
-  if (command.kind === "run") await runFile(computer, command.file);
-  else {
-    if (installed) tryToInstallSkill(computer.home);
-    await askForBot(computer, makeBotsFolder(computer.home), command.what);
-  }
-  return { text: "", code: 0 };
+// can help with the skill that's there, or without one, and then you're told why.
+async function newBot(computer: Computer, what: string | null, installed: boolean, warn: Warn) {
+  const why = installed ? whySkillNotWritten(computer.home) : null;
+  await askForBot(computer, makeBotsFolder(computer.home), what);
+  if (why) warn(why);
 }
 
-function tryToInstallSkill(home: string) {
+// Null once the skill is written.
+function whySkillNotWritten(home: string) {
   try {
     installSkill(home);
-  } catch {}
+    return null;
+  } catch (e) {
+    return `Claude opened, but the rex-bots skill couldn't be written, so it may use an older one or none. ${explain(e)}`;
+  }
 }
+
+async function act(
+  computer: Computer,
+  command: Asked,
+  installed: boolean,
+  warn: Warn,
+): Promise<Answer> {
+  switch (command.kind) {
+    case "answer":
+      return command.answer;
+    case "list":
+      return { text: listBots(computer.home), code: 0 };
+    case "run":
+      await runFile(computer, command.file);
+      return started;
+    case "new":
+      await newBot(computer, command.what, installed, warn);
+      return started;
+  }
+}
+
+// A bot or Claude started, which prints nothing.
+const started = { text: "", code: 0 };
+
+type Warn = (text: string) => void;
 
 /**
  * Carries out a command that doesn't open the list, for a person in a terminal or for Rex's
@@ -115,6 +152,8 @@ function tryToInstallSkill(home: string) {
  * @param command what readCommand read.
  * @param installed whether this is the installed program, which writes the skill. One run from
  * source doesn't.
+ * @param warn where to say what went wrong when the command still worked: stderr unless given.
+ * new says so once Claude is open, when the skill couldn't be written.
  * @returns what to print, and the code to exit with. Nothing is printed when a bot or Claude
  * starts. A reason is one line, for Rex to show, with code 1.
  */
@@ -122,9 +161,10 @@ export async function carryOut(
   computer: Computer,
   command: Asked,
   installed = false,
+  warn: Warn = (text) => console.error(text),
 ): Promise<Answer> {
   try {
-    return await act(computer, command, installed);
+    return await act(computer, command, installed, warn);
   } catch (e) {
     return { text: explain(e).replace(/\s*\n\s*/g, " "), code: 1 };
   }

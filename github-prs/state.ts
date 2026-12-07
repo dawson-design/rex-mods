@@ -21,7 +21,7 @@ export type View = "review" | "tagged" | "opened";
 export type Lifetime = "refresh" | "pick" | "seen";
 
 // What the footer says in place of when the list was last updated. bad: an error, which shows
-// in red in place of the keys.
+// in red, with the keys still named beside or below it.
 export type Message = Readonly<{ text: string; bad: boolean; lasts: Lifetime }>;
 
 export type ListState = Readonly<{

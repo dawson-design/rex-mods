@@ -8,10 +8,12 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   type Stats,
   statSync,
@@ -35,7 +37,47 @@ async function configPath(run: Run) {
   return readJson(Config, stdout)?.path ?? null;
 }
 
-const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+// The first error in what Rex printed about its config, as Rex put it, or null when there's
+// none. Rex prints each problem on a line of its own that starts with how bad it is, such as
+// `error init.lua:4: unexpected symbol` or `error: ...`.
+const firstError = (report: string) =>
+  report.split("\n").find((line) => /^error[ :]/.test(line)) ?? null;
+
+// Runs `rex config` with args, as rexWith does. When Rex finds errors in the config, the Failure
+// gives the first, as Rex's stderr says only that there were some.
+async function rexConfig(run: Run, ...args: string[]) {
+  let report: string | null = null; // what this command printed, not any later one rexWith runs
+  const keepingReport: Run = async (argv, options) => {
+    const result = await run(argv, options);
+    report ??= result.stdout;
+    return result;
+  };
+  try {
+    return await rexWith(keepingReport)("config", ...args);
+  } catch (e) {
+    const error = firstError(report ?? "");
+    throw error === null ? e : new Failure(`Rex: ${error}`);
+  }
+}
+
+/**
+ * Has Rex's server read its config again, as `rex config reload` does.
+ * @param run runs rex.
+ * @returns what Rex printed.
+ * @throws Failure, saying why Rex couldn't: the first error Rex found in the config, in Rex's
+ * words, since its stderr says only that there were errors, or what rexWith says otherwise.
+ */
+export const reloadConfig = (run: Run) => rexConfig(run, "reload");
+
+// What the file at path holds, or null when there's none. Throws a Failure that names path when
+// it can't be read, as when it's a folder.
+function read(path: string) {
+  try {
+    return existsSync(path) ? readFileSync(path, "utf8") : null;
+  } catch (e) {
+    throw new Failure(`${path} can't be read (${errorCode(e)}).`);
+  }
+}
 
 const cantChange = (path: string, e: unknown) =>
   new Failure(`${path} can't be changed (${errorCode(e)}).`);
@@ -72,34 +114,58 @@ const canWrite = (path: string) => {
 const canReplace = (path: string, target: string, stats: Stats | null) =>
   canWrite(dirname(target)) && (stats ? stats.nlink === 1 : !isLink(path));
 
+// The folders mkdirSync made for folder, deepest first. first: the first one it made, or
+// undefined when it made none.
+function foldersMade(folder: string, first: string | undefined) {
+  const made: string[] = [];
+  for (let at = folder; first !== undefined; at = dirname(at)) {
+    made.push(at);
+    if (at === first || at === dirname(at)) break;
+  }
+  return made;
+}
+
 // Writes the whole file at once where it can: the text goes to a new file beside it, which then
 // takes its place, so another list reading it at the same moment reads all of the old text or
 // all of the new. Where a new file would break something, as canReplace says, the text goes
-// into the file itself. A link is followed, so it stays a link, and the file keeps its
-// permissions. A file that can't be written to, such as a read-only one, is left as it is.
-// Throws a Failure that names path when the file can't be written.
+// into the file itself, so a list reading it at that instant can see part of it: a new file
+// would break a hard link, and fail in a folder the list can't write to. A link is followed, so
+// it stays a link, and the file keeps its permissions. A file that can't be written to, such as
+// a read-only one, is left as it is.
+// Returns the folders it made for the file, deepest first, so that putting it back can take
+// them away too. Throws a Failure that names path when the file can't be written.
 function save(path: string, text: string | Uint8Array) {
   let temp: string | null = null;
   try {
     const target = fileAt(path);
-    mkdirSync(dirname(target), { recursive: true });
+    const made = foldersMade(dirname(target), mkdirSync(dirname(target), { recursive: true }));
     const stats = existsSync(target) ? statSync(target) : null;
     if (stats) accessSync(target, constants.W_OK);
-    if (!canReplace(path, target, stats)) return writeFileSync(target, text);
+    if (!canReplace(path, target, stats)) {
+      writeFileSync(target, text);
+      return made;
+    }
     temp = `${target}.${process.pid}.new`;
     writeFileSync(temp, text);
     if (stats) chmodSync(temp, stats.mode & 0o7777);
     renameSync(temp, target);
+    return made;
   } catch (e) {
     if (temp && existsSync(temp)) rmSync(temp);
     throw cantChange(path, e);
   }
 }
 
-// Deletes the file path leads to, so a link to a file not made yet goes back to being one.
-function remove(path: string) {
+// Deletes the file path leads to, so a link to a file not made yet goes back to being one. made:
+// the folders saving it made, deepest first, which go too while they're empty. One that isn't,
+// as when something else was put there since, stays, with those above it.
+function remove(path: string, made: readonly string[]) {
   try {
     rmSync(fileAt(path));
+    for (const folder of made) {
+      if (readdirSync(folder).length > 0) break;
+      rmdirSync(folder);
+    }
   } catch (e) {
     throw cantChange(path, e);
   }
@@ -116,6 +182,7 @@ const addonPath = (init: string, { name }: Mod) => join(dirname(init), `${name}.
  * @param mod the mod.
  * @returns whether init.lua loads it, or null when Rex doesn't say where its config is, so the
  * mod can't be added.
+ * @throws Failure, naming init.lua, when it can't be read.
  */
 export async function loadsMod(run: Run, mod: Mod): Promise<boolean | null> {
   const init = await configPath(run);
@@ -131,10 +198,9 @@ export const createAddon = (run: Run, mod: Mod): Addon => ({
   async add() {
     const init = await configPath(run);
     if (init === null) throw new Failure("Rex didn't say where its config is.");
-    const rex = rexWith(run);
     const addon = addonPath(init, mod);
     save(addon, mod.lua);
-    await rex("config", "check", addon);
+    await rexConfig(run, "check", addon);
     await loadFrom(run, init, loadLine(mod));
     await run(["rex", "window", "rename", mod.label]); // so the command palette goes to this tab, if it can
   },
@@ -143,33 +209,38 @@ export const createAddon = (run: Run, mod: Mod): Addon => ({
 // The line goes first in init.lua, where it's valid whatever the file ends with. If Rex
 // can't load the result, init.lua goes back to what it was.
 async function loadFrom(run: Run, init: string, line: string) {
-  const before = read(init);
-  save(init, `${line}\n${before ?? ""}`);
-  await reloadOrPutBack(run, init, before);
+  const text = read(init);
+  const made = save(init, `${line}\n${text ?? ""}`);
+  await reloadOrPutBack(run, init, { text, made });
 }
+
+// A file as it was before the list saved over it. text: what it held, or null when there was
+// none. made: the folders saving it made, deepest first.
+type Before = Readonly<{ text: string | Uint8Array | null; made: readonly string[] }>;
 
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
-// Puts the file back as it was, after Rex turned the change down for why. before: what it held,
-// or null when there was none. When it can't, throws a Failure that gives both reasons, so the
-// one Rex gave isn't lost.
-function putBack(path: string, before: string | Uint8Array | null, why: unknown) {
+// Puts the file back as it was, after Rex turned the change down for why, with no folder left
+// that the list made for it. When it can't, throws a Failure that gives both reasons, so the one
+// Rex gave isn't lost.
+function putBack(path: string, { text, made }: Before, why: unknown) {
   try {
-    if (before === null) remove(path);
-    else save(path, before);
+    if (text === null) remove(path, made);
+    else save(path, text);
   } catch (e) {
     throw new Failure(`${sentence(explain(why))} The old file couldn't be put back: ${explain(e)}`);
   }
 }
 
 // Has Rex reload its config with the file as it now is. When Rex can't, the file goes back to
-// what it held, and Rex reloads that, if it can.
-async function reloadOrPutBack(run: Run, path: string, before: string | Uint8Array | null) {
+// what it held, and Rex reloads that, if it can. Whatever comes of that reload, even no answer
+// in time, the reason given is why the first one failed.
+async function reloadOrPutBack(run: Run, path: string, before: Before) {
   try {
-    await rexWith(run)("config", "reload");
+    await reloadConfig(run);
   } catch (e) {
     putBack(path, before, e);
-    await run(["rex", "config", "reload"]);
+    await run(["rex", "config", "reload"]).catch(() => null);
     throw e;
   }
 }
@@ -185,9 +256,9 @@ export async function updateAddon(run: Run, mod: Mod): Promise<boolean> {
   const init = await configPath(run);
   if (init === null || !loadsFrom(init, mod)) return false;
   const addon = addonPath(init, mod);
-  const before = existsSync(addon) ? readFileSync(addon) : null;
-  if (before?.equals(Buffer.from(mod.lua))) return false;
-  save(addon, mod.lua);
+  const text = existsSync(addon) ? readFileSync(addon) : null;
+  if (text?.equals(Buffer.from(mod.lua))) return false;
+  const before = { text, made: save(addon, mod.lua) };
   await checkOrPutBack(run, addon, before);
   await reloadOrPutBack(run, addon, before);
   return true;
@@ -228,25 +299,32 @@ export async function readAddon(run: Run, mod: Mod): Promise<string | null> {
   return read(addonPath(init, mod));
 }
 
+// source: the file and line, such as github-prs.lua:12, when Rex knows them.
 const Checked = z.object({
-  diagnostics: z.array(z.object({ severity: z.string(), message: z.string() })),
+  diagnostics: z.array(
+    z.object({ severity: z.string(), source: z.string().optional(), message: z.string() }),
+  ),
 });
 
-// Why Rex can't load the file, or null when it can. Rex writes the error in its report, and on
-// stderr says only that there was one. An error in the report counts whatever the exit code,
-// and so does an exit code other than 0 with none, as when rex is killed.
+// Why Rex can't load the file, or null when it can. Rex writes the error in its report, with
+// where it is when it knows, and on stderr says only that there was one. An error in the report
+// counts whatever the exit code, and so does an exit code other than 0 with none, as when rex is
+// killed.
 async function loadError(run: Run, path: string) {
   const { code, stdout, stderr } = await run(["rex", "config", "check", "--json", path]);
   const errors = readJson(Checked, stdout)?.diagnostics ?? [];
-  const reported = errors.find(({ severity }) => severity === "error")?.message;
-  if (reported) return `Rex: ${reported.replace(/\s+/g, " ")}`;
+  const reported = errors.find(({ severity }) => severity === "error");
+  if (reported) {
+    const where = reported.source ? `${reported.source}: ` : "";
+    return `Rex: ${`${where}${reported.message}`.replace(/\s+/g, " ")}`;
+  }
   if (code === 0) return null;
   const said = firstLine(stderr);
   return said ? `Rex: ${said}` : `Rex exited with code ${code} and didn't say why.`;
 }
 
-// before: what the file held, or null when there was none.
-async function checkOrPutBack(run: Run, addon: string, before: Uint8Array | null) {
+// before: the file as it was, which it goes back to when Rex can't load it.
+async function checkOrPutBack(run: Run, addon: string, before: Before) {
   try {
     const error = await loadError(run, addon);
     if (error !== null) throw new Failure(error);

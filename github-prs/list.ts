@@ -208,10 +208,27 @@ function refresher(context: Context) {
     if (!signedOut) say(`Refresh failed: ${error}`, true, "refresh");
   }
 
-  // One load at a time, so an older answer can't replace a newer one. A refresh asked for during
-  // a load, or as the tabs are read after it, runs once they end, as after signing in, when the
-  // load under way may have asked gh before it had the new sign-in.
+  // Asks Rex whether the list is added, so it offers to be when it isn't. When it can't tell, as
+  // when init.lua can't be read, it says why and doesn't ask. Resolves with whether it could.
+  async function offerUnlessAdded(isAdded: () => Promise<boolean>) {
+    try {
+      set({ offer: (await isAdded()) ? "answered" : "asking" });
+      return true;
+    } catch (e) {
+      set({ offer: "answered" });
+      say(`This list couldn't check whether it's added to Rex. ${explain(e)}`, true, "seen");
+      return false;
+    }
+  }
+
+  // One run at a time, so an older answer can't replace a newer one. A refresh asked for during
+  // a run, whether it's loading, reading the tabs or asking Rex about the list, runs once that
+  // ends, as after signing in, when the load under way may have asked gh before it had the new
+  // sign-in. Rex is asked only after the newest load, which decides whether to offer. When the
+  // list can't tell whether it's added, github-prs.lua isn't brought up to date either, as that
+  // reads the same config and would only say the same again.
   let again = false;
+  let cantTell = false;
   return async () => {
     again = true;
     if (state.refreshing) return;
@@ -223,14 +240,16 @@ function refresher(context: Context) {
         if (closed) return;
         loaded(feed);
       } catch (e) {
+        if (closed) return;
         failed(e);
       }
       await updateTabs();
+      if (again) continue;
+      const canOffer = addon && state.offer === "later" && state.feed.kind === "ready";
+      if (canOffer && !(await offerUnlessAdded(() => addon.isAdded()))) cantTell = true;
+      if (!cantTell) await updateAddon();
     }
     set({ refreshing: false });
-    const canOffer = addon && state.offer === "later" && state.feed.kind === "ready";
-    if (canOffer) set({ offer: (await addon.isAdded()) ? "answered" : "asking" });
-    await updateAddon();
   };
 }
 

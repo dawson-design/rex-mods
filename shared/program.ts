@@ -22,7 +22,9 @@ export function explain(e: unknown) {
 export const errorCode = (e: unknown) => (e instanceof Error && "code" in e ? e.code : null);
 
 // A program that isn't there gives code 127, as it would in a shell. One given timeoutMs, in
-// milliseconds, that hasn't ended by then is killed, and gives TIMED_OUT.
+// milliseconds, that hasn't ended by then is killed, and gives TIMED_OUT. One that ended by
+// itself in time gives its own code, even when its output came later, as when a program it
+// started held on to it.
 export const runProgram: Run = async (argv, { cwd, env, timeoutMs } = {}) => {
   try {
     const child = Bun.spawn([...argv], {
@@ -32,9 +34,9 @@ export const runProgram: Run = async (argv, { cwd, env, timeoutMs } = {}) => {
       stdout: "pipe",
       stderr: "pipe",
     });
-    let timedOut = false;
+    let killed = false;
     const kill = () => {
-      timedOut = true;
+      killed = true;
       child.kill("SIGKILL");
     };
     const timer = timeoutMs === undefined ? undefined : setTimeout(kill, timeoutMs);
@@ -44,6 +46,7 @@ export const runProgram: Run = async (argv, { cwd, env, timeoutMs } = {}) => {
         new Response(child.stderr).text(),
         child.exited,
       ]);
+      const timedOut = killed && child.signalCode === "SIGKILL"; // and didn't end before
       return { code: timedOut ? TIMED_OUT : code, stdout, stderr };
     } finally {
       clearTimeout(timer);
