@@ -34,15 +34,30 @@ export function claudeAction(
 }
 
 // Why asking for Claude does nothing now, or null when it goes ahead.
-export function whyNot(action: ClaudeAction | null) {
-  if (action === null) return "This PR has no feedback for Claude to work on yet.";
-  if (action === "starting") return "Claude is already starting on this PR.";
-  return action === "waiting" ? "Claude is starting on another PR. Try again once it has." : null;
+export function whyNot(action: ClaudeAction | null): string | null {
+  switch (action) {
+    case null:
+      return "This PR has no feedback for Claude to work on yet.";
+    case "starting":
+      return "Claude is already starting on this PR.";
+    case "waiting":
+      return "Claude is starting on another PR. Try again once it has.";
+    case "start":
+    case "resume":
+      return null;
+  }
 }
 
-export function actionLabel(item: Pull, action: ClaudeAction) {
-  if (action === "resume") return "Resume";
-  return action === "starting" ? "Starting" : verb(item);
+export function actionLabel(item: Pull, action: ClaudeAction): string {
+  switch (action) {
+    case "resume":
+      return "Resume";
+    case "starting":
+      return "Starting";
+    case "start":
+    case "waiting":
+      return verb(item);
+  }
 }
 
 const DOING: Readonly<Partial<Record<ClaudeState, Badge>>> = {
