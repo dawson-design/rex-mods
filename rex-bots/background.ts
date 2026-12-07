@@ -1,10 +1,11 @@
 // Starts bots that are due with no list on screen, for as long as Rex's server runs.
 
 import { userInfo } from "node:os";
-import { explain, type Run } from "../shared/program.ts";
+import { explain, giveUpAfter, type Run } from "../shared/program.ts";
 import { rexWith } from "../shared/rex/command.ts";
-import { type Computer, checkBots } from "./check.ts";
+import { ASKED_WAIT_MS, type Computer, checkBots, REX_ANSWER_MS } from "./check.ts";
 import { BOTS_SESSION, findBotsSession } from "./claude.ts";
+import { oneStartAtATime } from "./files.ts";
 import type { Every } from "./start.tsx";
 
 // The whole command line of this program while it runs, for pgrep. Rex's config asks before it
@@ -45,30 +46,59 @@ const LIST_LABEL = "Bots"; // what Rex's palette action looks for
 
 // With no screen of its own, this program can't say why a bot didn't start, but the list can, and
 // Rex marks its tab. It starts the way Rex's config starts this program: no shell, and this PATH
-// to find it.
-async function openList(run: Run) {
+// to find it. A bot that starts meanwhile could make the Bots session too, so it waits for that,
+// unless it's told to stop.
+async function openList({ run: given, home }: Computer, stop: AbortSignal) {
+  const run = giveUpAfter(REX_ANSWER_MS, given);
   if (await running(run, LIST_RUNNING)) return;
-  const session = await findBotsSession(run);
-  const place = session
-    ? ["window", "new", LIST_LABEL, "--focus=false", "-s", session]
-    : ["new", BOTS_SESSION, "--window", LIST_LABEL];
-  await rexWith(run)(...place, "--shell=none", "--env", "PATH", "--", "rex-bots");
+  const open = async () => {
+    const session = await findBotsSession(run);
+    const place = session
+      ? ["window", "new", LIST_LABEL, "--focus=false", "-s", session]
+      : ["new", BOTS_SESSION, "--window", LIST_LABEL];
+    await rexWith(run)(...place, "--shell=none", "--env", "PATH", "--", "rex-bots");
+  };
+  await oneStartAtATime(home, ASKED_WAIT_MS, open, stop);
 }
 
-// Ends when Rex's server stops. Rex starts the program again with its server.
-export async function startInBackground(computer: Computer, every: Every) {
+/**
+ * Starts bots that are due, at once and then at each call from every, for as long as Rex's
+ * server runs. A check that fails is written to stderr, and the next one tries again.
+ * @param computer where the bots are, and how to reach Rex and Claude.
+ * @param every calls the check again and again, until the function it returns is called.
+ * @param told resolves when the program is told to stop, as an upgrade does. A bot that's
+ * starting then finishes starting, so its run isn't lost, but the program doesn't wait to open
+ * the list, so it stops in the time an upgrade gives it.
+ * @returns a promise that resolves once Rex's server has stopped, or the program was told to
+ * stop, and no check is left running. Rex starts the program again with its server.
+ */
+export async function startInBackground(
+  computer: Computer,
+  every: Every,
+  told: Promise<unknown> = new Promise(() => {}),
+) {
   const ended = Promise.withResolvers<void>();
+  const stopping = new AbortController();
+  const checking = new Set<Promise<void>>();
   async function check() {
     try {
       const { rex, failed } = await checkBots(computer);
       if (rex === "stopped") ended.resolve();
-      if (failed) await openList(computer.run);
+      if (failed && !stopping.signal.aborted) await openList(computer, stopping.signal);
     } catch (e) {
       console.error(explain(e)); // the next check may work
     }
   }
-  await check();
-  const stop = every(check);
-  await ended.promise;
+  function tick() {
+    if (stopping.signal.aborted) return;
+    const one = check();
+    checking.add(one);
+    return one.finally(() => checking.delete(one));
+  }
+  await tick();
+  const stop = every(tick);
+  await Promise.race([ended.promise, told]);
+  stopping.abort();
   stop();
+  await Promise.all(checking);
 }

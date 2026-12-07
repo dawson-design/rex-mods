@@ -3,16 +3,17 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import { Failure, firstLine, type Result, type Run, readJson } from "../program.ts";
+import { Failure, firstLine, type Result, type Run, readJson, TIMED_OUT } from "../program.ts";
 
 // Runs rex with args, and resolves with what it prints. Throws a Failure that says why when
 // there's no rex, as outside Rex, when the rex command is too old for what the mods pass, naming
-// its version, or when rex fails, in Rex's words.
+// its version, when rex didn't answer in the time run gives it, or when rex fails, in Rex's words.
 export const rexWith =
   (run: Run) =>
   async (...args: string[]) => {
     const result = await run(["rex", ...args]);
     if (result.code === 127) throw new Failure("This only works in a Rex terminal.");
+    if (result.code === TIMED_OUT) throw new Failure("Rex didn't answer in time.");
     if (isTooOld(result)) throw new Failure(tooOldMessage(await commandVersion(run)));
     if (result.code !== 0) throw new Failure(`Rex: ${firstLine(result.stderr || result.stdout)}`);
     return result.stdout;

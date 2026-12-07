@@ -8,7 +8,7 @@ Starts Claude on a schedule in [Rex](https://www.superlogical.com/rex), such as 
 brew install dawson-design/tap/rex-bots
 ```
 
-Bots need [Claude Code](https://claude.com/claude-code) and Rex Server 1.0.0 or newer. To see which Rex you have, run `rex version` in a Rex terminal. On an older Rex, the list says it needs a newer one.
+Bots need [Claude Code](https://claude.com/claude-code) and Rex Server 1.0.0 or newer. To see which Rex is running, run `rex server status` in a Rex terminal and read its `version:` line; after updating the Rex app, restart Rex so its new server runs. The 1.0.0 floor comes from Rex's changelog, which adds the `--env` flag the mods use; 1.0.0 itself hasn't been tried. On an older Rex, the list says it needs a newer one.
 
 Then run `rex-bots` in a Rex terminal to open the list of bots. With no bots yet, the list offers one to start with, named Check GitHub.
 
@@ -65,10 +65,10 @@ rex-bots --version       # print its version
 
 At each scheduled time, the bot's prompt goes to Claude in a new tab. The tab opens in a Rex session named Bots, away from your other work.
 
-Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude has finished. This happens for **Run now** too. A tab where Claude is still working or waiting for you stays open, and so does a tab without Claude in it.
+Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude says it's done or has failed. This happens for **Run now** too. A tab where Claude is still working, waiting for you or idle stays open. Claude is idle while it waits for your next message, as when you've replied to a run. A tab without Claude in it stays open too, and so does the tab you last looked at in the Bots session.
 
 - A run that came due with no Rex app open happens once, when one is open again.
-- A bot doesn't start again while its last run is still working or waiting for you. Until then, its row in the list says **Working** or **Waiting for you**.
+- A bot doesn't start again while its last run is still working or waiting for you. Until then, its row in the list says **Working** or **Waiting for you**. Claude takes a few seconds to start, so a bot doesn't start again within a minute of starting either, whether by its schedule, **Run now** or `rex-bots run`.
 - A bot that needs your permission for a command waits in its tab until you answer. To let it run on its own, allow those commands in `.claude/settings.local.json` in the bot's folder.
 - When something stops bots from starting, such as a bot that didn't start, the list says what's wrong and Rex marks the list's tab. If a bot can't start and the list isn't open, rex-bots opens it in the Bots session without taking you there.
 
@@ -76,7 +76,7 @@ Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude ha
 
 - Your bots, in `~/.config/rex-bots`.
 - When you add Check GitHub, `~/.config/rex-bots/.claude/settings.local.json`, unless it's already there.
-- When each bot last started, in `~/.local/state/rex-bots`.
+- When each bot last started, in `~/.local/state/rex-bots`, and two files there while a bot starts: one so two programs don't start bots at once, and one naming the bot, so a start that stops halfway doesn't start it twice.
 - A skill named `rex-bots`, in `~/.claude/skills` and `~/.agents/skills`, each time the list starts. The skill tells your agents how to make and run bots.
 - When you add bots to Rex, a file named `rex-bots.lua` beside Rex's `init.lua`, and a line in `init.lua` that loads it. Each new version of the list writes `rex-bots.lua` again, which replaces changes made by hand.
 

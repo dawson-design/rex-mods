@@ -2,11 +2,11 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { createCliRenderer } from "@opentui/core";
 import { runProgram } from "../shared/program.ts";
-import { followEvents } from "../shared/rex/command.ts";
 import { type Answer, give } from "../shared/usage.ts";
 import { startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
 import { everyHalfMinute, start } from "./start.tsx";
+import { followEvents } from "./watch.ts";
 
 const computer = {
   run: runProgram,
@@ -23,9 +23,11 @@ function finish(answer: Answer): never {
 
 const command = readCommand(process.argv.slice(2));
 
-// Rex runs this when it loads its config, once the list has been added to it.
+// Rex runs this when it loads its config, once the list has been added to it. An upgrade tells
+// it to stop, and a bot it's starting finishes starting first.
 if (command.kind === "background") {
-  await startInBackground(computer, everyHalfMinute);
+  const told = new Promise((resolve) => process.once("SIGTERM", resolve));
+  await startInBackground(computer, everyHalfMinute, told);
   process.exit(0);
 }
 
@@ -37,7 +39,7 @@ if (!process.env.REX_BLOCK) {
 }
 
 const renderer = await createCliRenderer({ exitOnCtrlC: true });
-await start({
+const finished = await start({
   ...computer,
   renderer,
   every: everyHalfMinute,
@@ -47,6 +49,8 @@ await start({
   follow: followEvents,
 });
 
-// A check may still be running, and nothing is left to show it.
+// A check may still be running, and nothing is left to show it, but a bot it's starting finishes
+// starting, so its run isn't lost.
 await renderer.closed;
+await finished();
 process.exit(0);

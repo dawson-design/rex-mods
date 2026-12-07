@@ -1,7 +1,7 @@
 // The list's state, and what each click does to it.
 
 import { batch, createSignal } from "solid-js";
-import { explain, Failure } from "../shared/program.ts";
+import { explain, Failure, giveUpAfter } from "../shared/program.ts";
 import { rexTooOld } from "../shared/rex/command.ts";
 import { isRunning } from "./background.ts";
 import {
@@ -9,6 +9,7 @@ import {
   type Checked,
   type Computer,
   checkBots,
+  REX_ANSWER_MS,
   readActivity,
   runBot,
   whyNotStarted,
@@ -53,25 +54,59 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const [added, setAdded] = createSignal(false); // so Rex starts bots without the list
   const [running, setRunning] = createSignal(false); // whether the program that starts them is
   const [tooOld, setTooOld] = createSignal<string | null>(null); // why this Rex can't start Claude
-  const [activity, setActivity] = createSignal<Activity>({});
+  const [activity, setActivity] = createSignal<Activity>(new Map());
   const report = (latest: Partial<Errors>) => setErrors((errors) => ({ ...errors, ...latest }));
-  const lookAtTabs = oneAtATime(async () =>
-    setActivity(await readActivity(computer.run, checked()?.files ?? [])),
-  );
+  // How many times lookAtTabs has begun to read the bots' tabs, and whether it's reading them.
+  // A read that hangs would leave it reading, and each check would then leave its activity
+  // unshown, so each rex call gives up as a start's do.
+  let [looks, looking] = [0, false];
+  const askRex = giveUpAfter(REX_ANSWER_MS, computer.run);
+  const lookAtTabs = oneAtATime(async () => {
+    [looks, looking] = [looks + 1, true];
+    try {
+      setActivity(await readActivity(askRex, checked()?.files ?? []));
+    } finally {
+      looking = false;
+    }
+  });
+
+  // A check reads the bots' tabs too, so what it found is shown as it is, unless lookAtTabs read
+  // them while the check went on, such as while a bot started. Either could have read them last,
+  // so lookAtTabs reads them again. begun: how many times lookAtTabs had begun when the check did.
+  function show(found: Checked, begun: number) {
+    const overlapped = looking || looks !== begun;
+    batch(() => {
+      setChecked(found);
+      if (!overlapped) setActivity(found.activity);
+    });
+    if (overlapped) void lookAtTabs();
+  }
+
+  // A check and a Run now each read the runs and then show them, so they take turns. Otherwise
+  // one that read the runs first could show them last, and undo what the other showed.
+  let turn: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(job: () => Promise<T>) {
+    const mine = turn.then(job);
+    turn = mine.catch(() => {});
+    return mine;
+  }
 
   // Everything a check finds changes at once, so Rex's tab never shows a problem halfway through.
   async function check() {
     try {
-      const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
-      batch(() => {
-        setChecked(found);
-        setRunning(isUp);
-        report({ check: null });
+      await inTurn(async () => {
+        const begun = looks;
+        const [found, isUp] = [await checkBots(computer), await isRunning(computer.run)];
+        batch(() => {
+          show(found, begun);
+          setRunning(isUp);
+          report({ check: null });
+        });
       });
     } catch (e) {
       report({ check: explain(e) });
+      await lookAtTabs(); // which a check that worked would have read
     }
-    await lookAtTabs();
   }
 
   async function click(act: () => unknown) {
@@ -125,12 +160,19 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     problem,
     error: () => errors().click ?? problem(),
     check,
+    finished: () => turn, // once the check or Run now that's going on is done
     lookAtTabs,
     load: () => click(load),
     add: () => click(add),
     notNow: () => setOffering(false), // asked again at the next start
     addExample: () => click(() => addExample(home)).then(check),
-    runNow: (file: string) => click(async () => setChecked(await runBot(computer, file))),
+    runNow: (file: string) =>
+      click(() =>
+        inTurn(async () => {
+          const begun = looks;
+          show(await runBot(computer, file), begun);
+        }),
+      ),
     newBot: () => click(() => askForBot(computer, makeBotsFolder(home), null)),
     edit: (file: string) => ask(`Edit ${file}`, `help me edit the bot in ${file}.`),
   };
