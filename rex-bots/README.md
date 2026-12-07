@@ -39,7 +39,7 @@ Read today.md and suggest what to do first. Don't change any files.
 - `folder` is where Claude starts, so that folder's `CLAUDE.md` and permissions apply.
 - The rest is the prompt.
 
-**New bot** and **Edit** in the list open Claude to write the file with you. To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete the file.
+**New bot** and **Edit** in the list open Claude to write the file with you. **Run now** starts a bot at once, so you can try it before its time comes. To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete the file.
 
 ## When a bot runs
 
