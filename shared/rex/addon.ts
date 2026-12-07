@@ -222,13 +222,14 @@ function putBack(path: string, { text, made }: Before, why: unknown) {
 }
 
 // Has Rex reload its config with the file as it now is. When Rex can't, the file goes back to
-// what it held, and Rex reloads that, if it can.
+// what it held, and Rex reloads that, if it can. Whatever comes of that reload, even no answer
+// in time, the reason given is why the first one failed.
 async function reloadOrPutBack(run: Run, path: string, before: Before) {
   try {
     await reloadConfig(run);
   } catch (e) {
     putBack(path, before, e);
-    await run(["rex", "config", "reload"]);
+    await run(["rex", "config", "reload"]).catch(() => null);
     throw e;
   }
 }

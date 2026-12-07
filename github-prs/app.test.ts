@@ -21,7 +21,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
-import type { Run } from "../shared/program.ts";
+import { giveUpAfter, type Run, TIMED_OUT } from "../shared/program.ts";
 import type { Follow } from "../shared/rex/command.ts";
 import { marksFile } from "./pulls/marks.ts";
 import { Instant } from "./pulls/pull.ts";
@@ -88,6 +88,7 @@ let rex: {
   init: string;
   refuses?: boolean;
   error?: string; // the lines of Rex's report on a config it can't reload
+  reloadsAnswered?: number; // how many more reloads Rex answers before it stops answering in time
   checkError?: string; // what Rex says about a file it can't load
   checkHeld?: PromiseWithResolvers<void>; // holds Rex's answer about a file it's asked to check
   configHeld?: PromiseWithResolvers<void>; // holds Rex's next answer about where its config is
@@ -171,6 +172,10 @@ const run: Run = async (argv) => {
     return { code: 1, stdout: "", stderr: `Error: unknown flag: ${rex.unknownFlag}\n` };
   if (command.startsWith("rex open") && rex.refuses)
     return { code: 1, stdout: "", stderr: "Rex.app is not accepting actions." };
+  if (command.startsWith("rex config reload") && rex.reloadsAnswered !== undefined) {
+    if (rex.reloadsAnswered === 0) return { code: TIMED_OUT, stdout: "", stderr: "" }; // stopped
+    rex.reloadsAnswered--;
+  }
   // As Rex does, the errors are in the report, and stderr only says there were some.
   if (command.startsWith("rex config reload") && rex.error) {
     const stderr = "Error: the configuration has errors\n";
@@ -215,7 +220,8 @@ const write = (path: string, text: string) => {
 const inHome = (path: string) => join(folder, path);
 const marksPath = (host: string) => inHome(`.local/state/github-prs/${host}.json`);
 
-async function open({ addable = false } = {}) {
+// given: what the list runs programs with, the pretend ones unless a test wraps them.
+async function open({ addable = false, given = run }: { addable?: boolean; given?: Run } = {}) {
   screen = await createTestRenderer({ width: 124, height: 30 });
   const file = settingsFile(inHome(".config/github-prs/settings.json"), folder);
   const loaded = file.load();
@@ -231,13 +237,13 @@ async function open({ addable = false } = {}) {
     home: folder,
     claude: "/bin/claude",
     addable,
-    run,
+    run: given,
     follow,
     report,
   });
   await settle();
 }
-async function reopen(options?: { addable: boolean }) {
+async function reopen(options?: Parameters<typeof open>[0]) {
   screen.renderer.destroy();
   await open(options);
 }
@@ -1479,6 +1485,19 @@ describe("the list's file in Rex's config", () => {
       flat(`wasn't updated. Rex: error github-prs.lua:64: action "github_prs" is already defined`),
     );
     expect(shown).not.toContain(flat("the configuration has errors"));
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
+  });
+
+  // As a list that gives Rex a time limit does, so a reload Rex doesn't answer throws.
+  it("says why Rex can't reload with the new one, even when Rex doesn't answer as the old one goes back", async () => {
+    asAdded(OLD);
+    rex.error = `error github-prs.lua:64: action "github_prs" is already defined`;
+    rex.reloadsAnswered = 1;
+    await reopen({ addable: true, given: giveUpAfter(5_000, run) });
+    const shown = flat(await frame());
+    expect(shown).toContain(
+      flat(`wasn't updated. Rex: error github-prs.lua:64: action "github_prs" is already defined`),
+    );
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
   });
 
