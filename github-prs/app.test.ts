@@ -215,7 +215,7 @@ const follow: Follow = (onLine) => {
 };
 const reviewTab = {
   window_id: "window:7",
-  label: "Review api#12",
+  label: "Review acme/api#12",
   layers: [{ blocks: [{ block_id: "block:7" }] }],
 };
 
@@ -489,7 +489,7 @@ describe("Claude", () => {
       "rex",
       "window",
       "new",
-      "Review api#12",
+      "Review acme/api#12",
       "--cwd",
       "/src/api",
       "--shell=none",
@@ -511,7 +511,7 @@ describe("Claude", () => {
     const [x, y] = await find("Review  ");
     await screen.mockMouse.click(x, y + offset);
     await frame();
-    expect(rexCall("new")?.[3]).toBe("Review api#12");
+    expect(rexCall("new")?.[3]).toBe("Review acme/api#12");
   });
 
   it("says so when Rex is too old to start it, and what to do", async () => {
@@ -539,7 +539,7 @@ describe("Claude", () => {
       await point("api #12");
       await click("Review  ");
       expect(await frame()).not.toContain("newer Rex");
-      expect(rexCall("new")?.[3]).toBe("Review api#12");
+      expect(rexCall("new")?.[3]).toBe("Review acme/api#12");
     });
   }
 
@@ -612,13 +612,13 @@ describe("Claude", () => {
     await point("api #20");
     await click("Revise  ");
     await frame();
-    expect(rexCall("new")?.slice(3, 6)).toEqual(["Revise api#20", "--cwd", "/src/api"]);
+    expect(rexCall("new")?.slice(3, 6)).toEqual(["Revise acme/api#20", "--cwd", "/src/api"]);
     expect(rexCall("new")?.at(-1)).toContain("the PR's branch, retries,");
     expect(calls.filter((argv) => argv[0] === "git" && argv.includes("worktree"))).toEqual([]);
   });
 
   it("goes back to an open Revise tab once the PR's feedback is answered, until the tab closes", async () => {
-    tabs = [{ ...reviewTab, window_id: "window:8", label: "Revise docs#30" }];
+    tabs = [{ ...reviewTab, window_id: "window:8", label: "Revise acme/docs#30" }];
     emit({ type: "session_view_changed", payload: {} });
     await click("My PRs");
     await point("docs #30");
@@ -636,7 +636,7 @@ describe("Claude", () => {
   });
 
   it("doesn't start on a PR with no feedback when its tab closed since the list looked", async () => {
-    tabs = [{ ...reviewTab, window_id: "window:8", label: "Revise docs#30" }];
+    tabs = [{ ...reviewTab, window_id: "window:8", label: "Revise acme/docs#30" }];
     emit({ type: "session_view_changed", payload: {} });
     await click("My PRs");
     await point("docs #30");
@@ -645,7 +645,9 @@ describe("Claude", () => {
     await press("c");
     await frame();
     expect(rexCall("new")).toBeUndefined();
-    expect(await frame()).toContain(`Could not go back to "Revise docs#30": Its tab has closed.`);
+    expect(await frame()).toContain(
+      `Could not go back to "Revise acme/docs#30": Its tab has closed.`,
+    );
   });
 
   it("starts again on a PR it can start when its tab closed since the list looked", async () => {
@@ -656,7 +658,7 @@ describe("Claude", () => {
     tabs = []; // and Rex hasn't said so yet
     await click("Resume");
     await frame();
-    expect(rexCall("new")?.[3]).toBe("Review api#12");
+    expect(rexCall("new")?.[3]).toBe("Review acme/api#12");
     expect(await frame()).not.toContain("Its tab has closed.");
   });
 
@@ -673,7 +675,7 @@ describe("Claude", () => {
     await frame();
     looking.resolve();
     await frame();
-    expect(rexCall("new")?.[3]).toBe("Review api#12");
+    expect(rexCall("new")?.[3]).toBe("Review acme/api#12");
     expect(await frame()).not.toContain("Its tab has closed.");
   });
 
@@ -740,7 +742,7 @@ describe("the keyboard", () => {
     expect(await frame()).not.toContain("Show saved cards");
     await press("c");
     await frame();
-    expect(rexCall("new")?.[3]).toBe("Review infra#70");
+    expect(rexCall("new")?.[3]).toBe("Review acme/infra#70");
     await press("ARROW_RIGHT");
     await press("ARROW_RIGHT");
     expect(await frame()).toContain("Split the worker");
@@ -1131,7 +1133,7 @@ describe("the first run", () => {
     write(inHome(".config/github-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
     await click("Review  ");
     await frame();
-    expect(rexCall("new")?.slice(3, 6)).toEqual(["Review api#12", "--cwd", "/src/api"]);
+    expect(rexCall("new")?.slice(3, 6)).toEqual(["Review acme/api#12", "--cwd", "/src/api"]);
   });
 
   it("says what's wrong with the settings when Claude can't use them", async () => {

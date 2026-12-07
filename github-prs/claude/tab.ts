@@ -2,7 +2,7 @@
 
 import type { ClaudeState, Tab } from "../../shared/claude/tabs.ts";
 import type { Badge } from "../pulls/list.ts";
-import { type Opened, type Pull, type PullId, shortRepo, type ToReview } from "../pulls/pull.ts";
+import type { Opened, Pull, PullId, ToReview } from "../pulls/pull.ts";
 
 // What the list can do with Claude for a PR. waiting: another PR is being set up.
 export type ClaudeAction = "start" | "resume" | "starting" | "waiting";
@@ -14,8 +14,10 @@ export const verb = ({ reason }: Named) => (reason === "opened" ? "Revise" : "Re
 export const canStart = (item: Pick<ToReview, "reason"> | Pick<Opened, "reason" | "feedback">) =>
   item.reason === "review" || item.feedback;
 
-// Claude's tab is found again by its name, so nothing about it has to be saved.
-export const tabName = (item: Named) => `${verb(item)} ${shortRepo(item.repo)}#${item.number}`;
+// Claude's tab is found again by its name, so nothing about it has to be saved. The name holds the
+// repo's owner, as GitHub's own references do, so PRs in two repos with the same name, such as
+// acme/api#12 and other/api#12, get a tab each.
+export const tabName = (item: Named) => `${verb(item)} ${item.repo}#${item.number}`;
 export const isClaudeTab = (label: string) => /^(Review|Revise) .+#\d+$/.test(label);
 export const findTab = (tabs: readonly Tab[], item: Named) =>
   tabs.find(({ label }) => label === tabName(item));
