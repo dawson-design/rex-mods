@@ -187,10 +187,9 @@ export const createAddon = (run: Run, mod: Mod): Addon => ({
   async add() {
     const init = await configPath(run);
     if (init === null) throw new Failure("Rex didn't say where its config is.");
-    const rex = rexWith(run);
     const addon = addonPath(init, mod);
     save(addon, mod.lua);
-    await rex("config", "check", addon);
+    await rexConfig(run, "check", addon);
     await loadFrom(run, init, loadLine(mod));
     await run(["rex", "window", "rename", mod.label]); // so the command palette goes to this tab, if it can
   },

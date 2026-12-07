@@ -145,6 +145,10 @@ const run: Run = async (argv) => {
     const stderr = "Error: the configuration has errors\n";
     return { code: 1, stdout: JSON.stringify({ path: argv.at(-1), diagnostics }), stderr };
   }
+  if (command.startsWith("rex config check /") && rex.checkError) {
+    const stderr = "Error: the configuration has errors\n";
+    return { code: 1, stdout: `path: ${argv.at(-1)}\nerror ${rex.checkError}\n`, stderr };
+  }
   if (command === "rex config check --json") {
     const held = rex.configHeld;
     delete rex.configHeld; // only the next answer
@@ -1244,6 +1248,17 @@ describe("adding the list to Rex", () => {
   it("isn't offered when the list can't be added", async () => {
     await reopen({ addable: false });
     expect(await frame()).not.toContain(QUESTION);
+  });
+
+  it("leaves your config alone when Rex can't load the list's file, and says why from Rex's report", async () => {
+    write(rex.init, "-- mine\n");
+    rex.checkError = "github-prs.lua:12: rex.action: expected a table, got string";
+    await reopen({ addable: true });
+    await click("Add y");
+    const shown = (await frame()).replace(/\s/g, "");
+    const said = `This list wasn't added. Rex: error ${rex.checkError}`;
+    expect(shown).toContain(said.replace(/\s/g, ""));
+    expect(initLua()).toBe("-- mine\n");
   });
 
   it("leaves your config alone when Rex can't load the change, and says why", async () => {
