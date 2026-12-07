@@ -2174,6 +2174,15 @@ describe("a new version of the list", () => {
     expect([...programs]).toEqual(running);
   });
 
+  it("shows all of what's wrong, however many lines it takes", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 80 });
+    const shown = (await frame()).replace(/\s+/g, ""); // wherever the lines break
+    expect(shown).toContain("rex-botsbackground$';rexconfigreload");
+    expect(shown).toContain("CheckGitHubWeekdaysat09:00");
+  });
+
   it("stops only your own programs that start bots, each by its PID", async () => {
     await addedByOlderVersion();
     programs.set("42", "-- Written by rex-bots 0.0.8 when you added it to Rex.");
@@ -2887,6 +2896,23 @@ describe("rex-bots new", () => {
       code: 0,
     });
     expect(asked()?.slice(3, 6)).toEqual(["New bot", "--cwd", inHome(".config/rex-bots")]);
+  });
+
+  // The palette shows nothing once Claude opens, so a person in a terminal is told on stderr.
+  it("says why the skill couldn't be written once Claude is open, and still exits 0", async () => {
+    writeFileSync(inHome(".agents"), "");
+    calls = [];
+    const computer = { run, home, claude: "/bin/claude", now: () => now };
+    const said: { text: string; claudeOpen: boolean }[] = [];
+    const warn = (text: string) => said.push({ text, claudeOpen: asked() !== undefined });
+    expect(await carryOut(computer, { kind: "new", what: null }, true, warn)).toEqual({
+      text: "",
+      code: 0,
+    });
+    expect(said).toEqual([
+      { text: expect.stringContaining("the rex-bots skill couldn't be written"), claudeOpen: true },
+    ]);
+    expect(said[0]?.text).toContain("ENOTDIR");
   });
 
   // As the palette's New Bot… passes what you type.
