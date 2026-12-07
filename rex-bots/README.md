@@ -49,7 +49,15 @@ Read today.md and suggest what to do first. Don't change any files.
 - `tab` is `new` or `same`, and `new` when it's left out. See [A new tab or the same tab](#a-new-tab-or-the-same-tab).
 - The rest is the prompt.
 
-**New bot** and **Edit** in the list open Claude to write the file with you. **Run now** starts a bot at once, so you can try it before its time comes. To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete the file.
+**New bot** and **Edit** in the list open Claude to write the file with you. **Run now** starts a bot at once, so you can try it before its time comes.
+
+You can use the list with the keys or the mouse. The foot of the list names the keys:
+
+- **↑↓** move between the bots.
+- **enter** runs the bot you're on, the same as **Run now**. On a file with a mistake, it opens the file for editing, and on the example it adds the example.
+- **e** edits the bot you're on.
+- **n** makes a new bot. While the list asks to be added to Rex, **y** and **n** answer it.
+- **q** closes the list. To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete the file.
 
 ## Commands
 

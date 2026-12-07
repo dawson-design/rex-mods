@@ -1,6 +1,6 @@
 // The list of bots.
 
-import { useKeyboard, useRenderer } from "@opentui/solid";
+import type { ScrollBoxRenderable } from "@opentui/core";
 import { type Accessor, For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
@@ -10,14 +10,27 @@ import { type Checked, type Doing, whyNotStarted } from "../check.ts";
 import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
 import { scheduleShown, when } from "../words.ts";
+import { createCurrent, EXAMPLE, Footer, rowOf, useListKeys } from "./keys.tsx";
 
 // The whole screen: the header, the offer to add bots to Rex, what's wrong, and a row for each
 // bot, or the example when there are none.
 export function BotsPage(props: { list: List }) {
   const { list } = props;
   const files = () => list.checked()?.files ?? [];
-  useOfferKeys(list);
-  useQuitKey();
+  const showsExample = () => Boolean(list.checked()) && files().length === 0;
+  const { current, move } = createCurrent(() =>
+    showsExample() ? [EXAMPLE] : files().map(({ file }) => file),
+  );
+  let rows: ScrollBoxRenderable | undefined;
+  useListKeys(
+    list,
+    () => rowOf(files(), current()),
+    (delta) => {
+      move(delta);
+      const id = current();
+      if (id) rows?.scrollChildIntoView(id);
+    },
+  );
   return (
     <box width="100%" height="100%" alignItems="center">
       <box width="100%" maxWidth={124} flexGrow={1} padding={1}>
@@ -36,6 +49,9 @@ export function BotsPage(props: { list: List }) {
           />
         </Show>
         <scrollbox
+          ref={(created: ScrollBoxRenderable) => {
+            rows = created;
+          }}
           flexGrow={1}
           width="100%"
           scrollbarOptions={{
@@ -44,7 +60,7 @@ export function BotsPage(props: { list: List }) {
         >
           <For each={files()}>
             {(file) => (
-              <Row actions={actions(list, file)}>
+              <Row id={file.file} current={current() === file.file} actions={actions(list, file)}>
                 {file.ok ? (
                   <Bot {...file} checked={list.checked()} doing={list.activity().get(file.file)} />
                 ) : (
@@ -54,12 +70,17 @@ export function BotsPage(props: { list: List }) {
               </Row>
             )}
           </For>
-          <Show when={list.checked() && files().length === 0}>
-            <Row actions={[{ text: "Add", press: list.addExample }]}>
+          <Show when={showsExample()}>
+            <Row
+              id={EXAMPLE}
+              current={current() === EXAMPLE}
+              actions={[{ text: "Add", press: list.addExample }]}
+            >
               <Example settingsThere={list.settingsThere()} />
             </Row>
           </Show>
         </scrollbox>
+        <Footer list={list} row={rowOf(files(), current())} />
       </box>
     </box>
   );
@@ -110,27 +131,6 @@ const Header = (props: { list: List }) => (
   </Across>
 );
 
-// q closes the list, as Ctrl-C does. A bot it's starting still finishes starting.
-function useQuitKey() {
-  const renderer = useRenderer();
-  useKeyboard((event) => {
-    if (event.name !== "q" || event.ctrl || event.meta || event.option) return;
-    event.preventDefault();
-    renderer.destroy();
-  });
-}
-
-// The keys answer the question only while it's asked.
-function useOfferKeys(list: List) {
-  const answers: Readonly<Record<string, () => unknown>> = { y: list.add, n: list.notNow };
-  useKeyboard((event) => {
-    const answer = answers[event.name];
-    if (!answer || !list.offering() || event.ctrl || event.meta || event.option) return;
-    event.preventDefault();
-    answer();
-  });
-}
-
 function Offer(props: { list: List }) {
   const text =
     "Add bots to Rex? Bots will start whenever the Rex app is open, and this list will be in the command palette and come back after a restart.";
@@ -151,10 +151,13 @@ const actions = (list: List, { file, ok }: BotFile): Action[] => [
   { text: "Edit", press: () => list.edit(file) },
 ];
 
-type RowProps = ParentProps<{ actions: readonly Action[] }>;
+// id: the bot's file, or EXAMPLE. current: whether the keys act on this row, which is filled.
+type RowProps = ParentProps<{ id: string; current: boolean; actions: readonly Action[] }>;
 
 const Row = (props: RowProps) => (
   <box
+    id={props.id}
+    backgroundColor={props.current ? COLOR.row : COLOR.background}
     flexDirection="row"
     gap={2}
     flexShrink={0}
