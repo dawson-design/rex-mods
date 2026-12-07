@@ -7,6 +7,7 @@ import { readTabs, watchTabs } from "../shared/claude/tabs.ts";
 import { type Run, runProgram } from "../shared/program.ts";
 import { createAddon, keepChanges, updateAddon } from "../shared/rex/addon.ts";
 import { type Follow, followRex, openUrl } from "../shared/rex/command.ts";
+import { followTheme } from "../shared/screen/parts.tsx";
 import { type Ask, chooseAccount, signInTo } from "./accounts.ts";
 import { openClaude } from "./claude/launch.ts";
 import { isClaudeTab } from "./claude/tab.ts";
@@ -89,6 +90,7 @@ export async function start(options: Options) {
   renderer.once("destroy", () => report({ state: "clear" }));
   const services = (host: string) => servicesFor(host, options);
   const pick = (option: number) => answer(option);
+  await followTheme(renderer);
   await render(() => <App {...{ services, pick, switchAccount }} page={page()} />, renderer);
   if (options.host) setPage({ kind: "list", host: options.host, canSwitch: true });
   else void choose(false);

@@ -4,6 +4,7 @@
 import type { CliRenderer } from "@opentui/core";
 import { render } from "@opentui/solid";
 import { createEffect, createRoot } from "solid-js";
+import { followTheme } from "../shared/screen/parts.tsx";
 import type { Sleep } from "./background.ts";
 import type { Computer } from "./check.ts";
 import { createList, type List } from "./list.ts";
@@ -65,6 +66,7 @@ export async function start(options: Options) {
   const list = createList(computer, addon);
   // An upgrade can wait for the old program that starts bots to stop, so the list and its bots
   // are on screen first.
+  await followTheme(renderer);
   await render(() => <BotsPage list={list} />, renderer);
   await list.load();
   await list.check();

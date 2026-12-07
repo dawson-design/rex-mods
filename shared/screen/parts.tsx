@@ -1,23 +1,51 @@
 // The colors and small parts the whole screen is made of.
 
-import { type BorderCharacters, createTextAttributes, type MousePointerStyle } from "@opentui/core";
+import {
+  type BorderCharacters,
+  type CliRenderer,
+  type ColorInput,
+  createTextAttributes,
+  type MousePointerStyle,
+  type TerminalColors,
+} from "@opentui/core";
 import { type BoxProps, type TextProps, useRenderer } from "@opentui/solid";
 import { createSignal } from "solid-js";
+import { type Theme, themeFrom } from "./theme.ts";
 
-export const COLOR = {
-  background: "#0d1117",
-  text: "#f0f6fc",
-  seen: "#b1bac4",
-  muted: "#9198a1",
-  border: "#3d444d",
-  line: "#2a313c",
-  accent: "#58a6ff",
-  bot: "#d2a8ff",
-  bad: "#ff9492",
-  warn: "#e3b341",
-  row: "#13233a",
-  field: "#21262d",
-} as const;
+// The theme the screen shows. It starts as the neutral dark one, until the terminal says its own.
+const [theme, setTheme] = createSignal<Theme>(themeFrom(null, null));
+
+/**
+ * The color of each part of the screen, from the theme shown now. Each is read as the screen
+ * draws, so whatever reads one in the screen is drawn again when the theme changes. A color kept
+ * outside the screen, as in a constant, wouldn't be: keep the part's name there instead.
+ */
+export const COLOR: Theme = Object.defineProperties(
+  {},
+  Object.fromEntries(
+    Object.keys(theme()).map((part) => [
+      part,
+      { enumerable: true, get: () => theme()[part as keyof Theme] },
+    ]),
+  ),
+) as Theme;
+
+// How long the terminal has to say what its colors are. Rex's answers in a few milliseconds.
+const PALETTE_WAIT_MS = 300;
+
+/**
+ * Shows the terminal's own colors, and follows them when the person's theme changes, as when the
+ * system switches between light and dark, until the renderer is destroyed. Waits for the
+ * terminal's colors first, so the screen's first frame is drawn in them. A terminal that doesn't
+ * say leaves the neutral colors for the theme it reports.
+ * @param renderer the renderer the screen is drawn by.
+ */
+export async function followTheme(renderer: CliRenderer) {
+  const show = (colors: TerminalColors | null) => setTheme(themeFrom(colors, renderer.themeMode));
+  renderer.on("palette", show);
+  renderer.once("destroy", () => renderer.off("palette", show));
+  show(await renderer.getPalette({ timeout: PALETTE_WAIT_MS }).catch(() => null));
+}
 
 // A line along the bottom edge of its cells, so the rest of each cell pads the row above it.
 export const BOTTOM_LINE: BorderCharacters = {
@@ -58,7 +86,7 @@ export const Label = (props: TextProps) => (
 // Underlined under the pointer. Its click must not reach the row, which would mark the PR seen.
 export function Link(props: {
   text: string;
-  color: string;
+  color: ColorInput;
   bold?: boolean;
   shrink?: boolean;
   open: () => void;

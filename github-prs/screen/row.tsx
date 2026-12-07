@@ -3,18 +3,20 @@
 import { For } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label, Link, useHover } from "../../shared/screen/parts.tsx";
+import type { Theme } from "../../shared/screen/theme.ts";
 import { actionLabel, claudeAction, claudeBadge } from "../claude/tab.ts";
 import type { List } from "../list.ts";
 import { ago, type Badge, badges, byDependabot } from "../pulls/list.ts";
 import { isNew } from "../pulls/marks.ts";
 import { type Pull, shortRepo } from "../pulls/pull.ts";
 
-const TONE: Readonly<Record<Badge["tone"], string>> = {
-  bad: COLOR.bad,
-  warn: COLOR.warn,
-  good: "#56d364",
-  quiet: COLOR.muted,
-  claude: COLOR.accent,
+// The part of the theme each badge's tone is drawn in.
+const TONE: Readonly<Record<Badge["tone"], keyof Theme>> = {
+  bad: "bad",
+  warn: "warn",
+  good: "good",
+  quiet: "muted",
+  claude: "accent",
 };
 
 // Wide enough for the buttons, which take the time's place. The badges beside it stay put.
@@ -34,7 +36,7 @@ export function Row(props: RowProps) {
       border={["bottom"]}
       customBorderChars={BOTTOM_LINE}
       borderColor={COLOR.line}
-      backgroundColor={current() ? COLOR.row : "transparent"}
+      backgroundColor={current() ? COLOR.row : COLOR.background}
       onMouseOver={() => {
         props.list.highlight(props.item.id);
         events.onMouseOver();
@@ -71,7 +73,7 @@ function NameLine(props: LineProps) {
         <Label flexShrink={0}>
           <For each={shown()}>
             {({ text, tone }, at) => (
-              <span style={{ fg: TONE[tone] }}>{at() > 0 ? `  ${text}` : text}</span>
+              <span style={{ fg: COLOR[TONE[tone]] }}>{at() > 0 ? `  ${text}` : text}</span>
             )}
           </For>
         </Label>
