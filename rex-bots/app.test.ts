@@ -1824,6 +1824,7 @@ describe("colors", () => {
   it("come from the terminal's theme, and change with it, with a bot working", async () => {
     ownTabs("github.md", "Check GitHub", 1);
     await claudeSays({ "Check GitHub": "working" });
+    await frame(); // as reading the screen while it's drawn fails
     expect(inTheme(themeFrom(null, null))).toBe(true); // the test screen doesn't say its colors
     screen.renderer.emit("palette", DRACULA);
     await frame();

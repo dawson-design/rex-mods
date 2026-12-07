@@ -448,6 +448,7 @@ const inTheme = (theme: Theme) => {
 
 describe("colors", () => {
   it("come from the terminal's theme, and change with it, even with a PR pointed at", async () => {
+    await frame(); // as reading the screen while it's drawn fails
     expect(inTheme(themeFrom(null, null))).toBe(true); // the test screen doesn't say its colors
     await point("web #59");
     screen.renderer.emit("palette", DRACULA);
