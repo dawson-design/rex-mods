@@ -255,8 +255,7 @@ function reloadConfig() {
   const startIt = () => {
     const pid = String(nextPid++);
     programs.set(pid, lua.split("\n")[0] ?? "");
-    const version = lua.match(/^-- Written by rex-bots (\S+) /)?.[1] ?? "dev";
-    const record = () => recordProgram(home, { pid, version }); // as the program does as it starts
+    const record = () => recordProgram(home, pid); // as the program does when it starts
     if (rex.recording) void rex.recording.then(record);
     else record();
   };
@@ -2129,14 +2128,34 @@ describe("a new version of the list", () => {
       expect([reloads(), kills()]).toEqual([[], []]);
     });
 
-    // As when you've gone back to the older version, and Rex has started it since.
-    it("writes the older one's file once Rex runs the older one's program", async () => {
+    // The rex-bots on the saved PATH is 0.9.0, and you open 0.10.0's list from elsewhere, such as
+    // a clone, so Rex runs the 0.9.0 program from 0.10.0's file.
+    it("keeps a newer version's file whichever version's program Rex runs from it", async () => {
+      await addedBy("0.9.0");
+      expect(await (await addonOf("0.10.0")).update()).toBe("updated");
+      const newer = read(ADDON);
+      calls = [];
+      expect(await (await addonOf("0.9.0")).update()).toBe("unchanged");
+      expect(await (await addonOf("0.10.0")).update()).toBe("unchanged");
+      expect(read(ADDON)).toBe(newer);
+      expect([reloads(), kills()]).toEqual([[], []]);
+    });
+
+    // As the README says to do after you've gone back to the older version.
+    it("writes the older one's file once you delete the newer one's, with the list's PATH", async () => {
       await addedBy("0.10.0");
-      const [pid = ""] = [...programs.keys()];
-      recordProgram(home, { pid, version: "0.9.0" });
-      expect(await (await addonOf("0.9.0")).update()).toBe("updated");
+      const running = [...programs.keys()];
+      rmSync(inHome(ADDON));
+      const path = "/opt/homebrew/bin:/bin";
+      const older = await rexBotsAddon(run, path, {
+        home,
+        sleep: async () => {},
+        version: "0.9.0",
+      });
+      expect(await older.update()).toBe("updated");
       expect(firstLine()).toStartWith("-- Written by rex-bots 0.9.0 ");
-      expect(kills()).toEqual([["kill", pid]]);
+      expect(savedPath(read(ADDON))).toBe(JSON.stringify(path));
+      expect(kills()).toEqual(running.map((pid) => ["kill", pid]));
       expect([...programs.values()]).toEqual([firstLine()]);
     });
 

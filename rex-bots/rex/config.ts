@@ -20,7 +20,6 @@ import {
   forgetSwap,
   isSwapping,
   noteSwap,
-  type Program,
   recordedProgram,
   recordProgram,
 } from "../files.ts";
@@ -117,6 +116,10 @@ function isNewer(a: string | null, b: string) {
   return !RELEASE.test(b) || Bun.semver.order(a, b) > 0;
 }
 
+// Two versions can be installed, and each list brings what's added to Rex up to date as it
+// starts, so an older one leaves a newer one's file as it is, whichever program Rex runs from
+// it. That's the rex-bots on the saved PATH, which may be the older one while the newer one is
+// still in use, so the two lists would swap the file back and forth.
 const isNewerThan = (file: string, version: string) =>
   existsSync(file) && isNewer(writtenBy(readFileSync(file, "utf8")), version);
 
@@ -127,18 +130,10 @@ async function addedFile(run: Run, addon: Addon) {
   return init && (await addon.isAdded()) ? join(dirname(init), "rex-bots.lua") : null;
 }
 
-// Two versions can be installed, and each list brings what's added to Rex up to date as it
-// starts, so an older one leaves a newer one's file as it is while Rex runs a newer version's
-// program. Once it doesn't, as after you've gone back to the older version, the file is the older
-// one's again. program: the program that starts bots, if it recorded itself and is running.
-const keepsNewerFile = (file: string, version: string, program: Program | null) =>
-  program !== null && isNewer(program.version, version) && isNewerThan(file, version);
-
-// Whether the list is to write rex-bots.lua: it isn't a newer version's to keep, and doesn't
-// hold this version's text already.
-const isToChange = (file: string, mod: Mod, version: string, program: Program | null) =>
-  !keepsNewerFile(file, version, program) &&
-  (existsSync(file) ? readFileSync(file, "utf8") : null) !== mod.lua;
+// Whether the list is to write rex-bots.lua: it isn't a newer version's, and doesn't hold this
+// version's text already.
+const isToChange = (file: string, mod: Mod, version: string) =>
+  !isNewerThan(file, version) && (existsSync(file) ? readFileSync(file, "utf8") : null) !== mod.lua;
 
 // Rex starts the background program when it loads its config, but not while one is running, so
 // once the list has written rex-bots.lua, the programs that started bots before are stopped, and
@@ -162,9 +157,7 @@ async function bringUpToDate(run: Run, mod: Mod, { home, version }: Omit<Where, 
   const file = await addedFile(run, createAddon(run, mod));
   if (!file) return null;
   const running = await findRunning(run);
-  const recorded = recordedProgram(home);
-  const program = recorded && running.includes(recorded.pid) ? recorded : null;
-  const wrote = isToChange(file, mod, version, program) && (await write(run, mod, home));
+  const wrote = isToChange(file, mod, version) && (await write(run, mod, home));
   return { running, wrote };
 }
 
@@ -178,7 +171,7 @@ async function swap(
   running: readonly string[],
   { home, sleep, wrote }: Readonly<{ home: string; sleep: Sleep; wrote: boolean }>,
 ): Promise<Updated> {
-  const current = recordedProgram(home)?.pid ?? null;
+  const current = recordedProgram(home);
   const old = running.filter((pid) => pid !== current);
   const started = wrote || (current !== null && running.includes(current)); // as when you swapped it
   if (old.length === 0 && started) {
@@ -197,7 +190,7 @@ async function swap(
 // rex-bots.lua since the list wrote it. The swap is then forgotten.
 async function hasSwapped(run: Run, home: string) {
   if (!isSwapping(home)) return false;
-  const [running, current] = [await findRunning(run), recordedProgram(home)?.pid];
+  const [running, current] = [await findRunning(run), recordedProgram(home)];
   if (running.length !== 1 || running[0] !== current) return false;
   forgetSwap(home);
   return true;
