@@ -29,7 +29,7 @@ describe("returning to Claude", () => {
     labels.map((label) => ({ id: `tab ${label}`, label, claude: null, block: null }));
 
   it("finds the PR's tab", () => {
-    expect(findTab(tabs("PRs", tabName(toReview)), toReview)?.id).toBe("tab Review api#12");
+    expect(findTab(tabs("PRs", tabName(toReview)), toReview)?.id).toBe("tab Review acme/api#12");
   });
 
   it("finds nothing once the tab is closed", () => {
@@ -37,11 +37,19 @@ describe("returning to Claude", () => {
   });
 
   it("does not open the review of a PR whose number starts the same", () => {
-    expect(findTab(tabs("Review api#123"), toReview)).toBeUndefined();
+    expect(findTab(tabs("Review acme/api#123"), toReview)).toBeUndefined();
+  });
+
+  it("tells apart PRs with the same number in repos with the same name", () => {
+    const elsewhere = { ...toReview, repo: "other/api" };
+    expect(tabName(elsewhere)).not.toBe(tabName(toReview));
+    expect(findTab(tabs(tabName(toReview)), elsewhere)).toBeUndefined();
   });
 
   it("returns to a revision, not to a review of the same PR", () => {
-    expect(findTab(tabs("Review api#12", "Revise api#12"), opened)?.id).toBe("tab Revise api#12");
+    expect(findTab(tabs("Review acme/api#12", "Revise acme/api#12"), opened)?.id).toBe(
+      "tab Revise acme/api#12",
+    );
   });
 });
 
