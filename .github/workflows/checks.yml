@@ -1,22 +1,30 @@
 name: Checks
 
-# Lints, typechecks and tests both mods on each push to a pull request.
+# Lints, typechecks and tests both mods on each push to a pull request, and on main after each
+# merge, since two PRs that pass alone can break main together.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions: {}
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A run takes under a minute, so a hung test shouldn't hold the check for GitHub's 6 hours.
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no step needs git to sign in
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - name: Install
+        id: install
         run: bun ci
       - name: Check github-prs
         working-directory: github-prs
@@ -24,7 +32,9 @@ jobs:
           bun run lint
           bun run typecheck
           bun test
+      # Runs when github-prs fails too, so a PR shows both mods' failures at once.
       - name: Check rex-bots
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: rex-bots
         run: |
           bun run lint
