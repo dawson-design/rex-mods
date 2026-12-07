@@ -5,13 +5,13 @@ import { NoAnswer, type Run, readJson } from "../program.ts";
 import type { Follow } from "../rex/command.ts";
 
 // What Claude says it's doing, in Rex's own words for it.
-export const CLAUDE_STATES = ["idle", "working", "blocked", "done", "error"] as const;
-export type ClaudeState = (typeof CLAUDE_STATES)[number];
+export const AGENT_STATES = ["idle", "working", "blocked", "done", "error"] as const;
+export type AgentState = (typeof AGENT_STATES)[number];
 // block: the block of the tab Claude runs in, or null when Claude isn't there or wasn't asked.
 export type Tab = Readonly<{
   id: string;
   label: string;
-  claude: ClaudeState | null;
+  agent: AgentState | null;
   block: string | null;
 }>;
 
@@ -20,7 +20,7 @@ const Window = z.object({ window_id: z.string(), label: z.string(), layers: z.ar
 const Windows = z.object({ windows: z.array(Window) });
 
 // A state Rex adds later counts as none.
-const State = z.enum(CLAUDE_STATES).nullish().catch(null);
+const State = z.enum(AGENT_STATES).nullish().catch(null);
 const StatusRecord = z.object({
   id: z.string().nullish(),
   effective_app: z.string().nullish(),
@@ -47,7 +47,7 @@ export async function readTabs(
     windows.map(async (window) => {
       const { window_id: id, label } = window;
       const found = isClaudeTab({ id, label }) ? await claudeState(run, window, scope) : null;
-      return { id, label, claude: found?.state ?? null, block: found?.block ?? null };
+      return { id, label, agent: found?.state ?? null, block: found?.block ?? null };
     }),
   );
 }
@@ -89,7 +89,7 @@ const RexEvent = z.object({
 
 // Claude reports every step it takes, so a report counts only when its state is new.
 export function watchTabs(follow: Follow, changed: () => void) {
-  const states = new Map<string, ClaudeState | null>(); // by block
+  const states = new Map<string, AgentState | null>(); // by block
   return follow((line) => {
     const event = readJson(RexEvent, line)?.payload.event;
     if (!event) return;

@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import { watchTabs } from "../shared/claude/tabs.ts";
+import { watchTabs } from "../shared/agents/tabs.ts";
 import { giveUpAfter, type Run, readJson } from "../shared/program.ts";
 import type { Sleep } from "./background.ts";
 import { REX_ANSWER_MS } from "./check.ts";

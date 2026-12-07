@@ -2,7 +2,7 @@
 
 import { statSync } from "node:fs";
 import { z } from "zod";
-import { type ClaudeState, readTabs, type Tab } from "../shared/claude/tabs.ts";
+import { type AgentState, readTabs, type Tab } from "../shared/agents/tabs.ts";
 import { explain, Failure, giveUpAfter, NoAnswer, type Run, readJson } from "../shared/program.ts";
 import { rexTooOld, rexWith } from "../shared/rex/command.ts";
 import type { Bot, BotFile } from "./bot.ts";
@@ -119,7 +119,7 @@ function heldBots(files: readonly BotFile[], tabs: readonly Tab[], runs: Runs) {
   return files.flatMap((found) => {
     if (!found.ok || found.bot.tab !== "same") return [];
     const tab = ownTab(tabs, runs, found.file);
-    return tab && !FINISHED.includes(tab.claude) ? [found.file] : [];
+    return tab && !FINISHED.includes(tab.agent) ? [found.file] : [];
   });
 }
 
@@ -128,7 +128,7 @@ function heldBots(files: readonly BotFile[], tabs: readonly Tab[], runs: Runs) {
 function tabToContinue({ file, bot }: Readonly<{ file: string; bot: Bot }>, looked: Looked) {
   if (bot.tab !== "same") return null;
   const tab = ownTab(looked.tabs, looked.tracked, file);
-  return tab?.block && FINISHED.includes(tab.claude) ? { id: tab.id, block: tab.block } : null;
+  return tab?.block && FINISHED.includes(tab.agent) ? { id: tab.id, block: tab.block } : null;
 }
 type Looked = Awaited<ReturnType<typeof look>>;
 
@@ -290,7 +290,7 @@ export type Activity = ReadonlyMap<string, Doing>;
 function activityOf(tabs: readonly Tab[], runs: Runs): Activity {
   const activity = new Map<string, Doing>();
   for (const [file, { tabs: own }] of Object.entries(runs)) {
-    const states = tabs.filter(({ id }) => own.includes(id)).map(({ claude }) => claude);
+    const states = tabs.filter(({ id }) => own.includes(id)).map(({ agent }) => agent);
     if (states.includes("blocked")) activity.set(file, "blocked");
     else if (states.includes("working")) activity.set(file, "working");
   }
@@ -315,7 +315,7 @@ export async function readActivity(run: Run, home: string): Promise<Activity> {
 // Claude says it's idle while it waits for your next message, and also before it starts on its
 // prompt, so an idle tab may be in use or a run that has only just started. Only done and error
 // say Claude has finished.
-const FINISHED: readonly (ClaudeState | null)[] = ["done", "error"];
+const FINISHED: readonly (AgentState | null)[] = ["done", "error"];
 
 // The IDs of the tabs the bot's runs opened where Claude has finished, apart from the one its
 // new run opened and the one you last looked at in the Bots session, which you may be reading.
@@ -326,7 +326,7 @@ const finishedTabs = (
 ) =>
   tabs
     .filter(({ id }) => own.includes(id) && !keep.includes(id))
-    .filter(({ claude }) => FINISHED.includes(claude))
+    .filter(({ agent }) => FINISHED.includes(agent))
     .map(({ id }) => id);
 
 const ActiveTab = z.object({ active_window_id: z.string().nullish() });

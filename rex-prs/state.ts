@@ -1,7 +1,7 @@
 // What the program knows and what the person has chosen. Solid redraws only what depends on
 // the part that changed.
 
-import type { Tab } from "../shared/claude/tabs.ts";
+import type { Tab } from "../shared/agents/tabs.ts";
 import type { Feed, Marks, PullId } from "./pulls/pull.ts";
 
 // Either a question, such as which GitHub account to show, or that account's list.

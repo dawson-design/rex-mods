@@ -1,6 +1,6 @@
 // Starts Claude on a PR in a Rex tab, or returns to its tab.
 
-import { readTabs } from "../../shared/claude/tabs.ts";
+import { readTabs } from "../../shared/agents/tabs.ts";
 import { Failure, firstLine, type Run } from "../../shared/program.ts";
 import { rexTooOld, rexWith } from "../../shared/rex/command.ts";
 import { ghOn } from "../pulls/github.ts";

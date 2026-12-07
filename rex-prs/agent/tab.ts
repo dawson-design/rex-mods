@@ -1,6 +1,6 @@
 // Claude's tabs in Rex: one for each PR it reviews or revises.
 
-import type { ClaudeState, Tab } from "../../shared/claude/tabs.ts";
+import type { AgentState, Tab } from "../../shared/agents/tabs.ts";
 import type { Badge } from "../pulls/list.ts";
 import type { Opened, Pull, PullId, ToReview } from "../pulls/pull.ts";
 
@@ -62,7 +62,7 @@ export function actionLabel(item: Pull, action: ClaudeAction): string {
   }
 }
 
-const DOING: Readonly<Partial<Record<ClaudeState, Badge>>> = {
+const DOING: Readonly<Partial<Record<AgentState, Badge>>> = {
   working: { text: "Claude's working", tone: "claude" },
   blocked: { text: "Claude needs you", tone: "warn" },
   done: { text: "Claude's done", tone: "claude" },
@@ -77,7 +77,7 @@ export function claudeBadge(
   action: ClaudeAction | null,
   pointedAt: boolean,
 ): Badge | null {
-  const state = findTab(tabs, item)?.claude;
+  const state = findTab(tabs, item)?.agent;
   const doing = state && DOING[state];
   if (doing) return doing;
   if (!action || pointedAt) return null;

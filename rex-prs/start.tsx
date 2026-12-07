@@ -3,14 +3,14 @@
 import type { CliRenderer } from "@opentui/core";
 import { render } from "@opentui/solid";
 import { createSignal, Match, Switch } from "solid-js";
-import { readTabs, watchTabs } from "../shared/claude/tabs.ts";
+import { readTabs, watchTabs } from "../shared/agents/tabs.ts";
 import { type Run, runProgram } from "../shared/program.ts";
 import { createAddon, keepChanges, updateAddon } from "../shared/rex/addon.ts";
 import { type Follow, followRex, openUrl } from "../shared/rex/command.ts";
 import { followTheme } from "../shared/screen/parts.tsx";
 import { type Ask, chooseAccount, signInTo } from "./accounts.ts";
-import { openClaude } from "./claude/launch.ts";
-import { isClaudeTab } from "./claude/tab.ts";
+import { openClaude } from "./agent/launch.ts";
+import { isClaudeTab } from "./agent/tab.ts";
 import type { Services } from "./list.ts";
 import { loadFeed } from "./pulls/github.ts";
 import { marksFile } from "./pulls/marks.ts";

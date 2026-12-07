@@ -4,7 +4,7 @@ import { For } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label, Link, useHover } from "../../shared/screen/parts.tsx";
 import type { Theme } from "../../shared/screen/theme.ts";
-import { actionLabel, claudeAction, claudeBadge } from "../claude/tab.ts";
+import { actionLabel, claudeAction, claudeBadge } from "../agent/tab.ts";
 import type { List } from "../list.ts";
 import { ago, type Badge, badges, byDependabot } from "../pulls/list.ts";
 import { isNew } from "../pulls/marks.ts";

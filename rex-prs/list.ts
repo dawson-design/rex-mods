@@ -2,10 +2,10 @@
 
 import { createEffect, createMemo, on, onCleanup } from "solid-js";
 import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
-import type { Tab } from "../shared/claude/tabs.ts";
+import type { Tab } from "../shared/agents/tabs.ts";
 import { explain } from "../shared/program.ts";
 import type { Addon } from "../shared/rex/addon.ts";
-import { claudeAction, tabName, whyNot } from "./claude/tab.ts";
+import { claudeAction, tabName, whyNot } from "./agent/tab.ts";
 import { type Loaded, REFRESH_MS } from "./pulls/feed.ts";
 import { SignedOut } from "./pulls/github.ts";
 import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.ts";
