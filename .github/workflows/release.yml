@@ -102,8 +102,10 @@ jobs:
           brew install "dawson-design/tap/$MOD"
           brew test "dawson-design/tap/$MOD"
       # A run that failed after this step can run again: it adds any build the release is
-      # missing, and keeps those it has. Both mods' tags share this repo, so the notes start at
-      # this mod's tag just below this one, with each prerelease sorted before its release.
+      # missing, and keeps those it has. gh release create makes a draft until its uploads finish,
+      # so it also publishes a draft that a run left when it died. Both mods' tags share this
+      # repo, so the notes start at this mod's tag just below this one, with each prerelease
+      # sorted before its release.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,6 +115,9 @@ jobs:
             for file in built/*.tar.gz; do
               grep -qxF "${file##*/}" <<< "$released" || gh release upload "$TAG" "$file"
             done
+            if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then
+              gh release edit "$TAG" --draft=false
+            fi
             exit 0
           fi
           last="$(git -c versionsort.suffix=- ls-remote --tags --refs --sort=version:refname origin "refs/tags/$MOD-v*" |
