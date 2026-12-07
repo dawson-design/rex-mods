@@ -5,7 +5,7 @@ import { type Accessor, For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
 import type { BotFile } from "../bot.ts";
-import type { Checked, Doing } from "../check.ts";
+import { type Checked, type Doing, whyNotStarted } from "../check.ts";
 import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
 import { scheduleShown, when } from "../words.ts";
@@ -45,6 +45,7 @@ export function BotsPage(props: { list: List }) {
                 ) : (
                   <Broken {...file} />
                 )}
+                <WhyNotStarted file={file} checked={list.checked()} />
               </Row>
             )}
           </For>
@@ -174,6 +175,14 @@ const Broken = (props: Mistaken) => (
     <Label content={props.file} fg={COLOR.text} />
     <Label content={props.error} fg={COLOR.bad} wrapMode="word" />
   </>
+);
+
+// Why the bot in this file didn't start, until it starts. The list counts each reason it finds
+// as shown, so each row says its own, whatever the line above the rows says.
+const WhyNotStarted = (props: { file: BotFile; checked: Checked | null }) => (
+  <Show when={props.checked && whyNotStarted(props.checked, props.file)}>
+    {(why: Accessor<string>) => <Label content={why()} fg={COLOR.bad} wrapMode="word" />}
+  </Show>
 );
 
 // A bot stays due while its last run is unfinished.

@@ -1422,6 +1422,20 @@ describe("a bot's row", () => {
     },
   );
 
+  // The list counts each reason it finds as shown, so the background program doesn't open it.
+  it("says why its bot didn't start, whatever else the list says", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    await checkAt(at(4, 8, 1)); // the list sees Inbox
+    rex.error = "no such folder";
+    await checkAt(at(4, 9));
+    rex.error = "no such session";
+    await checkAt(at(4, 9, 30));
+    await click("New bot"); // which goes wrong too
+    expect(await frame()).toContain("Rex: no such session");
+    expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
+    expect(await frame()).toContain("Inbox didn't start. Rex: no such session");
+  });
+
   it("is brought up to date at each check too", async () => {
     rex.tabs = { "Check GitHub": "working" };
     await checkAt(at(4, 8, 1));

@@ -166,7 +166,8 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     running,
     activity,
     problem,
-    error: () => errors().click ?? problem(),
+    // What the list says above the bots: each bot's row says why it didn't start, so not that.
+    error: () => errors().click ?? tooOld() ?? errors().check ?? stopped(),
     check,
     finished: () => turn, // once the check or Run now that's going on is done
     lookAtTabs,
