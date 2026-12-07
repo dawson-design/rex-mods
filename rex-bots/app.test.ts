@@ -8,6 +8,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 import type { Run } from "../shared/program.ts";
 import type { Follow } from "../shared/rex/command.ts";
 import { RUNNING, startInBackground } from "./background.ts";
+import { carryOut, readCommand } from "./commands.ts";
 import type { Report } from "./rex/status.ts";
 import { start } from "./start.tsx";
 
@@ -898,5 +899,206 @@ describe("adding the list to Rex", () => {
     expect(await frame()).toContain("no such module");
     expect(await frame()).toContain("Add to Rex");
     expect(existsSync(inHome("rex/init.lua"))).toBe(false);
+  });
+});
+
+// What the program prints and exits with, run as a person runs it, outside Rex.
+async function program(args: readonly string[], env: Record<string, string> = {}) {
+  const child = Bun.spawn([process.execPath, "main.tsx", ...args], {
+    cwd: import.meta.dir,
+    env: { HOME: home, PATH: "/usr/bin:/bin", TMPDIR: tmpdir(), ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { stdout, stderr, code };
+}
+
+// The answer to a command that doesn't open the list, given with the pretend rex.
+async function command(...args: string[]) {
+  const asked = readCommand(args);
+  if (asked.kind === "open" || asked.kind === "background")
+    throw new Error(`${args} opens something`);
+  return carryOut({ run, home, claude: "/bin/claude", now: () => now }, asked);
+}
+
+describe("rex-bots on the command line", () => {
+  const USAGE = `rex-bots                open the list
+rex-bots background     start bots without the list
+rex-bots list           print the bots as JSON, for Rex's picker:
+                        [{"file":"check-github.md","name":"Check GitHub","schedule":"Weekdays at 09:00, 13:00"}]
+                        only bots whose file has no mistake
+rex-bots run FILE       start that bot now, by Run now's rules
+                        exit 0 when started
+                        exit 1 with the reason on stderr
+rex-bots new [WHAT...]  open Claude to make a bot, as New bot does
+                        WHAT is what the bot should do
+rex-bots --help | -h    print these lines, exit 0
+rex-bots --version      print "rex-bots dev", exit 0
+anything else           the usage on stderr, exit 2
+`;
+
+  it.each([["--help"], ["-h"]])("prints how to use it for %s", async (flag) => {
+    expect(await program([flag])).toEqual({ stdout: USAGE, stderr: "", code: 0 });
+  });
+
+  it("prints its version", async () => {
+    expect(await program(["--version"])).toEqual({ stdout: "rex-bots dev\n", stderr: "", code: 0 });
+  });
+
+  it.each([
+    [["nope"]],
+    [["--nope"]],
+    [["run"]],
+    [["run", "a.md", "b.md"]],
+    [["list", "--json"]],
+    [["background", "now"]],
+    [["--help", "run"]],
+  ])("prints how to use it on stderr for anything else: %p", async (args) => {
+    expect(await program(args)).toEqual({ stdout: "", stderr: USAGE, code: 2 });
+  });
+
+  it("with nothing else, says the list only works in a Rex terminal, as before", async () => {
+    const said = await program([]);
+    expect(said).toEqual({
+      stdout: "",
+      stderr: "rex-bots only works in a Rex terminal.\n",
+      code: 1,
+    });
+  });
+});
+
+describe("rex-bots list", () => {
+  it("prints the bots without a mistake as JSON, with no Rex there", async () => {
+    writeBot("github.md", bot("Check GitHub", "0 9,13 * * 1-5"));
+    writeBot("broken.md", "Check my PRs.");
+    writeBot("inbox.md", bot("Inbox", "*/15 * * * *"));
+    writeBot("odd.md", bot("Odd", "0 9 1 * *"));
+    const printed = [
+      { file: "github.md", name: "Check GitHub", schedule: "Weekdays at 09:00, 13:00" },
+      { file: "inbox.md", name: "Inbox", schedule: "Every 15 minutes" },
+      { file: "odd.md", name: "Odd", schedule: "" },
+    ];
+    expect(await program(["list"])).toEqual({
+      stdout: `${JSON.stringify(printed)}\n`,
+      stderr: "",
+      code: 0,
+    });
+  });
+
+  it("names each bot's schedule the way its row in the list does", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 8 * * 0,6"));
+    await checkAt(at(4, 8));
+    const shown = await frame();
+    for (const { name, schedule } of JSON.parse((await command("list")).text)) {
+      expect(shown).toContain(`${name}  ${schedule}`);
+    }
+  });
+
+  it("prints an empty list when there are no bots", async () => {
+    rmSync(inHome(".config/rex-bots"), { recursive: true });
+    expect(await program(["list"])).toEqual({ stdout: "[]\n", stderr: "", code: 0 });
+  });
+});
+
+describe("rex-bots run", () => {
+  const runs = () => JSON.parse(read(".local/state/rex-bots/runs.json"));
+
+  it("starts the bot in that file as Run now does, and closes its finished tabs", async () => {
+    rex.tabs = { "Check GitHub": ["done", null] };
+    calls = [];
+    expect(await command("run", "github.md")).toEqual({ text: "", code: 0 });
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual(["window:Check GitHub:0"]);
+    expect(runs()["github.md"]).toMatchObject({ lastRun: now.toISOString(), error: null });
+  });
+
+  it("makes the Bots session with the bot's tab when there isn't one", async () => {
+    rex.session = false;
+    calls = [];
+    expect(await command("run", "github.md")).toEqual({ text: "", code: 0 });
+    expect(calls.find(([, verb]) => verb === "new")?.slice(2, 5)).toEqual([
+      "Bots",
+      "--window",
+      "Check GitHub",
+    ]);
+  });
+
+  it.each(["working", "blocked"])("refuses while the bot's last run is %s", async (state) => {
+    rex.tabs = { "Check GitHub": state };
+    calls = [];
+    expect(await command("run", "github.md")).toEqual({
+      text: "Check GitHub's last run is still working or waiting for you.",
+      code: 1,
+    });
+    expect(started()).toEqual([]);
+  });
+
+  it.each([
+    ["nope.md", "There's no bot in nope.md."],
+    [
+      "broken.md",
+      'broken.md has a mistake: "schedule" must be a cron schedule, such as "0 9 * * 1-5".',
+    ],
+    ["../outside.md", "There's no bot in ../outside.md."],
+  ])("says there's no bot to start in %s", async (file, why) => {
+    writeBot("broken.md", "---\nname: Broken\nfolder: ~/\n---\nHi.\n");
+    writeFileSync(inHome(".config/outside.md"), bot("Outside"));
+    calls = [];
+    expect(await command("run", file)).toEqual({ text: why, code: 1 });
+    expect(started()).toEqual([]);
+    expect(calls.filter(([, verb]) => verb === "new")).toEqual([]);
+  });
+
+  it("says why the bot didn't start, as the list does", async () => {
+    rex.error = "no such folder";
+    expect(await command("run", "github.md")).toEqual({
+      text: "Check GitHub didn't start. Rex: no such folder",
+      code: 1,
+    });
+    rex.error = "";
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).toContain("Check GitHub didn't start. Rex: no such folder");
+  });
+
+  it("says so when Rex can't be reached, and doesn't count it as a run", async () => {
+    const before = existsSync(inHome(".local/state/rex-bots/runs.json")) ? runs() : {};
+    rex.stopped = true;
+    expect(await command("run", "github.md")).toEqual({
+      text: "Rex can't be reached, so Check GitHub didn't start.",
+      code: 1,
+    });
+    expect(runs()["github.md"]?.lastRun ?? null).toBe(before["github.md"]?.lastRun ?? null);
+  });
+});
+
+describe("rex-bots new", () => {
+  const asked = () => calls.find(([, noun, verb]) => noun === "window" && verb === "new");
+
+  it("opens Claude where New bot does, the same way", async () => {
+    calls = [];
+    await click("New bot");
+    const button = asked();
+    calls = [];
+    expect(await command("new")).toEqual({ text: "", code: 0 });
+    expect(asked()).toEqual(button);
+  });
+
+  it("tells Claude what the bot should do, in your words", async () => {
+    calls = [];
+    expect(await command("new", "check", "my inbox at 8")).toEqual({ text: "", code: 0 });
+    expect(asked()?.slice(3, 6)).toEqual(["New bot", "--cwd", inHome(".config/rex-bots")]);
+    expect(asked()?.at(-1)).toBe(
+      "Use the rex-bots skill to help me create a bot. Here's what it should do, in my words: check my inbox at 8",
+    );
+  });
+
+  it("says why Claude can't open", async () => {
+    rex.error = "no session";
+    expect(await command("new")).toEqual({ text: "Rex: no session", code: 1 });
   });
 });

@@ -8,7 +8,7 @@ import type { BotFile } from "../bot.ts";
 import type { Checked, Doing } from "../check.ts";
 import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
-import { scheduleInWords, when } from "../words.ts";
+import { scheduleShown, when } from "../words.ts";
 
 export function BotsPage(props: { list: List }) {
   const { list } = props;
@@ -143,7 +143,7 @@ const Bot = (props: Ready & { checked: Checked | null; doing: Doing | undefined 
   <>
     <Across gap={2}>
       <Label content={props.bot.name} fg={COLOR.text} />
-      <Label content={scheduleInWords(props.bot.schedule) ?? ""} />
+      <Label content={scheduleShown(props.bot.schedule)} />
     </Across>
     <Label content={times(props, props.checked)} />
     <Show when={props.doing}>

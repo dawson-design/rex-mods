@@ -1,0 +1,90 @@
+// What rex-bots does with the arguments it's given. main.tsx opens the list or starts the
+// background program, and this answers everything else at once, for a person in a terminal or
+// for Rex's command palette.
+
+import { explain, Failure } from "../shared/program.ts";
+import { type Answer, answerFlags } from "../shared/usage.ts";
+import { VERSION } from "../shared/version.ts";
+import { type Computer, runBot, whyNotStarted } from "./check.ts";
+import { askForBot } from "./claude.ts";
+import { makeBotsFolder, readBots } from "./files.ts";
+import { scheduleShown } from "./words.ts";
+
+export const USAGE = `rex-bots                open the list
+rex-bots background     start bots without the list
+rex-bots list           print the bots as JSON, for Rex's picker:
+                        [{"file":"check-github.md","name":"Check GitHub","schedule":"Weekdays at 09:00, 13:00"}]
+                        only bots whose file has no mistake
+rex-bots run FILE       start that bot now, by Run now's rules
+                        exit 0 when started
+                        exit 1 with the reason on stderr
+rex-bots new [WHAT...]  open Claude to make a bot, as New bot does
+                        WHAT is what the bot should do
+rex-bots --help | -h    print these lines, exit 0
+rex-bots --version      print "rex-bots ${VERSION}", exit 0
+anything else           the usage on stderr, exit 2`;
+
+// open: the list, on screen. what: what the bot should do, in the person's words.
+export type Command = Readonly<
+  | { kind: "open" }
+  | { kind: "background" }
+  | { kind: "list" }
+  | { kind: "run"; file: string }
+  | { kind: "new"; what: string | null }
+  | { kind: "answer"; answer: Answer }
+>;
+
+export function readCommand(args: readonly string[]): Command {
+  const [name, ...rest] = args;
+  if (name === undefined) return { kind: "open" };
+  if (name === "new") return { kind: "new", what: rest.join(" ").trim() || null };
+  if (name === "run" && rest[0] !== undefined && rest.length === 1) {
+    return { kind: "run", file: rest[0] };
+  }
+  if ((name === "list" || name === "background") && rest.length === 0) return { kind: name };
+  return {
+    kind: "answer",
+    answer: answerFlags("rex-bots", USAGE, args) ?? { text: USAGE, code: 2 },
+  };
+}
+
+// Rex's picker shows each bot's schedule as the bot's row in the list does.
+function listBots(home: string) {
+  const bots = readBots(home).flatMap((found) =>
+    found.ok
+      ? [{ file: found.file, name: found.bot.name, schedule: scheduleShown(found.bot.schedule) }]
+      : [],
+  );
+  return JSON.stringify(bots);
+}
+
+// file is only ever compared with the names of the bots' files, so it can't lead anywhere else.
+async function runFile(computer: Computer, file: string) {
+  const checked = await runBot(computer, file);
+  const found = checked.files.find((botFile) => botFile.file === file);
+  if (!found) throw new Failure(`There's no bot in ${file}.`);
+  if (!found.ok) throw new Failure(`${file} has a mistake: ${found.error}`);
+  const why = checked.failed ? whyNotStarted(checked, found) : null;
+  if (why) throw new Failure(why);
+}
+
+async function act(computer: Computer, command: Exclude<Command, { kind: "open" | "background" }>) {
+  if (command.kind === "answer") return command.answer;
+  if (command.kind === "list") return { text: listBots(computer.home), code: 0 };
+  if (command.kind === "run") await runFile(computer, command.file);
+  else await askForBot(computer, makeBotsFolder(computer.home), command.what);
+  return { text: "", code: 0 };
+}
+
+// What to print, and the code to exit with. Nothing is printed when a bot or Claude starts. A
+// reason is one line, for Rex to show.
+export async function carryOut(
+  computer: Computer,
+  command: Exclude<Command, { kind: "open" | "background" }>,
+): Promise<Answer> {
+  try {
+    return await act(computer, command);
+  } catch (e) {
+    return { text: explain(e).replace(/\s*\n\s*/g, " "), code: 1 };
+  }
+}

@@ -19,6 +19,9 @@ export function scheduleInWords(schedule: string) {
   return `${days} at ${times.join(", ")}`;
 }
 
+// What a bot's row says about its schedule, which is nothing when it has no short description.
+export const scheduleShown = (schedule: string) => scheduleInWords(schedule) ?? "";
+
 function repeatInWords(minute: string) {
   if (/^\d+$/.test(minute)) return "Every hour";
   const step = Number(minute.match(/^\*\/(\d+)$/)?.[1]);
