@@ -109,7 +109,9 @@ jobs:
       # Nothing is published until the formula installs and works. The release may not be there
       # to download yet, so Homebrew takes this runner's build from its download cache. brew tap
       # clones the tap, so the formula is committed first, and pushed only at the end. Releasing
-      # the same version again leaves the formula as it was, with nothing to commit.
+      # the same version again leaves the formula as it was, with nothing to commit. Homebrew loads
+      # a formula from a tap outside its own only once it's trusted. brew install trusts the one it
+      # names, but brew --cache, before it, doesn't.
       - name: Test the formula
         working-directory: tap
         run: |
@@ -118,6 +120,7 @@ jobs:
           git add "Formula/$MOD.rb"
           git diff --cached --quiet || git commit -m "$MOD $VERSION"
           brew tap dawson-design/tap "$PWD"
+          brew trust --formula "dawson-design/tap/$MOD"
           cache="$(brew --cache "dawson-design/tap/$MOD")"
           mkdir -p "$(dirname "$cache")"
           cp "../built/$MOD-$VERSION-$(uname -m).tar.gz" "$cache"
