@@ -27,8 +27,6 @@ import type { Follow } from "../shared/rex/command.ts";
 import { type Theme, themeFrom } from "../shared/screen/theme.ts";
 import { marksFile } from "./pulls/marks.ts";
 import { Instant } from "./pulls/pull.ts";
-import ADDON_0_1_0 from "./rex/github-prs-0.1.0.lua" with { type: "text" };
-import ADDON_1_0_0 from "./rex/github-prs-1.0.0.lua" with { type: "text" };
 import type { Report } from "./rex/news.ts";
 import ADDON from "./rex/rex-prs.lua" with { type: "text" };
 import { settingsFile } from "./settings.ts";
@@ -1476,73 +1474,6 @@ describe("adding the list to Rex", () => {
   });
 });
 
-describe("github-prs's file in Rex's config, from before the list was rex-prs", () => {
-  const oldLua = () => inHome("rex/github-prs.lua");
-  const newLua = () => inHome("rex/rex-prs.lua");
-  const init = () => readFileSync(rex.init, "utf8");
-  const asAdded = (lua: string) => {
-    write(rex.init, `rex.bind("cmd+d", "pane.split")\nrequire("github-prs")\n`);
-    write(oldLua(), lua);
-  };
-
-  it.each([
-    ["0.1.0", ADDON_0_1_0],
-    ["1.0.0", ADDON_1_0_0],
-  ])(
-    "moves to rex-prs.lua from github-prs %s's, and the list doesn't offer to add itself",
-    async (_version, lua) => {
-      asAdded(lua);
-      await reopen({ addable: true });
-      const screen = await frame();
-      expect(init()).toBe(`rex.bind("cmd+d", "pane.split")\nrequire("rex-prs")\n`);
-      expect(readFileSync(newLua(), "utf8")).toBe(ADDON);
-      expect(existsSync(oldLua())).toBe(false);
-      expect(existsSync(`${oldLua()}.bak`)).toBe(false);
-      expect(screen).toContain("github-prs is now rex-prs");
-      expect(screen).not.toContain("Add this list to Rex");
-    },
-  );
-
-  it("keeps a copy of github-prs.lua when it has changes of yours", async () => {
-    asAdded("-- mine\n");
-    await reopen({ addable: true });
-    expect(readFileSync(`${oldLua()}.bak`, "utf8")).toBe("-- mine\n");
-    expect(existsSync(oldLua())).toBe(false);
-    expect((await frame()).replace(/\s/g, "")).toContain("github-prs.luahadchangesofyours");
-  });
-
-  it("keeps one line for rex-prs when you'd added both", async () => {
-    asAdded(ADDON_1_0_0);
-    write(rex.init, `require("rex-prs")\nrequire("github-prs")\n`);
-    await reopen({ addable: true });
-    await frame();
-    expect(init()).toBe(`require("rex-prs")\n`);
-  });
-
-  it("puts everything back when Rex can't load rex-prs.lua, and doesn't offer to add the list", async () => {
-    asAdded(ADDON_1_0_0);
-    const diagnostics = [{ severity: "error", message: "attempt to call a nil value" }];
-    rex.checked = { code: 0, stdout: JSON.stringify({ path: newLua(), diagnostics }), stderr: "" };
-    await reopen({ addable: true });
-    const screen = await frame();
-    expect(screen).toContain("wasn't updated. Rex: attempt to call a nil value");
-    expect(screen).not.toContain("Add this list to Rex");
-    expect(init()).toBe(`rex.bind("cmd+d", "pane.split")\nrequire("github-prs")\n`);
-    expect(readFileSync(oldLua(), "utf8")).toBe(ADDON_1_0_0);
-    expect(existsSync(newLua())).toBe(false);
-  });
-
-  it("puts init.lua back when Rex can't reload with it", async () => {
-    asAdded(ADDON_1_0_0);
-    rex.reloadsAnswered = 0;
-    await reopen({ addable: true });
-    await frame();
-    expect(init()).toBe(`rex.bind("cmd+d", "pane.split")\nrequire("github-prs")\n`);
-    expect(existsSync(oldLua())).toBe(true);
-    expect(existsSync(newLua())).toBe(false);
-  });
-});
-
 describe("the list's file in Rex's config", () => {
   const OLD = "-- rex-prs.lua from an older version of the list\n";
   const addonLua = () => inHome("rex/rex-prs.lua");
@@ -1691,7 +1622,7 @@ describe("the list's file in Rex's config", () => {
   });
 
   it("is saved first when it has changes the list didn't make, and the list says where", async () => {
-    const changed = `${ADDON_0_1_0}-- mine\n`;
+    const changed = `${OLD}-- mine\n`;
     asAdded(changed);
     await reopen({ addable: true });
     await frame();
@@ -1703,7 +1634,7 @@ describe("the list's file in Rex's config", () => {
   });
 
   it("keeps the changes it saved before when you change it again, and says where the new ones are", async () => {
-    const first = `${ADDON_0_1_0}-- mine\n`;
+    const first = `${OLD}-- mine\n`;
     asAdded(first);
     await reopen({ addable: true });
     await frame();
@@ -1718,7 +1649,7 @@ describe("the list's file in Rex's config", () => {
   });
 
   it("saves the same changes once, when an update that went wrong is tried again", async () => {
-    const changed = `${ADDON_0_1_0}-- mine\n`;
+    const changed = `${OLD}-- mine\n`;
     asAdded(changed);
     rex.checkError = "rex-prs.lua:12: unexpected symbol near 'end'";
     await reopen({ addable: true });

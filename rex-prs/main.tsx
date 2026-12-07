@@ -3,10 +3,8 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { createCliRenderer } from "@opentui/core";
-import { explain } from "../shared/program.ts";
 import { answerFlags, give } from "../shared/usage.ts";
 import { VERSION } from "../shared/version.ts";
-import { moveOldFolders } from "./rex/rename.ts";
 import { settingsFile } from "./settings.ts";
 import { start } from "./start.tsx";
 
@@ -23,14 +21,6 @@ const answer = answerFlags("rex-prs", USAGE, process.argv.slice(2));
 if (answer) give(answer);
 
 const home = homedir();
-// github-prs, as the list was called up to 1.0.0, kept its settings and marks in folders of its
-// own name.
-try {
-  moveOldFolders(home);
-} catch (e) {
-  console.error(explain(e));
-  process.exit(1);
-}
 const inRex = Boolean(process.env.REX_BLOCK);
 const path = `${home}/.config/rex-prs/settings.json`;
 const file = settingsFile(path, home);
