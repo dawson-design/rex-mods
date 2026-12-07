@@ -1314,6 +1314,20 @@ describe("a bot that can't start with the list closed", () => {
     expect(listOpened()).toHaveLength(1);
   });
 
+  it("opens it again for a reason once a bot has started since, though another bot still had it", async () => {
+    writeBot("github.md", bot("Check GitHub", "*/5 * * * *"));
+    writeBot("weekly.md", bot("Weekly", "6 8 * * *"));
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 8, 5));
+    expect(listOpened()).toHaveLength(1);
+    await program.tickAt(at(4, 8, 6)); // Weekly can't start for the same reason
+    expect(listOpened()).toEqual([]);
+    await (await background()).tickAt(at(4, 8, 10)); // another program, with claude
+    expect(started()).toEqual(["Check GitHub"]);
+    await program.tickAt(at(4, 8, 15)); // claude has gone again
+    expect(listOpened()).toHaveLength(1);
+  });
+
   it("doesn't open it for a reason the list has already shown", async () => {
     await open();
     rex.error = "no such folder";

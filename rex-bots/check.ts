@@ -18,6 +18,7 @@ import {
 } from "./files.ts";
 import {
   dueBot,
+  forgetShown,
   isShown,
   justStarted,
   type Runs,
@@ -135,10 +136,13 @@ async function start(
     saveRuns(home, tracked);
     throw e;
   };
+  // Once the bot has started, the reason its last start failed for has gone, so you're shown it
+  // again if it comes back, even while another bot that hasn't run since still has it.
+  const started = due ? forgetShown(runs, tracked[due.file]?.error ?? null) : runs;
   const error =
-    due && (await open(computer, due.bot, where, () => saveRun(runs)).catch(keepTracked));
+    due && (await open(computer, due.bot, where, () => saveRun(started)).catch(keepTracked));
   const shown = error ? shows || isShown(tracked, error) : false;
-  const saved = error ? recordError(runs, due.file, error, shown) : runs;
+  const saved = error ? recordError(runs, due.file, error, shown) : started;
   if (error) saveRun(saved);
   const unshown = error && !shown ? error : null;
   return { at: now, files, runs: saved, rex, activity, failed: Boolean(error), unshown };
