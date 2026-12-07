@@ -100,6 +100,7 @@ let rex: {
   noOpen?: boolean; // the computer has no open command of its own, as on Linux
   server?: string; // the running server's version, when the rex command is newer than it
   unknownFlag?: string; // a flag Rex turns down when it opens a tab
+  tabsHeld?: PromiseWithResolvers<void>; // holds Rex's next answer about which tabs are open
 };
 let tabs: TabFixture[];
 let calls: (readonly string[])[];
@@ -175,7 +176,12 @@ const run: Run = async (argv) => {
         records: rex.claude ? [{ state: rex.claude, effective_app: "claude-code" }] : [],
       }),
     );
-  if (command.startsWith("rex window ls")) return ok(JSON.stringify({ windows: tabs }));
+  if (command.startsWith("rex window ls")) {
+    const held = rex.tabsHeld;
+    delete rex.tabsHeld; // only the next answer
+    await held?.promise;
+    return ok(JSON.stringify({ windows: tabs }));
+  }
   return ok("");
 };
 
@@ -614,6 +620,23 @@ describe("Claude", () => {
     expect(await frame()).toContain("Resume");
     tabs = []; // and Rex hasn't said so yet
     await click("Resume");
+    await frame();
+    expect(rexCall("new")?.[3]).toBe("Review api#12");
+    expect(await frame()).not.toContain("Its tab has closed.");
+  });
+
+  it("starts again on a PR it can start when its tab closed as the list was looking at the tabs", async () => {
+    tabs = [reviewTab];
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    expect(await frame()).toContain("Resume");
+    tabs = [];
+    rex.tabsHeld = Promise.withResolvers<void>(); // Rex is slow to say which tabs are left
+    const looking = rex.tabsHeld;
+    emit({ type: "session_view_changed", payload: {} });
+    await click("Resume");
+    await frame();
+    looking.resolve();
     await frame();
     expect(rexCall("new")?.[3]).toBe("Review api#12");
     expect(await frame()).not.toContain("Its tab has closed.");

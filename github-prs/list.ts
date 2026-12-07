@@ -136,18 +136,26 @@ export const offersSignIn = ({ signedOut, signingIn }: ListState) =>
 // Above PRs, enter still opens the highlighted one, so l accepts it.
 export const inPlaceOfList = ({ feed }: ListState) => feed.kind === "failed";
 
-// One look at a time, so an older answer can't replace a newer one.
+// One look at a time, so an older answer can't replace a newer one. A look asked for during one
+// runs once it ends, and every ask resolves only when the looks end, so its caller sees the tabs
+// as they were after it asked.
 function tabUpdater({ readTabs }: Services, set: SetState) {
-  let [looking, again] = [false, false];
-  return async () => {
-    again = true;
-    if (looking) return;
-    looking = true;
-    while (again) {
-      again = false;
-      set({ tabs: await readTabs() });
+  let looking: Promise<void> | null = null;
+  let again = false;
+  async function look() {
+    try {
+      while (again) {
+        again = false;
+        set({ tabs: await readTabs() });
+      }
+    } finally {
+      looking = null;
     }
-    looking = false;
+  }
+  return () => {
+    again = true;
+    looking ??= look();
+    return looking;
   };
 }
 
