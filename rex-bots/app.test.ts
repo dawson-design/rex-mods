@@ -506,6 +506,7 @@ const anotherStarting = () =>
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "rex-bots-"));
   mkdirSync(join(home, ".config/rex-bots"), { recursive: true });
+  mkdirSync(join(home, "work")); // the bots' folder
   [now, rex, calls, statuses, followers, enders, programs, nextPid] = [
     at(4, 8),
     { apps: 1, session: true, tabs: {}, closed: [] },
@@ -948,6 +949,19 @@ describe("a bot's new run", () => {
     expect(calls.some(([, verb, label]) => verb === "new" && label === "Bots")).toBe(true);
     const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
     expect(runs["github.md"].tabs).toEqual([tab(0)]);
+  });
+});
+
+describe("a bot whose folder isn't there", () => {
+  it("doesn't start, as Rex would start Claude in the home folder instead, and says why", async () => {
+    rmSync(inHome("work"), { recursive: true });
+    await checkAt(at(4, 9));
+    expect(started()).toEqual([]);
+    const why = `Its folder, ${inHome("work")}, isn't there.`;
+    expect(JSON.parse(read(".local/state/rex-bots/runs.json"))["github.md"].error).toBe(why);
+    expect(await frame()).toContain("Check GitHub didn't start. Its folder,");
+    await click("Run now");
+    expect(started()).toEqual([]);
   });
 });
 

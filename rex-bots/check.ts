@@ -1,5 +1,6 @@
 // Reads the bots, and starts one that's due.
 
+import { statSync } from "node:fs";
 import { z } from "zod";
 import { type ClaudeState, readTabs, type Tab } from "../shared/claude/tabs.ts";
 import { explain, Failure, giveUpAfter, NoAnswer, type Run, readJson } from "../shared/program.ts";
@@ -361,6 +362,11 @@ async function closeFinished(
   return kept;
 }
 
+// Rex starts a tab whose folder isn't there in the home folder instead, where the bot would run
+// with the wrong project's settings, so the bot doesn't start.
+const isFolder = (path: string) =>
+  statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
 // session: the Bots session, or null. asked: whether the user started the bot. reuse: the bot's
 // own tab and the block Claude is in there, when the run continues in it, or null.
 type Where = Readonly<{
@@ -393,6 +399,7 @@ async function open(
 ): Promise<string | Readonly<{ runs: Runs }>> {
   let opening = false;
   try {
+    if (!isFolder(bot.folder)) return `Its folder, ${bot.folder}, isn't there.`;
     const tooOld = await rexTooOld(computer.run);
     if (tooOld) return tooOld;
     opening = true;

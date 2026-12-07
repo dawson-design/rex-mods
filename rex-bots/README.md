@@ -45,7 +45,7 @@ Read today.md and suggest what to do first. Don't change any files.
 
 - `name` is also the name of the bot's tab, so each bot needs its own.
 - `schedule` is a cron schedule in your time zone.
-- `folder` is where Claude starts, so that folder's `CLAUDE.md` and permissions apply.
+- `folder` is where Claude starts, so that folder's `CLAUDE.md` and permissions apply. If it isn't there, the bot doesn't start.
 - `tab` is `new` or `same`, and `new` when it's left out. See [A new tab or the same tab](#a-new-tab-or-the-same-tab).
 - The rest is the prompt.
 
