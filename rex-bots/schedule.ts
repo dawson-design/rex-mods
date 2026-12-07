@@ -11,6 +11,8 @@ import type { BotFile } from "./bot.ts";
 // tabs: the IDs of the Rex tabs the bot's runs opened that are still open, oldest first. Only
 // these are the bot's: rex-bots reads and closes no other tab. A file from before this was kept
 // has none, so tabs opened before are left as they are.
+// A field this version doesn't know is kept, so a list left open from it doesn't drop what a newer
+// version saved, as the runs are saved again at each check.
 const Run = z
   .object({
     schedule: z.string(),
@@ -20,6 +22,7 @@ const Run = z
     shown: z.boolean().default(false),
     tabs: z.array(z.string()).readonly().default([]),
   })
+  .loose()
   .readonly();
 type Run = z.infer<typeof Run>;
 
@@ -40,13 +43,9 @@ export function trackRuns(files: readonly BotFile[], runs: Runs, now: Date): Run
 function trackRun(file: BotFile, run: Run | undefined, now: Date): Run | undefined {
   if (!file.ok || run?.schedule === file.bot.schedule) return run;
   const { schedule } = file.bot;
-  const kept = {
-    lastRun: run?.lastRun ?? null,
-    error: run?.error ?? null,
-    shown: run?.shown ?? false,
-    tabs: run?.tabs ?? [],
-  };
-  return { schedule, since: now.toISOString(), ...kept };
+  const since = now.toISOString();
+  if (run) return { ...run, schedule, since };
+  return { schedule, since, lastRun: null, error: null, shown: false, tabs: [] };
 }
 
 // The bot in this file started now, so it waits for its next time, and any reason it didn't

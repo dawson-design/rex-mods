@@ -86,6 +86,20 @@ describe("the tabs a bot's runs opened", () => {
     expect(edited[inbox.file]?.tabs).toEqual(["w1"]);
   });
 
+  it("keeps what a newer version saved that this one doesn't know, through each change", () => {
+    const saved = Runs.parse({
+      "inbox.md": { ...ranOn(3, inbox)[inbox.file], later: { kept: true } },
+    });
+    const changed = [
+      recordRun(saved, inbox.file, at(4, 9)),
+      recordTab(saved, inbox.file, "w1"),
+      keepOpenTabs(saved, inbox.file, []),
+      trackRuns([bot("Inbox", "0 14 * * *")], saved, at(4, 10)), // its schedule is edited
+    ];
+    for (const runs of changed)
+      expect(JSON.parse(JSON.stringify(runs))["inbox.md"].later).toEqual({ kept: true });
+  });
+
   it("reads runs saved before tabs were recorded as having none", () => {
     const saved = {
       "inbox.md": { schedule: "0 9 * * 1-5", since: at(3, 9).toISOString(), lastRun: null },
