@@ -32,6 +32,9 @@ export type Services = Readonly<{
   // the old file, which had changes the list didn't make, or null. null when the list can't be
   // added to Rex.
   addon: (Addon & Readonly<{ update: () => Promise<string | null> }>) | null;
+  // Writes the list's skill where agents look for it, or null when this isn't the installed
+  // program. Throws when it can't be written.
+  installSkill: (() => void) | null;
 }>;
 
 // Only this file changes the state.
@@ -47,6 +50,7 @@ type Context = Services &
     clear: (...ending: Lifetime[]) => void; // ends the messages with these lifetimes
     updateTabs: () => Promise<void>;
     updateAddon: () => Promise<void>;
+    writeSkill: () => void;
   }>;
 
 export type List = ReturnType<typeof createList>;
@@ -85,6 +89,7 @@ export function createList(services: Services) {
     clear,
     updateTabs: tabUpdater(services, set),
     updateAddon: addonUpdater(services, say),
+    writeSkill: skillWriter(services, say),
   };
   const refresh = refresher(context);
   const timer = setInterval(refresh, REFRESH_MS);
@@ -163,6 +168,27 @@ function tabUpdater({ readTabs }: Services, set: SetState) {
   };
 }
 
+// Agents need the skill to set the list up, and an upgrade can change it, so the installed
+// program writes it once a list, after its first load, so what it says isn't hidden by what the
+// load says. The list works without it, so a failure is only said.
+function skillWriter({ installSkill }: Services, say: Context["say"]) {
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    try {
+      installSkill?.();
+    } catch (e) {
+      const why = explain(e);
+      say(
+        `The rex-prs skill couldn't be written, so agents may use an older one. ${why}`,
+        true,
+        "seen",
+      );
+    }
+  };
+}
+
 // Once a list, after its first load. Its message lasts until seen, since the list may have
 // started in a tab nobody was looking at.
 function addonUpdater({ addon }: Services, say: Context["say"]) {
@@ -181,7 +207,7 @@ function addonUpdater({ addon }: Services, say: Context["say"]) {
 
 function refresher(context: Context) {
   const { state, set, marks: file, news, say, clear } = context;
-  const { updateTabs, updateAddon, loadFeed, addon } = context;
+  const { updateTabs, updateAddon, writeSkill, loadFeed, addon } = context;
   let closed = false; // a refresh can finish after the list is gone
   onCleanup(() => {
     closed = true;
@@ -250,6 +276,7 @@ function refresher(context: Context) {
       const canOffer = addon && state.offer === "later" && state.feed.kind === "ready";
       if (canOffer && !(await offerUnlessAdded(() => addon.isAdded()))) cantTell = true;
       if (!cantTell) await updateAddon();
+      writeSkill();
     }
     set({ refreshing: false, agent: context.agentName() });
   };

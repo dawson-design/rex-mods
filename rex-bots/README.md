@@ -1,6 +1,6 @@
 # rex-bots
 
-Starts Claude on a schedule in [Rex](https://www.superlogical.com/rex), such as to check GitHub every morning. Each bot is a prompt with a schedule, and you make and change bots by talking to your agent.
+Starts a coding agent, Claude unless a bot chooses another, on a schedule in [Rex](https://www.superlogical.com/rex), such as to check GitHub every morning. Each bot is a prompt with a schedule, and you make and change bots by talking to your agent.
 
 ## Install
 
@@ -8,7 +8,7 @@ Starts Claude on a schedule in [Rex](https://www.superlogical.com/rex), such as 
 brew install dawson-design/tap/rex-bots
 ```
 
-Bots need [Claude Code](https://claude.com/claude-code) and Rex Server 0.1.0-preview.26 or newer. To see which Rex is running, run `rex server status` in a Rex terminal and read its `version:` line. After updating the Rex app, restart Rex so its new server runs. That oldest version comes from Rex's changelog, which adds the `--env` flag the mods use there; nobody has tried that version itself yet. On an older Rex, the list says it needs a newer one.
+Bots need [Claude Code](https://claude.com/claude-code), or the agent each bot chooses, and Rex Server 0.1.0-preview.26 or newer. To see which Rex is running, run `rex server status` in a Rex terminal and read its `version:` line. After updating the Rex app, restart Rex so its new server runs. That oldest version comes from Rex's changelog, which adds the `--env` flag the mods use there; nobody has tried that version itself yet. On an older Rex, the list says it needs a newer one.
 
 Then run `rex-bots` in a Rex terminal to open the list of bots. Press `q` or Ctrl-C to close it. The list takes its colors from your terminal's theme, and repaints when you switch between light and dark. With no bots yet, the list offers one to start with, named Check GitHub.
 
@@ -45,7 +45,8 @@ Read today.md and suggest what to do first. Don't change any files.
 
 - `name` is also the name of the bot's tab, so each bot needs its own.
 - `schedule` is a cron schedule in your time zone.
-- `folder` is where Claude starts, so that folder's `CLAUDE.md` and permissions apply. If it isn't there, the bot doesn't start.
+- `folder` is where the agent starts, so that folder's `CLAUDE.md` and permissions apply. If it isn't there, the bot doesn't start.
+- `agent` is the agent that runs the bot: `claude`, `codex`, `gemini`, `copilot`, `pi` or `cursor`, or a command as a list, such as `["my-agent", "--fast"]`, which gets the prompt last. It's `claude` when it's left out. See [Other agents](#other-agents).
 - `tab` is `new` or `same`, and `new` when it's left out. See [A new tab or the same tab](#a-new-tab-or-the-same-tab).
 - The rest is the prompt.
 
@@ -74,7 +75,7 @@ rex-bots --version       # print its version
 
 ## When a bot runs
 
-At each scheduled time, the bot's prompt goes to Claude in a Rex session named Bots, away from your other work: in a new tab, or in the bot's own tab when it has `tab: same`.
+At each scheduled time, the bot's prompt goes to its agent in a Rex session named Bots, away from your other work: in a new tab, or in the bot's own tab when it has `tab: same`.
 
 ### A new tab or the same tab
 
@@ -93,6 +94,12 @@ rex-bots remembers each tab a bot's runs open, and manages only those. Once a ru
 - The first time Claude runs in a folder, it asks whether you trust that folder, and the run waits there until you answer. Once you have, runs in that folder start without asking.
 - A bot that needs your permission for a command waits in its tab until you answer. To let it run on its own, allow those commands in `.claude/settings.local.json` in the bot's folder.
 - When something stops bots from starting, such as a bot that didn't start, the list says what's wrong and Rex marks the list's tab. If a bot can't start and the list isn't open, rex-bots opens it in the Bots session without taking you there. It does this once for each reason, so bots that keep failing the same way don't open it again after you close it. If the list can't open, the next start that fails tries again.
+
+## Other agents
+
+A bot runs with any agent its file chooses. Claude gets the bot's instructions apart from its prompt. Other agents get them at the start of the prompt.
+
+rex-bots can tell when a run has finished only when the agent tells Rex what it's doing. Claude does, and so does Codex 0.174 or newer. For any other agent, rex-bots never closes the bot's tabs, its row never says **Working**, and the bot can't have `tab: same`.
 
 ## What it writes
 

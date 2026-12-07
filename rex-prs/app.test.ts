@@ -30,6 +30,7 @@ import { Instant } from "./pulls/pull.ts";
 import type { Report } from "./rex/news.ts";
 import ADDON from "./rex/rex-prs.lua" with { type: "text" };
 import { settingsFile } from "./settings.ts";
+import SKILL from "./skill/SKILL.md" with { type: "text" };
 import { start } from "./start.tsx";
 
 const HOST = "ghe.example.com";
@@ -867,6 +868,28 @@ describe("another agent", () => {
     await point("api #12");
     await click("Review  ");
     expect((await frame()).replace(/\s+/g, " ")).toContain(`"agent" must be one of claude, codex`);
+  });
+});
+
+describe("the rex-prs skill", () => {
+  const SKILLS = [".claude/skills/rex-prs/SKILL.md", ".agents/skills/rex-prs/SKILL.md"];
+
+  it("is written where agents look for skills, by the installed program", async () => {
+    await reopen({ addable: true });
+    for (const skill of SKILLS) expect(readFileSync(inHome(skill), "utf8")).toBe(SKILL);
+  });
+
+  it("isn't written by a list run from its source", async () => {
+    await reopen();
+    for (const skill of SKILLS) expect(existsSync(inHome(skill))).toBe(false);
+  });
+
+  it("says when it can't be written, and the list still works", async () => {
+    write(inHome(".claude"), ""); // a file where the skills' folder goes
+    await reopen({ addable: true });
+    const screen = await frame();
+    expect(screen).toContain("The rex-prs skill couldn't be written");
+    expect(screen).toContain("Retry webhooks");
   });
 });
 

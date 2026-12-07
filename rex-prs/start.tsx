@@ -4,6 +4,7 @@ import type { CliRenderer } from "@opentui/core";
 import { render } from "@opentui/solid";
 import { createSignal, Match, Switch } from "solid-js";
 import { type Agent, DEFAULT_AGENT } from "../shared/agents/agents.ts";
+import { installSkill } from "../shared/agents/skill.ts";
 import { readTabs, watchTabs } from "../shared/agents/tabs.ts";
 import { type Run, runProgram } from "../shared/program.ts";
 import { createAddon, keepChanges, updateAddon } from "../shared/rex/addon.ts";
@@ -19,6 +20,7 @@ import { type Report, tabStatus } from "./rex/news.ts";
 import ADDON from "./rex/rex-prs.lua" with { type: "text" };
 import { ListPage } from "./screen/list.tsx";
 import { Question } from "./screen/question.tsx";
+import SKILL from "./skill/SKILL.md" with { type: "text" };
 import type { Page } from "./state.ts";
 
 type Options = Readonly<{
@@ -74,6 +76,7 @@ function servicesFor(host: string, options: Options): Services {
     marks: marksFile(`${home}/.local/state/rex-prs/${host}.json`),
     report: options.report,
     addon: options.addable ? { ...createAddon(run, MOD), update: () => updateMod(run) } : null,
+    installSkill: options.addable ? () => installSkill(home, "rex-prs", SKILL) : null,
   };
 }
 

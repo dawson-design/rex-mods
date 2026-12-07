@@ -37,7 +37,7 @@ export const KNOWN = {
   codex: {
     name: "Codex",
     program: "codex",
-    app: "codex", // once the hooks in the mods' skills report it
+    app: "codex", // from Codex 0.174, which reports its status itself
     args: (prompt, instructions) => [withInstructions(prompt, instructions)],
   },
   gemini: {
