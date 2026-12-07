@@ -24,6 +24,8 @@ jobs:
       ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no step needs git to sign in
       - name: Read the mod and version from the tag
         run: printf 'MOD=%s\nVERSION=%s\n' "${TAG%-v*}" "${TAG##*-v}" >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -56,7 +58,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Listing this repo's tags for the release notes needs no sign-in while the repo is public.
+      # The tap's checkout keeps its token in git config, to push the formula.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: dawson-design/homebrew-tap
@@ -70,14 +76,18 @@ jobs:
         run: printf 'MOD=%s\nVERSION=%s\n' "${TAG%-v*}" "${TAG##*-v}" >> "$GITHUB_ENV"
       # A run that failed after making the release can run again. A new build never matches the
       # released one byte for byte, so the formula and its test use the builds the release
-      # already has. To release changed code, give it a new version.
+      # already has. To release changed code, give it a new version. gh says only "release not
+      # found" when there's no release; any other failure stops the run, as there may be one.
       - name: Use the builds already released
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if error="$({ gh release view "$TAG" > /dev/null; } 2>&1)"; then
             gh release view "$TAG" --json assets --jq '.assets[].name' | grep '\.tar\.gz$' |
               while read -r name; do gh release download "$TAG" --dir built --pattern "$name" --clobber; done
+          elif [ "$error" != "release not found" ]; then
+            echo "$error" >&2
+            exit 1
           fi
       # A run of an older version, as when one is run again after a newer release, still tests its
       # formula, but the tap keeps its newer one. brew compares the versions, as brew upgrade does.
@@ -112,12 +122,13 @@ jobs:
       # missing, and keeps those it has. gh release create makes a draft until its uploads finish,
       # so it also publishes a draft that a run left when it died. Both mods' tags share this
       # repo, so the notes start at this mod's tag just below this one, with each prerelease
-      # sorted before its release.
+      # sorted before its release. As in Use the builds already released, only "release not
+      # found" means there's no release.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if error="$({ gh release view "$TAG" > /dev/null; } 2>&1)"; then
             released="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
             for file in built/*.tar.gz; do
               grep -qxF "${file##*/}" <<< "$released" || gh release upload "$TAG" "$file"
@@ -126,6 +137,9 @@ jobs:
               gh release edit "$TAG" --draft=false
             fi
             exit 0
+          elif [ "$error" != "release not found" ]; then
+            echo "$error" >&2
+            exit 1
           fi
           last="$(git -c versionsort.suffix=- ls-remote --tags --refs --sort=version:refname origin "refs/tags/$MOD-v*" |
             sed 's|.*refs/tags/||' | awk -v tag="$TAG" '$0 == tag { print previous; exit } { previous = $0 }')"

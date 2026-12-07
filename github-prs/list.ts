@@ -208,9 +208,10 @@ function refresher(context: Context) {
     if (!signedOut) say(`Refresh failed: ${error}`, true, "refresh");
   }
 
-  // One load at a time, so an older answer can't replace a newer one. A refresh asked for during
-  // a load, or as the tabs are read after it, runs once they end, as after signing in, when the
-  // load under way may have asked gh before it had the new sign-in.
+  // One run at a time, so an older answer can't replace a newer one. A refresh asked for during
+  // a run, whether it's loading, reading the tabs or asking Rex about the list, runs once that
+  // ends, as after signing in, when the load under way may have asked gh before it had the new
+  // sign-in. Rex is asked only after the newest load, which decides whether to offer.
   let again = false;
   return async () => {
     again = true;
@@ -223,14 +224,16 @@ function refresher(context: Context) {
         if (closed) return;
         loaded(feed);
       } catch (e) {
+        if (closed) return;
         failed(e);
       }
       await updateTabs();
+      if (again) continue;
+      const canOffer = addon && state.offer === "later" && state.feed.kind === "ready";
+      if (canOffer) set({ offer: (await addon.isAdded()) ? "answered" : "asking" });
+      await updateAddon();
     }
     set({ refreshing: false });
-    const canOffer = addon && state.offer === "later" && state.feed.kind === "ready";
-    if (canOffer) set({ offer: (await addon.isAdded()) ? "answered" : "asking" });
-    await updateAddon();
   };
 }
 
