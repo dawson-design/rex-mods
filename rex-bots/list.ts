@@ -1,7 +1,7 @@
 // The list's state, and what each click does to it.
 
 import { batch, createSignal } from "solid-js";
-import { explain, Failure } from "../shared/program.ts";
+import { explain, Failure, giveUpAfter } from "../shared/program.ts";
 import { rexTooOld } from "../shared/rex/command.ts";
 import { isRunning } from "./background.ts";
 import {
@@ -9,6 +9,7 @@ import {
   type Checked,
   type Computer,
   checkBots,
+  REX_ANSWER_MS,
   readActivity,
   runBot,
   whyNotStarted,
@@ -56,11 +57,14 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const [activity, setActivity] = createSignal<Activity>(new Map());
   const report = (latest: Partial<Errors>) => setErrors((errors) => ({ ...errors, ...latest }));
   // How many times lookAtTabs has begun to read the bots' tabs, and whether it's reading them.
+  // A read that hangs would leave it reading, and each check would then leave its activity
+  // unshown, so each rex call gives up as a start's do.
   let [looks, looking] = [0, false];
+  const askRex = giveUpAfter(REX_ANSWER_MS, computer.run);
   const lookAtTabs = oneAtATime(async () => {
     [looks, looking] = [looks + 1, true];
     try {
-      setActivity(await readActivity(computer.run, checked()?.files ?? []));
+      setActivity(await readActivity(askRex, checked()?.files ?? []));
     } finally {
       looking = false;
     }

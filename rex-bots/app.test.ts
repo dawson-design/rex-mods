@@ -1300,6 +1300,16 @@ describe("a bot's row", () => {
     expect(await frame()).not.toMatch(BUSY);
   });
 
+  it("is brought up to date at each check after Rex didn't answer as the list read the tabs", async () => {
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex window ls"];
+    await claudeSays({ "Check GitHub": "working" }); // the list reads the tabs, and Rex hangs
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    delete rex.stuck;
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).toContain("Working");
+  });
+
   it("reads the bots' tabs once at each check", async () => {
     rex.tabs = { "Check GitHub": "working" };
     await checkAt(at(4, 8, 1));
