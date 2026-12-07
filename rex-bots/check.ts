@@ -18,6 +18,7 @@ import {
 } from "./files.ts";
 import {
   dueBot,
+  forgetShown,
   isShown,
   justStarted,
   type Runs,
@@ -129,9 +130,19 @@ async function start(
     forgetOpening(home); // as the run is saved
   };
   const where = { session, asked: Boolean(asked) };
-  const error = due && (await open(computer, due.bot, where, () => saveRun(runs)));
+  // When Rex doesn't answer, the runs are saved as they were, so a new bot's first-seen time is
+  // kept, and the note stays for the next start to count this one's run if its tab is there.
+  const keepTracked = (e: unknown): never => {
+    saveRuns(home, tracked);
+    throw e;
+  };
+  // Once the bot has started, the reason its last start failed for has gone, so you're shown it
+  // again if it comes back, even while another bot that hasn't run since still has it.
+  const started = due ? forgetShown(runs, tracked[due.file]?.error ?? null) : runs;
+  const error =
+    due && (await open(computer, due.bot, where, () => saveRun(started)).catch(keepTracked));
   const shown = error ? shows || isShown(tracked, error) : false;
-  const saved = error ? recordError(runs, due.file, error, shown) : runs;
+  const saved = error ? recordError(runs, due.file, error, shown) : started;
   if (error) saveRun(saved);
   const unshown = error && !shown ? error : null;
   return { at: now, files, runs: saved, rex, activity, failed: Boolean(error), unshown };
@@ -280,22 +291,25 @@ async function closeFinished(run: Run, session: string, name: string, opened: st
 // a server too old for --env would start Claude without its PATH, and Rex may have restarted.
 // Rex may still open the tab after rex gives up on it, so then it throws NoAnswer and records
 // nothing, and the start's note stays, for the next start to count the run if the tab is there.
+// Before Rex is asked to open the tab, the bot can't have started, and NoAnswer says so.
 async function open(
   computer: Computer,
   bot: Bot,
   { session, asked }: Readonly<{ session: string | null; asked: boolean }>,
   saveRun: () => void,
 ) {
+  let opening = false;
   try {
     const tooOld = await rexTooOld(computer.run);
     if (tooOld) return tooOld;
+    opening = true;
     const opened = await startBot(computer, bot, session, asked);
     saveRun();
     if (session && opened) await closeFinished(computer.run, session, bot.name, opened);
     return null;
   } catch (e) {
-    if (e instanceof NoAnswer)
-      throw new NoAnswer(`Rex didn't answer in time, so ${bot.name} may not have started.`);
-    return explain(e);
+    if (!(e instanceof NoAnswer)) return explain(e);
+    const started = opening ? "may not have started" : "didn't start";
+    throw new NoAnswer(`Rex didn't answer in time, so ${bot.name} ${started}.`);
   }
 }

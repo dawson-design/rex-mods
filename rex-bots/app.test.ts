@@ -55,6 +55,8 @@ let rex: {
   installedIn?: string; // rex-bots's folder, so Rex can start it from a PATH that has it
   cantLoad?: string; // why Rex can't load a config file it's asked to check
   noConfig?: boolean; // Rex doesn't say where its config is
+  noConfigFor?: number; // how many more times it doesn't, as when it fails for a moment
+  configAsked?: () => void; // what you do as Rex is asked where its config is, such as edit it
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
   startsLate?: boolean; // Rex starts the background program a moment after it reloads
   // The background program Rex starts records its PID only once this resolves, as one that has
@@ -163,8 +165,10 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
     return ok({ records: [{ state, app, effective_app: app }] });
   }
   if (command === "rex config check --json") {
-    if (rex.noConfig) return { code: 1, stdout: "", stderr: "Error: no config" };
-    return ok({ path: inHome("rex/init.lua") });
+    rex.configAsked?.();
+    if (rex.noConfigFor) rex.noConfigFor--;
+    else if (!rex.noConfig) return ok({ path: inHome("rex/init.lua") });
+    return { code: 1, stdout: "", stderr: "Error: no config" };
   }
   if (command.startsWith("rex config check ") && rex.cantLoad) {
     const report = { diagnostics: [{ severity: "error", message: rex.cantLoad }] };
@@ -584,6 +588,30 @@ describe("a bot", () => {
     expect(started()).toEqual(["Inbox"]);
   });
 
+  it("says it didn't start when Rex doesn't answer whether it's too old to start it", async () => {
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex --autostart=false server status"];
+    void checkAt(at(4, 9));
+    await settle(); // Rex is asked which version it is
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    expect(calls.filter((argv) => argv.includes("new"))).toEqual([]);
+    expect(await frame()).toContain("Rex didn't answer in time, so Check GitHub didn't start.");
+  });
+
+  it("runs a new bot at its first time, though Rex didn't answer as the list first saw it", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    rex.stuck = Promise.withResolvers();
+    void checkAt(at(4, 9)); // the list sees Inbox, and starts Check GitHub
+    await settle(); // Rex is asked to open the tab
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    delete rex.stuck;
+    await checkAt(at(4, 9, 30));
+    expect(started()).toEqual(["Check GitHub"]); // as Rex has no tab for it
+    await checkAt(at(4, 9, 31));
+    expect(started()).toEqual(["Inbox"]);
+  });
+
   // As when Rex is slow for a moment: what it didn't say isn't known, so it isn't taken for none.
   it.each([
     ["which sessions there are", "rex --autostart=false ls"],
@@ -849,6 +877,15 @@ describe("a Rex that's too old to start Claude", () => {
     expect(await frame()).toContain("Update Rex");
   });
 
+  it("doesn't hold up the list as it opens when Rex doesn't answer whether it is", async () => {
+    screen.renderer.destroy();
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex --autostart=false server status"];
+    rex.stuck.resolve(); // each call's time is up at once
+    const opened = await Promise.race([open().then(() => true), Bun.sleep(2000).then(() => false)]);
+    expect(opened).toBe(true);
+    expect(await frame()).toContain("Rex didn't answer in time.");
+  });
+
   // The list was open before Rex was found too old, so what's shown is the bot's own reason.
   it.each([
     ["at its time", () => checkAt(at(4, 9))],
@@ -980,6 +1017,12 @@ describe("a program rex-bots runs", () => {
     const result = await runProgram(["sleep", "10"], { timeoutMs: 100 });
     expect(result.code).toBe(TIMED_OUT);
     expect(performance.now() - begun).toBeLessThan(2000);
+  });
+
+  // As when a program it started holds on to its output.
+  it("isn't said to have run out of time when it ended in time, though its output came after", async () => {
+    const result = await runProgram(["/bin/sh", "-c", "sleep 0.5 & exit 3"], { timeoutMs: 100 });
+    expect(result.code).toBe(3);
   });
 });
 
@@ -1273,6 +1316,20 @@ describe("a bot that can't start with the list closed", () => {
     expect(listOpened()).toHaveLength(1);
   });
 
+  it("opens it again for a reason once a bot has started since, though another bot still had it", async () => {
+    writeBot("github.md", bot("Check GitHub", "*/5 * * * *"));
+    writeBot("weekly.md", bot("Weekly", "6 8 * * *"));
+    const program = await background({ claude: null });
+    await program.tickAt(at(4, 8, 5));
+    expect(listOpened()).toHaveLength(1);
+    await program.tickAt(at(4, 8, 6)); // Weekly can't start for the same reason
+    expect(listOpened()).toEqual([]);
+    await (await background()).tickAt(at(4, 8, 10)); // another program, with claude
+    expect(started()).toEqual(["Check GitHub"]);
+    await program.tickAt(at(4, 8, 15)); // claude has gone again
+    expect(listOpened()).toHaveLength(1);
+  });
+
   it("doesn't open it for a reason the list has already shown", async () => {
     await open();
     rex.error = "no such folder";
@@ -1300,6 +1357,20 @@ describe("a bot that can't start with the list closed", () => {
 });
 
 describe("the list", () => {
+  it("goes on checking when pgrep doesn't answer as it looks for the program that starts bots", async () => {
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "pgrep"];
+    rex.stuck.resolve(); // each call's time is up at once
+    const checked = await Promise.race([
+      checkAt(at(4, 8, 1)).then(() => true),
+      Bun.sleep(2000).then(() => false),
+    ]);
+    expect(checked).toBe(true);
+    expect(await frame()).toContain("pgrep didn't answer in time.");
+    delete rex.stuck;
+    await click("Run now");
+    expect(started()).toEqual(["Check GitHub"]);
+  });
+
   it("doesn't start Rex's server again once it has stopped", async () => {
     rex.stopped = true;
     await checkAt(at(4, 9));
@@ -1623,6 +1694,21 @@ describe("a bot's row", () => {
     expect(await frame()).toContain("Waiting for you");
   });
 
+  it("follows the Bots session once it's made, after Rex didn't answer as the list looked for it", async () => {
+    screen.renderer.destroy();
+    rex.session = false;
+    await open();
+    rex.session = true;
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex --autostart=false ls"];
+    rex.stuck.resolve(); // each call's time is up at once
+    const made = { type: "session_created", payload: { session: { label: "Bots" } } };
+    await sessionEvent(made); // the list looks for the Bots session, and Rex doesn't answer
+    delete rex.stuck;
+    await sessionEvent(made); // as when another session is made
+    await claudeSays({ "Check GitHub": "working" });
+    expect(await frame()).toContain("Working");
+  });
+
   it("follows Rex's events again when the rex that follows them ends", async () => {
     await eventsEnd("session:bots");
     expect(followers.has("session:bots")).toBe(true);
@@ -1883,7 +1969,7 @@ describe("adding the list to Rex", () => {
     calls = [];
     await open({ addable: true });
     const asked = calls.filter((argv) => argv.join(" ") === "rex config check --json");
-    expect(asked).toHaveLength(2); // and once for the PATH saved in rex-bots.lua
+    expect(asked).toHaveLength(1);
   });
 
   it("doesn't come before your first bot", async () => {
@@ -1936,6 +2022,14 @@ describe("adding the list to Rex", () => {
     expect(await frame()).toContain("Bots start while this list and the Rex app are open.");
   });
 
+  // A folder in place of the file stops it being read, even for root.
+  it("doesn't keep the list from opening when Rex's init.lua can't be read, and says why", async () => {
+    mkdirSync(inHome("rex/init.lua"), { recursive: true });
+    await reopen();
+    expect(await frame()).toContain("Check GitHub");
+    expect(await frame()).toContain("EISDIR");
+  });
+
   it("changes nothing when Rex can't load it", async () => {
     await reopen();
     rex.error = "init.lua:1: no such module";
@@ -1948,6 +2042,7 @@ describe("adding the list to Rex", () => {
 
 describe("a new version of the list", () => {
   const ADDON = "rex/rex-bots.lua";
+  const swapping = () => existsSync(inHome(".local/state/rex-bots/swapping")); // a swap is noted
   const OLD_PATH = '/opt/homebrew/bin:/Users/me/it"s bin'; // the terminal's when you added it
   const firstLine = () => read(ADDON).split("\n")[0] ?? "";
   const savedPath = (lua: string) => lua.match(/PATH = ("(?:[^"\\]|\\.)*")/)?.[1];
@@ -2017,6 +2112,48 @@ describe("a new version of the list", () => {
     expect(savedPath(read(ADDON))).toBe(savedPath(older));
     expect(read(ADDON)).not.toContain("/usr/local/elsewhere");
     expect([...programs.values()]).toEqual([firstLine()]); // Rex found rex-bots on the saved PATH
+  });
+
+  // As when rex fails, so the list can't tell whether it's added to Rex, or bring it up to date.
+  it("says why, and marks the list's tab, when Rex doesn't say where its config is as it starts", async () => {
+    await addedByOlderVersion();
+    rex.noConfig = true;
+    statuses = [];
+    await upgraded();
+    const why = "Rex didn't say where its config is. Rex: Error: no config";
+    expect(await frame()).toContain(why);
+    expect(statuses.at(-1)).toEqual({ state: "error", app: "rex-bots", message: why });
+  });
+
+  it("says so, and goes on, when Rex doesn't answer as it's asked where its config is", async () => {
+    await addedByOlderVersion();
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex config check --json"];
+    rex.stuck.resolve(); // each call's time is up at once
+    const opened = await Promise.race([
+      upgraded().then(() => true),
+      Bun.sleep(2000).then(() => false),
+    ]);
+    expect(opened).toBe(true);
+    expect(await frame()).toContain("Rex didn't answer in time.");
+    expect(statuses.at(-1)).toMatchObject({ state: "error" });
+  });
+
+  it("says rex-bots.lua wasn't updated when Rex doesn't say where its config is as it's updated", async () => {
+    await addedByOlderVersion();
+    const addon = rexBotsAddon(run, OLD_PATH, { home, sleep: async () => {} });
+    expect(await addon.state()).toBe("added");
+    rex.noConfig = true;
+    await expect(addon.update()).rejects.toThrow(
+      "rex-bots.lua in Rex's config wasn't updated. Rex didn't say where its config is. Rex: Error: no config",
+    );
+  });
+
+  it("keeps the saved PATH when Rex doesn't say where its config is as the list starts, then does", async () => {
+    const older = await addedByOlderVersion();
+    rex.noConfigFor = 1;
+    await upgraded();
+    expect(savedPath(read(ADDON))).toBe(savedPath(older));
+    expect(read(ADDON)).not.toContain("/usr/local/elsewhere");
   });
 
   it("changes nothing when the file is this version's, whatever the terminal's PATH", async () => {
@@ -2367,6 +2504,19 @@ describe("a new version of the list", () => {
     expect(shown).toContain(sayingRunning);
   });
 
+  it("says why it wasn't updated, and puts back what it noted, though Rex then doesn't say where its config is", async () => {
+    const older = await addedByOlderVersion();
+    rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";
+    rex.configAsked = () => {
+      if (checks().length > 0) rex.noConfig = true; // once Rex has checked the new file
+    };
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    expect(readFileSync(inHome(ADDON)).equals(Buffer.from(older))).toBe(true);
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).toContain("rex-bots.lua in Rex's config wasn't updated. Rex: rex-bots.lua:40:");
+    expect(swapping()).toBe(false);
+  });
+
   // Rex keeps the config it had, so the old file goes back, and a later start tries again.
   it("puts the old file back, and says it wasn't updated, when Rex can't reload the new one", async () => {
     const older = await addedByOlderVersion();
@@ -2417,6 +2567,17 @@ describe("a new version of the list", () => {
     expect(shown).toContain(
       "rex-bots.lua is up to date, but the swap of the program that starts bots went wrong. Unexpected error:",
     );
+  });
+
+  it("stops nothing when the list stops being added to Rex just as it writes the file", async () => {
+    await addedByOlderVersion();
+    rex.configAsked = () => {
+      if (swapping()) writeFileSync(inHome("rex/init.lua"), "-- taken out by hand\n");
+    };
+    await upgraded();
+    expect([reloads(), kills()]).toEqual([[], []]);
+    expect([...programs.keys()]).toEqual(["41"]);
+    expect(swapping()).toBe(false);
   });
 
   it("writes nothing and stops nothing while the list isn't added to Rex", async () => {
@@ -2645,6 +2806,19 @@ describe("rex-bots run", () => {
       code: 1,
     });
     expect(runs()["inbox.md"]).toMatchObject({ since: at(4, 8, 10).toISOString() });
+  });
+
+  // A folder in place of the lock stops it being read or removed, even for root.
+  it("says the bot started when the lock that keeps starts apart can't be removed after", async () => {
+    rex.opening = Promise.withResolvers();
+    const asking = command("run", "github.md");
+    await settle(); // Rex is opening the bot's tab
+    const lock = inHome(".local/state/rex-bots/starting.lock");
+    rmSync(lock);
+    mkdirSync(lock);
+    rex.opening.resolve();
+    expect(await asking).toEqual({ text: "", code: 0 });
+    expect(runs()["github.md"]).toMatchObject({ lastRun: now.toISOString(), error: null });
   });
 
   // Rex's palette stops rex-bots run after 30 seconds, which may be before the tab opens.

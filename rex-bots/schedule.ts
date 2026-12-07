@@ -85,19 +85,33 @@ export function recordError(runs: Runs, file: string, error: string, shown: bool
 export const isShown = (runs: Runs, error: string) =>
   Object.values(runs).some((run) => run.error === error && run.shown);
 
+// Each run whose last start failed for error, marked as shown or not.
+function markShown(runs: Runs, error: string, shown: boolean): Runs {
+  const marked = Object.entries(runs).map(([file, run]) => [
+    file,
+    run.error === error ? { ...run, shown } : run,
+  ]);
+  return Object.fromEntries(marked);
+}
+
 /**
  * Records that you've been shown why bots didn't start, as when the list has opened to say so.
  * @param runs the runs.
  * @param error the reason. Each run whose last start failed for it is marked.
  * @returns the runs, with those marked.
  */
-export function recordShown(runs: Runs, error: string): Runs {
-  const marked = Object.entries(runs).map(([file, run]) => [
-    file,
-    run.error === error ? { ...run, shown: true } : run,
-  ]);
-  return Object.fromEntries(marked);
-}
+export const recordShown = (runs: Runs, error: string) => markShown(runs, error, true);
+
+/**
+ * Forgets that you've been shown a reason bots didn't start, once a bot whose last start failed
+ * for it has started, so it has gone. Another bot whose last start failed for it, and that hasn't
+ * run since, then doesn't keep you from being shown it if it comes back.
+ * @param runs the runs.
+ * @param error the reason the bot that started last didn't start for, or null when it did.
+ * @returns the runs, with no run whose last start failed for it marked as shown.
+ */
+export const forgetShown = (runs: Runs, error: string | null) =>
+  error === null ? runs : markShown(runs, error, false);
 
 // The next bot to start, or null. busy: the names of bots whose last run hasn't finished, or
 // has only just started.
