@@ -5,8 +5,8 @@
     "": {
       "name": "github-prs",
     },
-    "github-prs": {
-      "name": "github-prs",
+    "rex-bots": {
+      "name": "rex-bots",
       "dependencies": {
         "@opentui/core": "0.9.13",
         "@opentui/solid": "0.9.13",
@@ -19,8 +19,8 @@
         "typescript": "7.0.2",
       },
     },
-    "rex-bots": {
-      "name": "rex-bots",
+    "rex-prs": {
+      "name": "rex-prs",
       "dependencies": {
         "@opentui/core": "0.9.13",
         "@opentui/solid": "0.9.13",
@@ -232,8 +232,6 @@
 
     "get-east-asian-width": ["get-east-asian-width@1.7.0", "", {}, "sha512-XjH1AECxf0giL2V1aU8vKyRR2ppRUb5c0EvT7zuJTokQ74bNo52zOtghqdWIqrhUD79fo3x0WfKZdOqxF6LG1Q=="],
 
-    "github-prs": ["github-prs@workspace:github-prs"],
-
     "html-entities": ["html-entities@2.3.3", "", {}, "sha512-DV5Ln36z34NNTDgnz0EWGBLZENelNAtkiFA4kyNOG2tDI6Mz1uSWiq1wAKdyjnJwyDiDO7Fa2SO1CTxPXL8VxA=="],
 
     "js-tokens": ["js-tokens@4.0.0", "", {}, "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ=="],
@@ -253,6 +251,8 @@
     "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
 
     "rex-bots": ["rex-bots@workspace:rex-bots"],
+
+    "rex-prs": ["rex-prs@workspace:rex-prs"],
 
     "s-js": ["s-js@0.4.9", "", {}, "sha512-RtpOm+cM6O0sHg6IA70wH+UC3FZcND+rccBZpBAHzlUgNO2Bm5BN+FnM8+OBxzXdwpKWFwX11JGF0MFRkhSoIQ=="],
 

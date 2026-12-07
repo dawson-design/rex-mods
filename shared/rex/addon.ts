@@ -290,6 +290,61 @@ export async function keepChanges(
   }
 }
 
+/**
+ * Moves a mod that was added to Rex under an old name to its new one: Rex's config then loads
+ * to.lua, written beside init.lua, in place of the old file, and init.lua's line that loaded the
+ * old name loads the new one. When the old file holds what no version wrote, as when the person
+ * changed it, a copy is kept first, as keepChanges keeps one. Once Rex has reloaded, the old file
+ * is deleted. Call it from the installed program only, as with add.
+ * @param run runs rex.
+ * @param from the mod as it was named, with the file its last version wrote as lua.
+ * @param to the mod as it's named now.
+ * @param shipped the old file as each released version wrote it.
+ * @returns null when there was nothing to move: Rex doesn't say where its config is, or init.lua
+ * doesn't load the old name. Otherwise, the path of the copy of the old file, or null in kept
+ * when it needed none.
+ * @throws Failure, saying why, when a file can't be read or written, or Rex can't load the new
+ * file or reload with it. init.lua and the new file are then put back as they were, and the old
+ * file is left, so the next start tries again.
+ */
+export async function renameAddon(
+  run: Run,
+  from: Mod,
+  to: Mod,
+  shipped: readonly string[],
+): Promise<Readonly<{ kept: string | null }> | null> {
+  const init = await configPath(run);
+  if (init === null || !loadsFrom(init, from)) return null;
+  const kept = await keepChanges(run, from, shipped);
+  const addon = addonPath(init, to);
+  const before = {
+    text: existsSync(addon) ? readFileSync(addon) : null,
+    made: save(addon, to.lua),
+  };
+  await checkOrPutBack(run, addon, before);
+  const initText = read(init) ?? "";
+  const initBefore = { text: initText, made: save(init, loadingInstead(initText, from, to)) };
+  try {
+    await reloadOrPutBack(run, init, initBefore);
+  } catch (e) {
+    putBack(addon, before, e);
+    throw e;
+  }
+  const old = addonPath(init, from);
+  if (existsSync(old)) remove(old, []);
+  return { kept };
+}
+
+// init.lua with the line that loads from in its place loading to, and only the first line that
+// loads to kept, as when the person had added both.
+function loadingInstead(init: string, from: Mod, to: Mod) {
+  const lines = init
+    .split("\n")
+    .map((line) => (line.trim() === loadLine(from) ? loadLine(to) : line));
+  const first = lines.findIndex((line) => line.trim() === loadLine(to));
+  return lines.filter((line, at) => at === first || line.trim() !== loadLine(to)).join("\n");
+}
+
 // What the mod's file beside init.lua holds, as it stands, so a mod can carry something saved
 // there over to the lua it writes next. null when the mod isn't added to Rex, Rex doesn't say
 // where its config is, or there's no file. Reads mod.name only.
@@ -299,7 +354,7 @@ export async function readAddon(run: Run, mod: Mod): Promise<string | null> {
   return read(addonPath(init, mod));
 }
 
-// source: the file and line, such as github-prs.lua:12, when Rex knows them.
+// source: the file and line, such as rex-prs.lua:12, when Rex knows them.
 const Checked = z.object({
   diagnostics: z.array(
     z.object({ severity: z.string(), source: z.string().optional(), message: z.string() }),

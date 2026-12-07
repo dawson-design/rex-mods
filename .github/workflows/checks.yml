@@ -26,13 +26,13 @@ jobs:
       - name: Install
         id: install
         run: bun ci
-      - name: Check github-prs
-        working-directory: github-prs
+      - name: Check rex-prs
+        working-directory: rex-prs
         run: |
           bun run lint
           bun run typecheck
           bun test
-      # Runs when github-prs fails too, so a PR shows both mods' failures at once.
+      # Runs when rex-prs fails too, so a PR shows both mods' failures at once.
       - name: Check rex-bots
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: rex-bots
