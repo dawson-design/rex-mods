@@ -12,6 +12,8 @@ Homebrew also installs the [GitHub CLI](https://cli.github.com), which the list 
 
 Then run `github-prs` in a Rex terminal. The first time, it helps you sign in to GitHub and offers to add itself to Rex. Once added, it's in the command palette as **GitHub PRs** and comes back after Rex restarts.
 
+`github-prs --version` prints the version you have, and `github-prs --help` lists the options. Both work in any terminal.
+
 ## Tell it where your clones are
 
 Claude works on a PR in your own clone of its repo, so the list needs to know which folders hold your clones. List them in `~/.config/github-prs/settings.json`:
