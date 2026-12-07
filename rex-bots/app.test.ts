@@ -63,6 +63,9 @@ let rex: {
   // only just started.
   recording?: Promise<void>;
   reloadsLeft?: number; // how many more times Rex reloads its config before it can't
+  // Why Rex then can't: an error it found in its config, which it prints as a line of its report,
+  // such as `error init.lua:4: ...`, while its stderr says only that there were errors.
+  reloadError?: string;
   old?: boolean; // Rex is from before it could start Claude this way
   server?: string; // the running server's version, when it isn't the one rex itself is from
   error?: string;
@@ -218,6 +221,12 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
   }
   if (command.startsWith("rex window close ")) return closeTabs(argv.slice(3));
   if (command === "rex config reload") {
+    if (rex.reloadsLeft === 0 && rex.reloadError !== undefined)
+      return {
+        code: 1,
+        stdout: `${rex.reloadError}\n`,
+        stderr: "Error: the configuration has errors",
+      };
     if (rex.reloadsLeft === 0) return { code: 1, stdout: "", stderr: "Error: lost the server" };
     if (rex.reloadsLeft !== undefined) rex.reloadsLeft--;
     reloadConfig();
@@ -2549,6 +2558,17 @@ describe("a new version of the list", () => {
     expect(shown).not.toContain("wasn't updated");
     expect(shown).toContain(
       "rex-bots.lua is up to date, but Rex couldn't reload it (Rex: Error: lost the server). To load it, run: rex config reload",
+    );
+  });
+
+  it("gives Rex's reason when an error in the config stops it reloading once the old program has stopped", async () => {
+    await addedByOlderVersion();
+    rex.reloadsLeft = 1;
+    rex.reloadError = 'error init.lua:4: unexpected symbol near "end"';
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 240 });
+    const shown = (await frame()).replace(/\s+/g, " ");
+    expect(shown).toContain(
+      `rex-bots.lua is up to date, but Rex couldn't reload it (Rex: error init.lua:4: unexpected symbol near "end"). To load it, run: rex config reload`,
     );
   });
 

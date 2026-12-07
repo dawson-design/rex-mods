@@ -17,9 +17,9 @@ import {
   createAddon,
   loadsMod,
   type Mod,
+  reloadConfig,
   updateAddon,
 } from "../../shared/rex/addon.ts";
-import { rexWith } from "../../shared/rex/command.ts";
 import { VERSION } from "../../shared/version.ts";
 import { findRunning, RUNNING, type Sleep, stopRunning } from "../background.ts";
 import { REX_ANSWER_MS } from "../check.ts";
@@ -238,7 +238,7 @@ async function swap(
     return wrote ? "updated" : "unchanged";
   }
   if (!(await stopRunning(run, old, sleep))) return "old program running";
-  await rexWith(run)("config", "reload").catch((e: unknown) => {
+  await reloadConfig(run).catch((e: unknown) => {
     throw couldntReload(e);
   });
   forgetSwap(home);
