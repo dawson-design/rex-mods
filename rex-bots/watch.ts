@@ -5,8 +5,9 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import { watchTabs } from "../shared/claude/tabs.ts";
-import { type Run, readJson } from "../shared/program.ts";
+import { giveUpAfter, type Run, readJson } from "../shared/program.ts";
 import type { Sleep } from "./background.ts";
+import { REX_ANSWER_MS } from "./check.ts";
 import { findBotsSession } from "./claude.ts";
 
 // Passes on lines until the function it returns is called. ended: called once if the lines stop
@@ -80,7 +81,8 @@ const SessionChanged = z.union([
 /**
  * Follows Rex's events for the Bots session, and follows them again when the rex that follows
  * them ends, as when it crashes or Rex's server restarts.
- * @param run runs rex, to look for the Bots session.
+ * @param run runs rex, to look for the Bots session. Each look gives up after REX_ANSWER_MS, as
+ * a start's calls do, so one that hangs doesn't keep the next one from looking.
  * @param follow Rex's events in a session, or the server's own when it's null.
  * @param changed called when the Bots session changes, or Claude in one of its tabs says
  * something new.
@@ -98,9 +100,10 @@ export function watchBots(
   let stopServer = () => {};
   let stopped = false;
   const [sessionTries, serverTries] = [backoff(sleep), backoff(sleep)];
+  const askRex = giveUpAfter(REX_ANSWER_MS, run);
 
   const find = oneAtATime(async () => {
-    const found = await findBotsSession(run);
+    const found = await findBotsSession(askRex);
     if (stopped || found === session) return;
     stopSession();
     session = found;

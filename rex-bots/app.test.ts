@@ -851,6 +851,15 @@ describe("a Rex that's too old to start Claude", () => {
     expect(await frame()).toContain("Update Rex");
   });
 
+  it("doesn't hold up the list as it opens when Rex doesn't answer whether it is", async () => {
+    screen.renderer.destroy();
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex --autostart=false server status"];
+    rex.stuck.resolve(); // each call's time is up at once
+    const opened = await Promise.race([open().then(() => true), Bun.sleep(2000).then(() => false)]);
+    expect(opened).toBe(true);
+    expect(await frame()).toContain("Rex didn't answer in time.");
+  });
+
   // The list was open before Rex was found too old, so what's shown is the bot's own reason.
   it.each([
     ["at its time", () => checkAt(at(4, 9))],
@@ -1302,6 +1311,20 @@ describe("a bot that can't start with the list closed", () => {
 });
 
 describe("the list", () => {
+  it("goes on checking when pgrep doesn't answer as it looks for the program that starts bots", async () => {
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "pgrep"];
+    rex.stuck.resolve(); // each call's time is up at once
+    const checked = await Promise.race([
+      checkAt(at(4, 8, 1)).then(() => true),
+      Bun.sleep(2000).then(() => false),
+    ]);
+    expect(checked).toBe(true);
+    expect(await frame()).toContain("pgrep didn't answer in time.");
+    delete rex.stuck;
+    await click("Run now");
+    expect(started()).toEqual(["Check GitHub"]);
+  });
+
   it("doesn't start Rex's server again once it has stopped", async () => {
     rex.stopped = true;
     await checkAt(at(4, 9));
@@ -1623,6 +1646,21 @@ describe("a bot's row", () => {
     await sessionEvent(made("session:bots2"));
     await claudeSays({ "Check GitHub": "blocked" });
     expect(await frame()).toContain("Waiting for you");
+  });
+
+  it("follows the Bots session once it's made, after Rex didn't answer as the list looked for it", async () => {
+    screen.renderer.destroy();
+    rex.session = false;
+    await open();
+    rex.session = true;
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex --autostart=false ls"];
+    rex.stuck.resolve(); // each call's time is up at once
+    const made = { type: "session_created", payload: { session: { label: "Bots" } } };
+    await sessionEvent(made); // the list looks for the Bots session, and Rex doesn't answer
+    delete rex.stuck;
+    await sessionEvent(made); // as when another session is made
+    await claudeSays({ "Check GitHub": "working" });
+    expect(await frame()).toContain("Working");
   });
 
   it("follows Rex's events again when the rex that follows them ends", async () => {
