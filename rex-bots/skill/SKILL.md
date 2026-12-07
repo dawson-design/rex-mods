@@ -6,7 +6,7 @@ description: Create, edit, pause or remove Rex bots, which give Claude a prompt 
 
 # Rex bots
 
-Each bot is a Markdown file in `~/.config/rex-bots`. While the Bots list is open in Rex, it gives the bot's prompt to Claude in a new tab at each scheduled time.
+Each bot is a Markdown file in `~/.config/rex-bots`. At each scheduled time, rex-bots gives the bot's prompt to Claude in a new tab of the Rex session named Bots. It does this while the Rex app is open if the user has added rex-bots to Rex, and otherwise only while the Bots list is open too.
 
 ## Create or edit a bot
 
@@ -28,7 +28,7 @@ Each bot is a Markdown file in `~/.config/rex-bots`. While the Bots list is open
    - `folder` is where Claude starts, so that folder's `CLAUDE.md` and permissions apply.
    - The rest is the prompt. The bot won't know about this conversation, so say what to check, what to do about it, what not to do, and whether to close its tab when there's nothing to report.
 4. Settle permissions, as the user may be busy when the bot runs. Ask which commands it may run without asking, and add only those to `permissions.allow` in `.claude/settings.local.json` in the bot's folder. Allow specific commands, such as `Bash(gh pr list *)`. Don't allow all of `rex`, `gh` or a shell: `rex` can type into any terminal, and `gh` can change things on GitHub.
-5. Within 30 seconds, the Bots list shows the bot's next run, or what's wrong with its file. Read that tab with `rex capture`, and tell the user when the bot runs next.
+5. Within 30 seconds, the Bots list shows the bot's next run, or what's wrong with its file. Read its tab with `rex capture`, and tell the user when the bot runs next. If the list isn't open, open it first with `rex window new Bots --interactive --focus=false -- rex-bots`. Its first line says whether bots start while the list is closed. If they don't, tell the user that too.
 
 To pause a bot, rename its file so it doesn't end in `.md`. To remove it, delete the file.
 
@@ -44,7 +44,7 @@ You were started on a schedule, so the user may be doing something else.
   rex window new "Review api#12" --focus=false --cwd ~/src/api --shell=none --env PATH -- claude "Review PR 12."
   ```
 - Use `--focus=false` for tabs you open, so they don't interrupt the user.
-- Don't rename your own tab or the Rex session. The Bots list finds your tab by its name, and the session is the one the user works in.
+- Don't rename your own tab or the Rex session. rex-bots finds your tab and the Bots session by their names.
 - To close your own tab, run `rex block close "$REX_BLOCK"`. Other ways can close the tab the user is looking at.
 
 ## Stay safe
