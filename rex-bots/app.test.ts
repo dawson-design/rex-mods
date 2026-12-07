@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -681,6 +682,65 @@ describe("the list", () => {
     expect(await frame()).toContain("Next: Fri Dec 04 13:00");
     expect(await frame()).not.toContain("No bots yet.");
     expect(started()).toEqual([]);
+  });
+});
+
+describe("the example bot", () => {
+  const SETTINGS = ".config/rex-bots/.claude/settings.local.json";
+  const ALLOWED = `{
+  "permissions": {
+    "allow": [
+      "Bash(gh search prs:*)",
+      "Bash(gh pr view:*)"
+    ]
+  }
+}
+`;
+  async function offered(width = 100) {
+    rmSync(inHome(".config/rex-bots"), { recursive: true });
+    screen.renderer.destroy();
+    await open({ width });
+    await checkAt(at(4, 10));
+  }
+
+  it("says before you add it that Claude may run its gh commands without asking", async () => {
+    await offered(80);
+    const shown = await frame();
+    for (const line of [
+      "Check GitHub  Weekdays at 09:00, 13:00",
+      "Lists what's waiting for you on GitHub.",
+      "Adding it lets Claude in ~/.config/rex-bots run",
+      "gh search prs and gh pr view without asking.",
+    ]) {
+      expect(shown).toContain(line);
+    }
+    expect(existsSync(inHome(SETTINGS))).toBe(false);
+  });
+
+  it("lets Claude run those two commands in the bots' folder once it's added", async () => {
+    await offered();
+    await click("  Add  ");
+    expect(read(SETTINGS)).toBe(ALLOWED);
+    expect(await frame()).toContain("Next: Fri Dec 04 13:00");
+  });
+
+  it("leaves a settings file that's already there as it was, and is still added", async () => {
+    await offered();
+    mkdirSync(inHome(".config/rex-bots/.claude"), { recursive: true });
+    const yours = Buffer.from('{ "permissions": { "allow": [] } }\r\n\u00ff', "latin1");
+    writeFileSync(inHome(SETTINGS), yours);
+    await click("  Add  ");
+    expect(readFileSync(inHome(SETTINGS)).equals(yours)).toBe(true);
+    expect(await frame()).toContain("Next: Fri Dec 04 13:00");
+  });
+
+  it("says why when its settings can't be written, and can be added again", async () => {
+    await offered();
+    mkdirSync(inHome(".config/rex-bots/.claude"), { recursive: true });
+    chmodSync(inHome(".config/rex-bots/.claude"), 0o555); // read-only
+    await click("  Add  ");
+    expect(await frame()).toContain("settings.local.json can't be written (EACCES).");
+    expect(await frame()).toContain("No bots yet.");
   });
 });
 

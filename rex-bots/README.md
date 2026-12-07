@@ -12,6 +12,8 @@ Bots need [Claude Code](https://claude.com/claude-code). rex-bots works with the
 
 Then run `rex-bots` in a Rex terminal to open the list of bots. With no bots yet, the list offers one to start with, named Check GitHub.
 
+Adding Check GitHub also writes `~/.config/rex-bots/.claude/settings.local.json`, which lets Claude run `gh search prs` and `gh pr view` there without asking. This applies to every Claude that starts in `~/.config/rex-bots`, including other bots with that folder and the tabs that **New bot** and **Edit** open. If the file is already there, rex-bots leaves it as it is.
+
 ## Add it to Rex
 
 The first time, the list asks whether to add bots to Rex. Press `y` to add them, or `n` to decide later.
@@ -73,6 +75,7 @@ Once the new tab is open, rex-bots closes the bot's earlier tabs where Claude ha
 ## What it writes
 
 - Your bots, in `~/.config/rex-bots`.
+- When you add Check GitHub, `~/.config/rex-bots/.claude/settings.local.json`, unless it's already there.
 - When each bot last started, in `~/.local/state/rex-bots`.
 - A skill named `rex-bots`, in `~/.claude/skills` and `~/.agents/skills`, each time the list starts. The skill tells your agents how to make and run bots.
 - When you add bots to Rex, a file named `rex-bots.lua` beside Rex's `init.lua`, and a line in `init.lua` that loads it. Each new version of the list writes `rex-bots.lua` again, which replaces changes made by hand.
