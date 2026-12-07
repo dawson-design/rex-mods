@@ -2029,6 +2029,27 @@ describe("a new version of the list", () => {
     expect([...programs.values()]).toEqual([firstLine()]); // Rex found rex-bots on the saved PATH
   });
 
+  // As when rex fails, so the list can't tell whether it's added to Rex, or bring it up to date.
+  it("says why, and marks the list's tab, when Rex doesn't say where its config is as it starts", async () => {
+    await addedByOlderVersion();
+    rex.noConfig = true;
+    statuses = [];
+    await upgraded();
+    const why = "Rex didn't say where its config is. Rex: Error: no config";
+    expect(await frame()).toContain(why);
+    expect(statuses.at(-1)).toEqual({ state: "error", app: "rex-bots", message: why });
+  });
+
+  it("says rex-bots.lua wasn't updated when Rex doesn't say where its config is as it's updated", async () => {
+    await addedByOlderVersion();
+    const addon = rexBotsAddon(run, OLD_PATH, { home, sleep: async () => {} });
+    expect(await addon.state()).toBe("added");
+    rex.noConfig = true;
+    await expect(addon.update()).rejects.toThrow(
+      "rex-bots.lua in Rex's config wasn't updated. Rex didn't say where its config is. Rex: Error: no config",
+    );
+  });
+
   it("keeps the saved PATH when Rex doesn't say where its config is as the list starts, then does", async () => {
     const older = await addedByOlderVersion();
     rex.noConfigFor = 1;

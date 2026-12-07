@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { explain, Failure, type Run, readJson } from "../../shared/program.ts";
+import { explain, Failure, firstLine, type Run, readJson } from "../../shared/program.ts";
 import {
   type Addon,
   createAddon,
@@ -29,10 +29,11 @@ import ADDON from "./rex-bots.lua" with { type: "text" };
 // started bots before didn't stop, so Rex can't start this version's.
 export type Updated = "unchanged" | "updated" | "old program running";
 
-// Where the list stands in Rex's config. "can't be added": Rex didn't say where its config is.
-export type AddonState = "added" | "not added" | "can't be added";
+// Where the list stands in Rex's config.
+export type AddonState = "added" | "not added";
 
-// state: where the list stands in Rex's config. update: brings what it added up to date, and
+// state: where the list stands in Rex's config, which throws a Failure that says why when Rex
+// doesn't say where its config is. update: brings what it added up to date, and
 // throws a Failure that says whether rex-bots.lua was updated when it can't: a SwapNotDone when
 // it was. swapped: whether a swap an update began and couldn't finish is done since, as when
 // you've run what the list said.
@@ -45,12 +46,28 @@ export type RexBotsAddon = Addon &
 
 const Config = z.object({ path: z.string() });
 
-// Addon's isAdded says yes when Rex doesn't say where its config is, as the list can't be added
-// then, but the list mustn't take that to mean Rex starts bots.
+const CONFIG_QUESTION = ["rex", "config", "check", "--json"];
+
+// Rex says where its config is whenever it answers, even when the config has mistakes, so an
+// answer that doesn't say is rex failing. The addon asks with a run that throws a Failure saying
+// so, where shared/rex/addon.ts would take it to mean the list can't be added, and the list would
+// skip bringing rex-bots.lua up to date without a word.
+const sayingWhereConfigIs =
+  (run: Run): Run =>
+  async (argv, options) => {
+    const result = await run(argv, options);
+    const asked =
+      argv.length === CONFIG_QUESTION.length &&
+      CONFIG_QUESTION.every((arg, at) => argv[at] === arg);
+    if (!asked || readJson(Config, result.stdout)) return result;
+    const said = firstLine(result.stderr || result.stdout);
+    const why = said ? `Rex: ${said}` : `Rex exited with code ${result.code} and didn't say why.`;
+    throw new Failure(`Rex didn't say where its config is. ${why}`);
+  };
+
+// run asks as sayingWhereConfigIs does, so Rex has said where its config is.
 async function stateOf(run: Run, mod: Mod): Promise<AddonState> {
-  const loads = await loadsMod(run, mod);
-  if (loads === null) return "can't be added";
-  return loads ? "added" : "not added";
+  return (await loadsMod(run, mod)) ? "added" : "not added";
 }
 
 const luaString = (text: string) => `"${text.replace(/[\\"]/g, "\\$&").replace(/\n/g, "\\n")}"`;
@@ -82,6 +99,11 @@ const couldntReload = (e: unknown) =>
 const NOT_UPDATED = "rex-bots.lua in Rex's config wasn't updated.";
 const NOT_SWAPPED =
   "rex-bots.lua is up to date, but the swap of the program that starts bots went wrong.";
+
+// What goes wrong as the list asks Rex before it writes rex-bots.lua, said as why it wasn't.
+const notUpdated = (e: unknown): never => {
+  throw new Failure(`${NOT_UPDATED} ${explain(e)}`);
+};
 
 // An error the list didn't expect, such as from a file it couldn't read, is said as part of what
 // it was doing: said, a sentence. As: the kind of Failure it becomes.
@@ -162,7 +184,7 @@ async function update(run: Run, { sleep, ...where }: Where): Promise<Updated> {
 // that start bots as they were before, and whether it wrote the file, or null when the list
 // isn't added to Rex.
 async function bringUpToDate(run: Run, { home, path, version }: Omit<Where, "sleep">) {
-  const file = await addedFile(run, createAddon(run, modWith(path, version)));
+  const file = await addedFile(run, createAddon(run, modWith(path, version))).catch(notUpdated);
   if (!file) return null;
   const running = await findRunning(run);
   const lua = existsSync(file) ? readFileSync(file, "utf8") : null;
@@ -230,10 +252,11 @@ export function rexBotsAddon(
   const { home, sleep = Bun.sleep, version = VERSION } = options;
   const where = { home, sleep, path: luaString(path), version };
   const own = modWith(where.path, version);
+  const asking = sayingWhereConfigIs(run);
   return {
-    ...createAddon(run, own),
-    state: () => stateOf(run, own),
-    update: () => update(run, where),
-    swapped: () => hasSwapped(run, home),
+    ...createAddon(asking, own),
+    state: () => stateOf(asking, own),
+    update: () => update(asking, where),
+    swapped: () => hasSwapped(asking, home),
   };
 }
