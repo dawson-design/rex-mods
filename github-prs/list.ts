@@ -138,7 +138,7 @@ export const inPlaceOfList = ({ feed }: ListState) => feed.kind === "failed";
 
 // One look at a time, so an older answer can't replace a newer one. A look asked for during one
 // runs once it ends, and every ask resolves only when the looks end, so its caller sees the tabs
-// as they were after it asked.
+// as they were after it asked. When Rex doesn't list them, the tabs stay as they were.
 function tabUpdater({ readTabs }: Services, set: SetState) {
   let looking: Promise<void> | null = null;
   let again = false;
@@ -146,7 +146,8 @@ function tabUpdater({ readTabs }: Services, set: SetState) {
     try {
       while (again) {
         again = false;
-        set({ tabs: await readTabs() });
+        const tabs = await readTabs().catch(() => null);
+        if (tabs) set({ tabs });
       }
     } finally {
       looking = null;

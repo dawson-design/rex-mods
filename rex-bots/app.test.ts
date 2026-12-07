@@ -47,6 +47,7 @@ let rex: {
   closed: string[]; // the IDs of the Bots session's tabs that were closed
   opens?: string; // what Claude says as soon as its new tab opens, which is nothing at first
   whileOpening?: Tabs; // the tabs once you've answered Claude in some while a new tab opens
+  cantList?: boolean; // Rex fails to list the Bots session's tabs
   cantClose?: string; // the ID of a tab Rex can't find to close, as when you just closed it
   active?: string; // the ID of the Bots session's active tab, which tests leave out unless needed
   background?: boolean; // the background program is running
@@ -145,6 +146,8 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
       sessions: rex.session ? [work, { session_id: botsId(), label: "Bots" }] : [work],
     });
   }
+  if (command === `rex window ls -s ${botsId()} --json` && rex.cantList)
+    return { code: 1, stdout: "", stderr: "Error: request failed" };
   if (command === `rex window ls -s ${botsId()} --json`) {
     const windows = Object.entries(rex.tabs).flatMap(([label, states]) =>
       [states].flat().map((_, at) => ({
@@ -676,6 +679,20 @@ describe("a bot", () => {
     await settle();
     expect(calls.filter((argv) => argv.includes("new"))).toEqual([]);
     expect(await frame()).toContain("Rex didn't answer in time.");
+  });
+
+  it("doesn't start, or forget its tabs, while Rex fails to list them", async () => {
+    rex.tabs = { "Check GitHub": "done" };
+    ownTabs("github.md", "Check GitHub");
+    rex.cantList = true;
+    await checkAt(at(4, 9));
+    expect(started()).toEqual([]);
+    const runs = () => JSON.parse(read(".local/state/rex-bots/runs.json"))["github.md"];
+    expect(runs().tabs).toEqual(["window:Check GitHub:0"]);
+    rex.cantList = false;
+    await checkAt(at(4, 9, 30));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual(["window:Check GitHub:0"]);
   });
 
   // Rex can still open the tab after rex has given up on it.

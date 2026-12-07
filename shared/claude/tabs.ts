@@ -1,7 +1,7 @@
 // Reads from Rex which tabs are open, and what Claude says it's doing in its own.
 
 import { z } from "zod";
-import { type Run, readJson } from "../program.ts";
+import { NoAnswer, type Run, readJson } from "../program.ts";
 import type { Follow } from "../rex/command.ts";
 
 // What Claude says it's doing, in Rex's own words for it.
@@ -28,7 +28,7 @@ const StatusRecord = z.object({
 });
 const Status = z.object({ records: z.array(StatusRecord) });
 
-// Outside Rex there are no tabs. isClaudeTab: whether this tab, by its ID and name, is one
+// Outside Rex there are no tabs. Throws NoAnswer when Rex doesn't list them. isClaudeTab: whether this tab, by its ID and name, is one
 // Claude was started in. session: the Rex session to read, which is this terminal's when left out. It
 // goes with every command, because in a Rex terminal rex looks for a block only in the
 // terminal's own session unless it's told which.
@@ -39,7 +39,10 @@ export async function readTabs(
 ): Promise<Tab[]> {
   const scope = session ? ["-s", session] : [];
   const result = await run(["rex", "window", "ls", ...scope, "--json"]);
-  const windows = readJson(Windows, result.stdout)?.windows ?? [];
+  const listed = result.code === 0 ? readJson(Windows, result.stdout) : null;
+  // An empty answer would read as every tab closed, so a caller could forget tabs that are open.
+  if (!listed) throw new NoAnswer("Rex didn't list its tabs.");
+  const { windows } = listed;
   return Promise.all(
     windows.map(async (window) => {
       const { window_id: id, label } = window;
