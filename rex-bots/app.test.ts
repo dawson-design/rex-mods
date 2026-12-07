@@ -56,6 +56,7 @@ let rex: {
   cantLoad?: string; // why Rex can't load a config file it's asked to check
   noConfig?: boolean; // Rex doesn't say where its config is
   noConfigFor?: number; // how many more times it doesn't, as when it fails for a moment
+  configAsked?: () => void; // what you do as Rex is asked where its config is, such as edit it
   ignoresKill?: boolean; // the background program keeps running when it's told to stop
   startsLate?: boolean; // Rex starts the background program a moment after it reloads
   // The background program Rex starts records its PID only once this resolves, as one that has
@@ -164,6 +165,7 @@ async function answer(argv: readonly string[], options: Parameters<Run>[1]) {
     return ok({ records: [{ state, app, effective_app: app }] });
   }
   if (command === "rex config check --json") {
+    rex.configAsked?.();
     if (rex.noConfigFor) rex.noConfigFor--;
     else if (!rex.noConfig) return ok({ path: inHome("rex/init.lua") });
     return { code: 1, stdout: "", stderr: "Error: no config" };
@@ -2040,6 +2042,7 @@ describe("adding the list to Rex", () => {
 
 describe("a new version of the list", () => {
   const ADDON = "rex/rex-bots.lua";
+  const swapping = () => existsSync(inHome(".local/state/rex-bots/swapping")); // a swap is noted
   const OLD_PATH = '/opt/homebrew/bin:/Users/me/it"s bin'; // the terminal's when you added it
   const firstLine = () => read(ADDON).split("\n")[0] ?? "";
   const savedPath = (lua: string) => lua.match(/PATH = ("(?:[^"\\]|\\.)*")/)?.[1];
@@ -2551,6 +2554,17 @@ describe("a new version of the list", () => {
     expect(shown).toContain(
       "rex-bots.lua is up to date, but the swap of the program that starts bots went wrong. Unexpected error:",
     );
+  });
+
+  it("stops nothing when the list stops being added to Rex just as it writes the file", async () => {
+    await addedByOlderVersion();
+    rex.configAsked = () => {
+      if (swapping()) writeFileSync(inHome("rex/init.lua"), "-- taken out by hand\n");
+    };
+    await upgraded();
+    expect([reloads(), kills()]).toEqual([[], []]);
+    expect([...programs.keys()]).toEqual(["41"]);
+    expect(swapping()).toBe(false);
   });
 
   it("writes nothing and stops nothing while the list isn't added to Rex", async () => {

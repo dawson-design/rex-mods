@@ -123,20 +123,27 @@ const unexpected =
 
 // The swap is noted first, and the recorded program forgotten, so only a program Rex starts from
 // the new file records itself. When Rex can't load or reload the new file, it's put back, unless
-// that fails too, so what's there says which went wrong. With the old file back, the program Rex
-// started from it is current again, so what was noted goes back too.
+// that fails too, so what's there says which went wrong. With the old file back, or none written,
+// as when the list is no longer added by then, the program Rex started from the old one is
+// current again, so what was noted goes back too.
 async function write(run: Run, mod: Mod, home: string) {
   const [recorded, swapping] = [recordedProgram(home), isSwapping(home)];
-  noteSwap(home);
-  forgetProgram(home);
-  try {
-    return await updateAddon(run, mod);
-  } catch (e) {
-    if ((await readAddon(run, mod)) === mod.lua) throw couldntReload(e);
+  const undo = () => {
     if (!swapping) forgetSwap(home);
     if (recorded !== null && recordedProgram(home) === null) recordProgram(home, recorded);
+  };
+  noteSwap(home);
+  forgetProgram(home);
+  let wrote: boolean;
+  try {
+    wrote = await updateAddon(run, mod);
+  } catch (e) {
+    if ((await readAddon(run, mod)) === mod.lua) throw couldntReload(e);
+    undo();
     throw new Failure(`${NOT_UPDATED} ${explain(e)}`);
   }
+  if (!wrote) undo();
+  return wrote;
 }
 
 // The version that wrote rex-bots.lua, or null for a file from before rex-bots said which.
