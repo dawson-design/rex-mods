@@ -39,18 +39,17 @@ export function Footer(props: FooterProps) {
   };
   const keys = () => keysFor(props.list.state, props.switchAccount !== null);
   const message = () => footerMessage(props.list.state);
-  const bad = () => message()?.bad ?? false;
-  // Keys that don't fit move to the next line whole, at the right, and a message wraps.
+  // Keys that don't fit move to the next line whole, at the right, and a message wraps. An
+  // error, in red, keeps the keys as any message does, since it can last until a refresh works.
   return (
     <Across flexWrap="wrap" justifyContent="flex-end" paddingX={1}>
       <Across flexGrow={1} flexShrink={1} gap={2} marginRight={2}>
         <Show when={props.switchAccount}>
           <Link text={props.host} color={COLOR.muted} open={() => props.switchAccount?.()} />
         </Show>
-        {/* An error is shown in place of the keys. */}
         <Label
           content={message()?.text ?? updated()}
-          fg={bad() ? COLOR.bad : COLOR.muted}
+          fg={message()?.bad ? COLOR.bad : COLOR.muted}
           wrapMode={message() ? "word" : "none"}
           truncate={!message()}
           flexShrink={1}
@@ -58,7 +57,7 @@ export function Footer(props: FooterProps) {
       </Across>
       <For each={keys()}>
         {([key, does]) => (
-          <Label visible={!bad()}>
+          <Label>
             <span style={{ fg: COLOR.text }}>{key}</span>
             {` ${does}  `}
           </Label>

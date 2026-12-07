@@ -69,7 +69,15 @@ async function rexConfig(run: Run, ...args: string[]) {
  */
 export const reloadConfig = (run: Run) => rexConfig(run, "reload");
 
-const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+// What the file at path holds, or null when there's none. Throws a Failure that names path when
+// it can't be read, as when it's a folder.
+function read(path: string) {
+  try {
+    return existsSync(path) ? readFileSync(path, "utf8") : null;
+  } catch (e) {
+    throw new Failure(`${path} can't be read (${errorCode(e)}).`);
+  }
+}
 
 const cantChange = (path: string, e: unknown) =>
   new Failure(`${path} can't be changed (${errorCode(e)}).`);
@@ -120,8 +128,10 @@ function foldersMade(folder: string, first: string | undefined) {
 // Writes the whole file at once where it can: the text goes to a new file beside it, which then
 // takes its place, so another list reading it at the same moment reads all of the old text or
 // all of the new. Where a new file would break something, as canReplace says, the text goes
-// into the file itself. A link is followed, so it stays a link, and the file keeps its
-// permissions. A file that can't be written to, such as a read-only one, is left as it is.
+// into the file itself, so a list reading it at that instant can see part of it: a new file
+// would break a hard link, and fail in a folder the list can't write to. A link is followed, so
+// it stays a link, and the file keeps its permissions. A file that can't be written to, such as
+// a read-only one, is left as it is.
 // Returns the folders it made for the file, deepest first, so that putting it back can take
 // them away too. Throws a Failure that names path when the file can't be written.
 function save(path: string, text: string | Uint8Array) {
@@ -172,6 +182,7 @@ const addonPath = (init: string, { name }: Mod) => join(dirname(init), `${name}.
  * @param mod the mod.
  * @returns whether init.lua loads it, or null when Rex doesn't say where its config is, so the
  * mod can't be added.
+ * @throws Failure, naming init.lua, when it can't be read.
  */
 export async function loadsMod(run: Run, mod: Mod): Promise<boolean | null> {
   const init = await configPath(run);
@@ -222,13 +233,14 @@ function putBack(path: string, { text, made }: Before, why: unknown) {
 }
 
 // Has Rex reload its config with the file as it now is. When Rex can't, the file goes back to
-// what it held, and Rex reloads that, if it can.
+// what it held, and Rex reloads that, if it can. Whatever comes of that reload, even no answer
+// in time, the reason given is why the first one failed.
 async function reloadOrPutBack(run: Run, path: string, before: Before) {
   try {
     await reloadConfig(run);
   } catch (e) {
     putBack(path, before, e);
-    await run(["rex", "config", "reload"]);
+    await run(["rex", "config", "reload"]).catch(() => null);
     throw e;
   }
 }
@@ -287,18 +299,25 @@ export async function readAddon(run: Run, mod: Mod): Promise<string | null> {
   return read(addonPath(init, mod));
 }
 
+// source: the file and line, such as github-prs.lua:12, when Rex knows them.
 const Checked = z.object({
-  diagnostics: z.array(z.object({ severity: z.string(), message: z.string() })),
+  diagnostics: z.array(
+    z.object({ severity: z.string(), source: z.string().optional(), message: z.string() }),
+  ),
 });
 
-// Why Rex can't load the file, or null when it can. Rex writes the error in its report, and on
-// stderr says only that there was one. An error in the report counts whatever the exit code,
-// and so does an exit code other than 0 with none, as when rex is killed.
+// Why Rex can't load the file, or null when it can. Rex writes the error in its report, with
+// where it is when it knows, and on stderr says only that there was one. An error in the report
+// counts whatever the exit code, and so does an exit code other than 0 with none, as when rex is
+// killed.
 async function loadError(run: Run, path: string) {
   const { code, stdout, stderr } = await run(["rex", "config", "check", "--json", path]);
   const errors = readJson(Checked, stdout)?.diagnostics ?? [];
-  const reported = errors.find(({ severity }) => severity === "error")?.message;
-  if (reported) return `Rex: ${reported.replace(/\s+/g, " ")}`;
+  const reported = errors.find(({ severity }) => severity === "error");
+  if (reported) {
+    const where = reported.source ? `${reported.source}: ` : "";
+    return `Rex: ${`${where}${reported.message}`.replace(/\s+/g, " ")}`;
+  }
   if (code === 0) return null;
   const said = firstLine(stderr);
   return said ? `Rex: ${said}` : `Rex exited with code ${code} and didn't say why.`;
