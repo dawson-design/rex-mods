@@ -209,8 +209,8 @@ function refresher(context: Context) {
   }
 
   // One load at a time, so an older answer can't replace a newer one. A refresh asked for during
-  // a load runs once it ends, as after signing in, when the load under way may have asked gh
-  // before it had the new sign-in.
+  // a load, or as the tabs are read after it, runs once they end, as after signing in, when the
+  // load under way may have asked gh before it had the new sign-in.
   let again = false;
   return async () => {
     again = true;
@@ -225,8 +225,8 @@ function refresher(context: Context) {
       } catch (e) {
         failed(e);
       }
+      await updateTabs();
     }
-    await updateTabs();
     set({ refreshing: false });
     const canOffer = addon && state.offer === "later" && state.feed.kind === "ready";
     if (canOffer) set({ offer: (await addon.isAdded()) ? "answered" : "asking" });
