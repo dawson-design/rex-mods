@@ -89,7 +89,7 @@ let rex: {
   refuses?: boolean;
   error?: string; // the lines of Rex's report on a config it can't reload
   reloadsAnswered?: number; // how many more reloads Rex answers before it stops answering in time
-  checkError?: string; // what Rex says about a file it can't load
+  checkError?: string; // what Rex says about a file it can't load, after "error " in its report
   checkHeld?: PromiseWithResolvers<void>; // holds Rex's answer about a file it's asked to check
   configHeld?: PromiseWithResolvers<void>; // holds Rex's next answer about where its config is
   checking?: () => void; // what else happens while Rex checks a file
@@ -140,9 +140,15 @@ const run: Run = async (argv) => {
     rex.checking?.();
     if (rex.checked) return rex.checked;
   }
-  // As Rex does, the error is in the report, and stderr only says there was one.
+  // As Rex does, the error is in the report, and stderr only says there was one. The report
+  // gives the file and line apart from the message.
   if (command.startsWith("rex config check --json /") && rex.checkError) {
-    const diagnostics = [{ severity: "error", message: rex.checkError }];
+    const [, source, message] = /^(\S+:\d+): (.*)$/s.exec(rex.checkError) ?? [];
+    const diagnostics = [
+      source
+        ? { severity: "error", source, message }
+        : { severity: "error", message: rex.checkError },
+    ];
     const stderr = "Error: the configuration has errors\n";
     return { code: 1, stdout: JSON.stringify({ path: argv.at(-1), diagnostics }), stderr };
   }
@@ -1460,6 +1466,22 @@ describe("the list's file in Rex's config", () => {
     expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
     expect(lstatSync(addonLua()).isSymbolicLink()).toBe(true);
     expect(existsSync(inHome("dotfiles"))).toBe(false);
+  });
+
+  it("says where in the new one Rex found the error, as Rex's report gives it", async () => {
+    asAdded(OLD);
+    const diagnostics = [
+      { severity: "warning", source: "github-prs.lua:3", message: "rex.set: unknown setting" },
+      { severity: "error", source: "github-prs.lua:12", message: `unknown key "zz"` },
+    ];
+    rex.checked = {
+      code: 1,
+      stdout: JSON.stringify({ path: addonLua(), diagnostics }),
+      stderr: "Error: the configuration has errors\n",
+    };
+    await reopen({ addable: true });
+    expect(await frame()).toContain(`wasn't updated. Rex: github-prs.lua:12: unknown key "zz"`);
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
   });
 
   it("says what Rex exited with when it says nothing about why it can't load the new one", async () => {

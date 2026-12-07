@@ -299,18 +299,25 @@ export async function readAddon(run: Run, mod: Mod): Promise<string | null> {
   return read(addonPath(init, mod));
 }
 
+// source: the file and line, such as github-prs.lua:12, when Rex knows them.
 const Checked = z.object({
-  diagnostics: z.array(z.object({ severity: z.string(), message: z.string() })),
+  diagnostics: z.array(
+    z.object({ severity: z.string(), source: z.string().optional(), message: z.string() }),
+  ),
 });
 
-// Why Rex can't load the file, or null when it can. Rex writes the error in its report, and on
-// stderr says only that there was one. An error in the report counts whatever the exit code,
-// and so does an exit code other than 0 with none, as when rex is killed.
+// Why Rex can't load the file, or null when it can. Rex writes the error in its report, with
+// where it is when it knows, and on stderr says only that there was one. An error in the report
+// counts whatever the exit code, and so does an exit code other than 0 with none, as when rex is
+// killed.
 async function loadError(run: Run, path: string) {
   const { code, stdout, stderr } = await run(["rex", "config", "check", "--json", path]);
   const errors = readJson(Checked, stdout)?.diagnostics ?? [];
-  const reported = errors.find(({ severity }) => severity === "error")?.message;
-  if (reported) return `Rex: ${reported.replace(/\s+/g, " ")}`;
+  const reported = errors.find(({ severity }) => severity === "error");
+  if (reported) {
+    const where = reported.source ? `${reported.source}: ` : "";
+    return `Rex: ${`${where}${reported.message}`.replace(/\s+/g, " ")}`;
+  }
   if (code === 0) return null;
   const said = firstLine(stderr);
   return said ? `Rex: ${said}` : `Rex exited with code ${code} and didn't say why.`;
