@@ -9,6 +9,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -16,7 +17,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { errorCode, explain, Failure, firstLine, type Run, readJson } from "../program.ts";
 import { rexWith } from "./command.ts";
@@ -39,10 +40,19 @@ const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : 
 const cantChange = (path: string, e: unknown) =>
   new Failure(`${path} can't be changed (${errorCode(e)}).`);
 
-// The file that writing to path changes: the one a link leads to, or path itself.
-const fileAt = (path: string) => (existsSync(path) ? realpathSync(path) : path);
-
 const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink();
+
+// The file that writing to path changes: the one a link leads to, or path itself. A link to a
+// file not made yet is followed, through any other links, to where that file will be, so its
+// folder can be made first. Stops after 40 links, as Linux does, so a loop of links ends.
+function fileAt(path: string) {
+  let file = path;
+  for (let links = 0; links < 40 && !existsSync(file) && isLink(file); links++) {
+    // A relative link starts from the folder the link is really in, as the system reads it.
+    file = resolve(realpathSync(dirname(file)), readlinkSync(file));
+  }
+  return existsSync(file) ? realpathSync(file) : file;
+}
 
 const canWrite = (path: string) => {
   try {
@@ -55,8 +65,10 @@ const canWrite = (path: string) => {
 
 // Whether a new file can take the place of target, the file path leads to, without breaking
 // what the person set up: its folder can be written to, the file has no other name (a hard
-// link) that would keep the old text, and path isn't a link to a file not made yet, which the
-// new file would replace. stats: target's, or null when there's no file there.
+// link) that would keep the old text, and path isn't a link to a file not made yet. There's no
+// old text there for another list to read, so writing into target does as well, and it can't
+// take the link's place even where fileAt stopped at a link. stats: target's, or null when
+// there's no file there.
 const canReplace = (path: string, target: string, stats: Stats | null) =>
   canWrite(dirname(target)) && (stats ? stats.nlink === 1 : !isLink(path));
 

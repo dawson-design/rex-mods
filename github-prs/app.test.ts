@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
 import type { Run } from "../shared/program.ts";
 import type { Follow } from "../shared/rex/command.ts";
@@ -1239,6 +1239,23 @@ describe("adding the list to Rex", () => {
     expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
     expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n`);
   });
+
+  it.each([
+    ["by its full path", (mine: string) => mine],
+    ["from its own folder", (mine: string) => relative(dirname(rex.init), mine)],
+  ])(
+    "keeps an init.lua that links to a file in a folder not made yet a link, and makes both: %s",
+    async (_how, linkTo) => {
+      const mine = inHome("dotfiles/rex/init.lua");
+      mkdirSync(dirname(rex.init), { recursive: true });
+      symlinkSync(linkTo(mine), rex.init);
+      await reopen({ addable: true });
+      await click("Add y");
+      expect(await frame()).toContain("Added.");
+      expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
+      expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n`);
+    },
+  );
 
   it("leaves an init.lua that links to a file not made yet a link when Rex can't load the change", async () => {
     const mine = linkToNothing();
