@@ -30,6 +30,7 @@ import { Instant } from "./pulls/pull.ts";
 import type { Report } from "./rex/news.ts";
 import ADDON from "./rex/rex-prs.lua" with { type: "text" };
 import { settingsFile } from "./settings.ts";
+import SKILL from "./skill/SKILL.md" with { type: "text" };
 import { start } from "./start.tsx";
 
 const HOST = "ghe.example.com";
@@ -97,7 +98,8 @@ let rex: {
   checked?: { code: number; stdout: string; stderr: string }; // Rex's whole answer about a file
   signInError?: string; // what Rex says when it can't open the tab for signing in
   waitError?: string; // what Rex says when it can't wait for that tab to close
-  claude?: string;
+  claude?: string; // what the agent in a tab says it's doing
+  app?: string; // the name it says it under, claude-code when left out
   signInTab?: PromiseWithResolvers<void>;
   old?: boolean; // Rex is from before it could start Claude this way, or open links
   noOpen?: boolean; // the computer has no open command of its own, as on Linux
@@ -199,7 +201,7 @@ const run: Run = async (argv) => {
   if (command.endsWith("program_status"))
     return ok(
       JSON.stringify({
-        records: rex.claude ? [{ state: rex.claude, effective_app: "claude-code" }] : [],
+        records: rex.claude ? [{ state: rex.claude, effective_app: rex.app ?? "claude-code" }] : [],
       }),
     );
   if (command.startsWith("rex window ls") && rex.cantListTabs)
@@ -231,7 +233,9 @@ const inHome = (path: string) => join(folder, path);
 const marksPath = (host: string) => inHome(`.local/state/rex-prs/${host}.json`);
 
 // given: what the list runs programs with, the pretend ones unless a test wraps them.
-async function open({ addable = false, given = run }: { addable?: boolean; given?: Run } = {}) {
+type OpenOptions = { addable?: boolean; given?: Run; which?: (program: string) => string | null };
+const onPath = (program: string) => `/bin/${program}`;
+async function open({ addable = false, given = run, which = onPath }: OpenOptions = {}) {
   screen = await createTestRenderer({ width: 124, height: 30 });
   const file = settingsFile(inHome(".config/rex-prs/settings.json"), folder);
   const loaded = file.load();
@@ -245,7 +249,8 @@ async function open({ addable = false, given = run }: { addable?: boolean; given
     saveHost: file.saveHost,
     checkouts: file.checkouts,
     home: folder,
-    claude: "/bin/claude",
+    agent: file.agent,
+    which,
     addable,
     run: given,
     follow,
@@ -549,8 +554,9 @@ describe("Claude", () => {
       "--",
       "/bin/claude",
     ]);
-    expect(call).toHaveLength(12);
-    expect(call[11]).toContain("> Retry $(touch /tmp/owned) webhooks");
+    expect(call).toHaveLength(13);
+    expect(call[11]).toBe("--"); // so the prompt is read as the prompt, whatever it starts with
+    expect(call[12]).toContain("> Retry $(touch /tmp/owned) webhooks");
     expect(await frame()).toContain("● api #12"); // reviewing doesn't mark it seen
   });
 
@@ -787,6 +793,103 @@ describe("Claude", () => {
     await press("c");
     expect(await frame()).toContain("Claude is already starting on this PR.");
     github.branches.resolve();
+  });
+});
+
+describe("another agent", () => {
+  const choose = (agent: unknown) =>
+    write(inHome(".config/rex-prs/settings.json"), JSON.stringify({ checkouts: ["/src"], agent }));
+  const step = async (state: string) => {
+    rex.claude = state;
+    emit({
+      type: "block_event",
+      payload: {
+        block_id: "block:7",
+        name: "program_status_changed",
+        payload: { id: "", record: { state } },
+      },
+    });
+    return frame();
+  };
+
+  it("starts in Claude's place once the settings choose it, without a restart", async () => {
+    choose("codex");
+    await click("Refresh");
+    expect(await frame()).toContain("c Codex");
+    await point("api #12");
+    await click("Review  ");
+    await frame();
+    const call = rexCall("new") ?? [];
+    expect(call.slice(9, 11)).toEqual(["--", "/bin/codex"]);
+    expect(call).toHaveLength(12);
+    expect(call[11]).toContain("Retry webhooks");
+  });
+
+  it("is started as a command the settings give in full, with the prompt last", async () => {
+    choose(["my-agent", "--fast"]);
+    await click("Refresh");
+    await point("api #12");
+    await click("Review  ");
+    await frame();
+    const call = rexCall("new") ?? [];
+    expect(call.slice(10, 12)).toEqual(["/bin/my-agent", "--fast"]);
+    expect(call).toHaveLength(13);
+  });
+
+  it("is named when it isn't installed", async () => {
+    choose("gemini");
+    await click("Refresh");
+    await reopen({ which: (program: string) => (program === "gemini" ? null : `/bin/${program}`) });
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain("gemini is not on PATH.");
+    expect(rexCall("new")).toBeUndefined();
+  });
+
+  it("names itself in what it says it's doing, when it reports that", async () => {
+    tabs = [reviewTab];
+    rex.app = "codex";
+    emit({ type: "session_view_changed", payload: {} });
+    expect(await step("working")).toContain("Codex's working");
+    expect(await step("done")).toContain("Codex's done");
+  });
+
+  it("isn't taken for another program in its tab that reports a status of its own", async () => {
+    tabs = [reviewTab];
+    rex.app = "make";
+    emit({ type: "session_view_changed", payload: {} });
+    const screen = await step("working");
+    expect(screen).not.toContain("working");
+    expect(screen).toContain("Resume");
+  });
+
+  it("says why when the settings name no agent it knows", async () => {
+    choose("hal");
+    await point("api #12");
+    await click("Review  ");
+    expect((await frame()).replace(/\s+/g, " ")).toContain(`"agent" must be one of claude, codex`);
+  });
+});
+
+describe("the rex-prs skill", () => {
+  const SKILLS = [".claude/skills/rex-prs/SKILL.md", ".agents/skills/rex-prs/SKILL.md"];
+
+  it("is written where agents look for skills, by the installed program", async () => {
+    await reopen({ addable: true });
+    for (const skill of SKILLS) expect(readFileSync(inHome(skill), "utf8")).toBe(SKILL);
+  });
+
+  it("isn't written by a list run from its source", async () => {
+    await reopen();
+    for (const skill of SKILLS) expect(existsSync(inHome(skill))).toBe(false);
+  });
+
+  it("says when it can't be written, and the list still works", async () => {
+    write(inHome(".claude"), ""); // a file where the skills' folder goes
+    await reopen({ addable: true });
+    const screen = await frame();
+    expect(screen).toContain("The rex-prs skill couldn't be written");
+    expect(screen).toContain("Retry webhooks");
   });
 });
 

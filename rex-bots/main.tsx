@@ -11,7 +11,7 @@ import { followEvents } from "./watch.ts";
 const computer = {
   run: runProgram,
   home: homedir(),
-  claude: Bun.which("claude"),
+  which: Bun.which,
   now: () => new Date(),
 };
 

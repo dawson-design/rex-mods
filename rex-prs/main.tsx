@@ -37,7 +37,8 @@ await start({
   saveHost: file.saveHost,
   checkouts: file.checkouts,
   home,
-  claude: Bun.which("claude"),
+  agent: file.agent,
+  which: Bun.which,
   addable: inRex && basename(process.execPath) === "rex-prs", // not when run as `bun main.tsx`
   report: (status) => renderer.setProgramStatus(status),
 });

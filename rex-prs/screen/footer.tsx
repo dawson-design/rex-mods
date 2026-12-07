@@ -12,7 +12,8 @@ const MOVING: readonly Key[] = [
 const ACTING: readonly Key[] = [
   ["space", "Seen"],
   ["a", "Ack"],
-  ["c", "Claude"],
+];
+const FINDING: readonly Key[] = [
   ["/", "Search"],
   ["r", "Refresh"],
 ];
@@ -23,7 +24,8 @@ function keysFor(state: ListState, canSwitch: boolean): readonly Key[] {
   const signIn = offersSignIn(state);
   const enter: Key = signIn && inPlaceOfList(state) ? ["enter", "Sign in"] : ["enter", "Open"];
   const l: Key[] = signIn && !inPlaceOfList(state) ? [["l", "Sign in"]] : [];
-  return [...MOVING, enter, ...l, ...ACTING, ...(canSwitch ? [SWITCH_KEY] : [])];
+  const agent: Key = ["c", state.agent];
+  return [...MOVING, enter, ...l, ...ACTING, agent, ...FINDING, ...(canSwitch ? [SWITCH_KEY] : [])];
 }
 
 const clock = (time: Date) =>

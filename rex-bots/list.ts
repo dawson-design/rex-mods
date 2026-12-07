@@ -3,6 +3,7 @@
 import { batch, createSignal } from "solid-js";
 import { explain, giveUpAfter } from "../shared/program.ts";
 import { rexTooOld } from "../shared/rex/command.ts";
+import { askClaude, askForBot } from "./agent.ts";
 import { isRunning, RUNNING } from "./background.ts";
 import {
   type Activity,
@@ -14,7 +15,6 @@ import {
   runBot,
   whyNotStarted,
 } from "./check.ts";
-import { askClaude, askForBot } from "./claude.ts";
 import { addExample, hasSettings, installSkill, makeBotsFolder } from "./files.ts";
 import { type RexBotsAddon, SwapNotDone } from "./rex/config.ts";
 import { oneAtATime } from "./watch.ts";

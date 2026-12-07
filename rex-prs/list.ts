@@ -2,10 +2,10 @@
 
 import { createEffect, createMemo, on, onCleanup } from "solid-js";
 import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
-import type { Tab } from "../shared/claude/tabs.ts";
+import type { Tab } from "../shared/agents/tabs.ts";
 import { explain } from "../shared/program.ts";
 import type { Addon } from "../shared/rex/addon.ts";
-import { claudeAction, tabName, whyNot } from "./claude/tab.ts";
+import { agentAction, tabName, whyNot } from "./agent/tab.ts";
 import { type Loaded, REFRESH_MS } from "./pulls/feed.ts";
 import { SignedOut } from "./pulls/github.ts";
 import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.ts";
@@ -20,9 +20,10 @@ export type Services = Readonly<{
   readTabs: () => Promise<readonly Tab[]>;
   watchTabs: (changed: () => void) => () => void;
   openUrl: (url: string) => Promise<unknown>;
-  // Returns to Claude's tab for the PR, or with starts, opens one when there's none. Resolves
+  // Returns to the agent's tab for the PR, or with starts, opens one when there's none. Resolves
   // with whether it did either: without starts, a tab that has closed opens nothing.
-  openClaude: (item: Pull, starts: boolean) => Promise<boolean>;
+  openAgent: (item: Pull, starts: boolean) => Promise<boolean>;
+  agentName: () => string; // the name of the agent the settings choose now
   openSignIn: () => Promise<unknown>; // ends when the tab for signing in to the list's host closes
   marks: MarksFile;
   report: Report;
@@ -31,6 +32,9 @@ export type Services = Readonly<{
   // the old file, which had changes the list didn't make, or null. null when the list can't be
   // added to Rex.
   addon: (Addon & Readonly<{ update: () => Promise<string | null> }>) | null;
+  // Writes the list's skill where agents look for it, or null when this isn't the installed
+  // program. Throws when it can't be written.
+  installSkill: (() => void) | null;
 }>;
 
 // Only this file changes the state.
@@ -46,6 +50,7 @@ type Context = Services &
     clear: (...ending: Lifetime[]) => void; // ends the messages with these lifetimes
     updateTabs: () => Promise<void>;
     updateAddon: () => Promise<void>;
+    writeSkill: () => void;
   }>;
 
 export type List = ReturnType<typeof createList>;
@@ -65,6 +70,7 @@ export function createList(services: Services) {
     signingIn: false,
     messages: [],
     offer: "later",
+    agent: services.agentName(),
   });
   const say: Context["say"] = (text, bad, lasts) =>
     set("messages", (messages) => [
@@ -83,6 +89,7 @@ export function createList(services: Services) {
     clear,
     updateTabs: tabUpdater(services, set),
     updateAddon: addonUpdater(services, say),
+    writeSkill: skillWriter(services, say),
   };
   const refresh = refresher(context);
   const timer = setInterval(refresh, REFRESH_MS);
@@ -161,6 +168,27 @@ function tabUpdater({ readTabs }: Services, set: SetState) {
   };
 }
 
+// Agents need the skill to set the list up, and an upgrade can change it, so the installed
+// program writes it once a list, after its first load, so what it says isn't hidden by what the
+// load says. The list works without it, so a failure is only said.
+function skillWriter({ installSkill }: Services, say: Context["say"]) {
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    try {
+      installSkill?.();
+    } catch (e) {
+      const why = explain(e);
+      say(
+        `The rex-prs skill couldn't be written, so agents may use an older one. ${why}`,
+        true,
+        "seen",
+      );
+    }
+  };
+}
+
 // Once a list, after its first load. Its message lasts until seen, since the list may have
 // started in a tab nobody was looking at.
 function addonUpdater({ addon }: Services, say: Context["say"]) {
@@ -179,7 +207,7 @@ function addonUpdater({ addon }: Services, say: Context["say"]) {
 
 function refresher(context: Context) {
   const { state, set, marks: file, news, say, clear } = context;
-  const { updateTabs, updateAddon, loadFeed, addon } = context;
+  const { updateTabs, updateAddon, writeSkill, loadFeed, addon } = context;
   let closed = false; // a refresh can finish after the list is gone
   onCleanup(() => {
     closed = true;
@@ -248,8 +276,9 @@ function refresher(context: Context) {
       const canOffer = addon && state.offer === "later" && state.feed.kind === "ready";
       if (canOffer && !(await offerUnlessAdded(() => addon.isAdded()))) cantTell = true;
       if (!cantTell) await updateAddon();
+      writeSkill();
     }
-    set({ refreshing: false });
+    set({ refreshing: false, agent: context.agentName() });
   };
 }
 
@@ -294,19 +323,19 @@ function choosing({ state, set, visible }: Context) {
   };
 }
 
-function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) {
+function opening({ state, set, say, updateTabs, openUrl, openAgent }: Context) {
   // Only one PR is set up at a time, but an open tab can always be returned to. A tab that has
   // closed since the list looked is started again only once the list has looked again and
   // checked the PR, as for any start.
-  async function claude(item: Pull): Promise<void> {
-    const action = claudeAction(item, state.tabs, state.preparing);
-    const refused = whyNot(action);
+  async function agent(item: Pull): Promise<void> {
+    const action = agentAction(item, state.tabs, state.preparing);
+    const refused = whyNot(action, state.agent);
     if (refused) return say(refused, false, "pick");
     const starts = action === "start";
     if (starts) set({ preparing: item.id });
     let closed = false;
     try {
-      closed = !(await openClaude(item, starts));
+      closed = !(await openAgent(item, starts));
     } catch (e) {
       const could = starts ? "Could not start" : "Could not go back to";
       say(`${could} "${tabName(item)}": ${explain(e)}`, true, "seen");
@@ -314,7 +343,7 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
     if (starts) set({ preparing: null });
     await updateTabs();
     if (!closed) return;
-    if (claudeAction(item, state.tabs, state.preparing) === "start") return claude(item);
+    if (agentAction(item, state.tabs, state.preparing) === "start") return agent(item);
     say(`Could not go back to "${tabName(item)}": Its tab has closed.`, true, "seen");
   }
 
@@ -326,7 +355,7 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
         say(explain(e), true, "seen");
       }
     },
-    claude,
+    agent,
   };
 }
 

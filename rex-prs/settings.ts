@@ -1,9 +1,11 @@
 // The list's settings, from ~/.config/rex-prs/settings.json:
-//   { "host": "ghe.example.com", "checkouts": ["~/src"] }
+//   { "host": "ghe.example.com", "checkouts": ["~/src"], "agent": "codex" }
+// The agent's names are in shared/agents/agents.ts.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
+import { type Agent, AgentSetting } from "../shared/agents/agents.ts";
 import { Failure } from "../shared/program.ts";
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
@@ -12,7 +14,8 @@ const HOST_ERROR = `"host" must be a host name, such as github.com or ghe.exampl
 const CHECKOUTS_ERROR = `"checkouts" must be a list of folders that start with / or ~/.`;
 
 // host: the GitHub host to list, null when it hasn't been chosen. checkouts: the folders that
-// hold each repo's clone, at <folder>/<repo name>.
+// hold each repo's clone, at <folder>/<repo name>. agent: the agent that works on PRs, Claude
+// unless the settings choose another.
 const Settings = z.object(
   {
     host: z
@@ -25,6 +28,7 @@ const Settings = z.object(
     checkouts: z
       .array(z.string(CHECKOUTS_ERROR).regex(/^~?\//, CHECKOUTS_ERROR), CHECKOUTS_ERROR)
       .default([]),
+    agent: AgentSetting,
   },
   "The settings must be an object.",
 );
@@ -56,6 +60,12 @@ export function settingsFile(path: string, home: string) {
       const loaded = load();
       if (!loaded.ok) throw new Failure(`${path} is not valid: ${loaded.error}`);
       return loaded.settings.checkouts;
+    },
+    // Read each time too, so an agent chosen while the list is open is the one that starts.
+    agent(): Agent {
+      const loaded = load();
+      if (!loaded.ok) throw new Failure(`${path} is not valid: ${loaded.error}`);
+      return loaded.settings.agent;
     },
     saveHost(host: string) {
       const settings = { ...z.record(z.string(), z.unknown()).parse(read()), host };

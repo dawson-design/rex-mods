@@ -4,7 +4,7 @@ import { For } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label, Link, useHover } from "../../shared/screen/parts.tsx";
 import type { Theme } from "../../shared/screen/theme.ts";
-import { actionLabel, claudeAction, claudeBadge } from "../claude/tab.ts";
+import { actionLabel, agentAction, agentBadge } from "../agent/tab.ts";
 import type { List } from "../list.ts";
 import { ago, type Badge, badges, byDependabot } from "../pulls/list.ts";
 import { isNew } from "../pulls/marks.ts";
@@ -16,7 +16,7 @@ const TONE: Readonly<Record<Badge["tone"], keyof Theme>> = {
   warn: "warn",
   good: "good",
   quiet: "muted",
-  claude: "accent",
+  agent: "accent",
 };
 
 // Wide enough for the buttons, which take the time's place. The badges beside it stay put.
@@ -56,12 +56,12 @@ type LineProps = RowProps & { current: boolean };
 const fresh = (props: RowProps) => isNew(props.item, props.list.state.marks);
 const ink = (props: RowProps) => (fresh(props) ? COLOR.text : COLOR.seen);
 const action = ({ item, list }: RowProps) =>
-  claudeAction(item, list.state.tabs, list.state.preparing);
+  agentAction(item, list.state.tabs, list.state.preparing);
 
 function NameLine(props: LineProps) {
   const name = () => `${shortRepo(props.item.repo)} #${props.item.number}`;
-  const claude = () => claudeBadge(props.item, props.list.state.tabs, action(props), props.current);
-  const shown = () => [...badges(props.item), ...[claude() ?? []].flat()];
+  const agent = () => agentBadge(props.item, props.list.state.tabs, action(props), props.current);
+  const shown = () => [...badges(props.item), ...[agent() ?? []].flat()];
   return (
     <Across justifyContent="space-between" gap={2} height={1}>
       <Across flexShrink={1} flexGrow={1}>
@@ -121,16 +121,16 @@ function TitleLine(props: LineProps) {
 }
 
 function Buttons(props: LineProps) {
-  const claude = () => action(props);
-  const busy = () => claude() === "starting" || claude() === "waiting";
+  const agent = () => action(props);
+  const busy = () => agent() === "starting" || agent() === "waiting";
   return (
     <Across position="absolute" top={0} right={2} gap={1} visible={props.current}>
       <Button text="Ack" look="strong" press={() => props.list.ack(props.item)} />
       <Button
-        text={actionLabel(props.item, claude() ?? "start")}
+        text={actionLabel(props.item, agent() ?? "start")}
         look={busy() ? "waiting" : "strong"}
-        visible={claude() !== null}
-        press={() => props.list.claude(props.item)}
+        visible={agent() !== null}
+        press={() => props.list.agent(props.item)}
       />
     </Across>
   );

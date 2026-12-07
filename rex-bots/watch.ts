@@ -4,11 +4,11 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import { watchTabs } from "../shared/claude/tabs.ts";
+import { watchTabs } from "../shared/agents/tabs.ts";
 import { giveUpAfter, type Run, readJson } from "../shared/program.ts";
+import { findBotsSession } from "./agent.ts";
 import type { Sleep } from "./background.ts";
 import { REX_ANSWER_MS } from "./check.ts";
-import { findBotsSession } from "./claude.ts";
 
 // Passes on lines until the function it returns is called. ended: called once if the lines stop
 // by themselves, as when rex ends or isn't there.
