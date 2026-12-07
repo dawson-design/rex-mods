@@ -61,7 +61,7 @@ rex-bots --help          # print how to use rex-bots
 rex-bots --version       # print its version
 ```
 
-`rex-bots list` leaves out a bot whose file has a mistake. When a bot doesn't start, `rex-bots run` prints why and exits with 1. With WHAT, `rex-bots new` tells Claude what the bot should do. Rex runs `rex-bots background` itself, to start bots without the list.
+`rex-bots list` leaves out a bot whose file has a mistake. When a bot doesn't start, `rex-bots run` prints why and exits with 1. With WHAT, `rex-bots new` tells Claude what the bot should do. When it can't write the skill first, it still opens Claude, then prints why on stderr and exits with 0. The palette's **New Bot…** doesn't show that, but the list says why when it next starts. Rex runs `rex-bots background` itself, to start bots without the list.
 
 ## When a bot runs
 

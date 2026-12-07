@@ -2898,6 +2898,23 @@ describe("rex-bots new", () => {
     expect(asked()?.slice(3, 6)).toEqual(["New bot", "--cwd", inHome(".config/rex-bots")]);
   });
 
+  // The palette shows nothing once Claude opens, so a person in a terminal is told on stderr.
+  it("says why the skill couldn't be written once Claude is open, and still exits 0", async () => {
+    writeFileSync(inHome(".agents"), "");
+    calls = [];
+    const computer = { run, home, claude: "/bin/claude", now: () => now };
+    const said: { text: string; claudeOpen: boolean }[] = [];
+    const warn = (text: string) => said.push({ text, claudeOpen: asked() !== undefined });
+    expect(await carryOut(computer, { kind: "new", what: null }, true, warn)).toEqual({
+      text: "",
+      code: 0,
+    });
+    expect(said).toEqual([
+      { text: expect.stringContaining("the rex-bots skill couldn't be written"), claudeOpen: true },
+    ]);
+    expect(said[0]?.text).toContain("ENOTDIR");
+  });
+
   // As the palette's New Bot… passes what you type.
   it("takes words that start with a dash as what the bot should do", async () => {
     calls = [];
