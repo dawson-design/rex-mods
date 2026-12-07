@@ -55,11 +55,12 @@ const LIST_LABEL = "Bots"; // what Rex's palette action looks for
 // don't open it again after you close it. The reason counts as shown once the list is open, so
 // when it can't open, the next failure tries again. It starts the way Rex's config starts this
 // program: no shell, and this PATH to find it. A bot that starts meanwhile could make the Bots
-// session too, so it waits for that, unless it's told to stop.
+// session too, so it waits for that, unless it's told to stop, and only then asks whether the
+// list is running, as it may have opened or closed meanwhile.
 async function openList({ run: given, home }: Computer, reason: string, stop: AbortSignal) {
   const run = giveUpAfter(REX_ANSWER_MS, given);
-  const listed = await running(run, LIST_RUNNING); // and shows the reason
   const open = async () => {
+    const listed = await running(run, LIST_RUNNING); // and shows the reason
     if (!listed) {
       const session = await findBotsSession(run);
       const place = session

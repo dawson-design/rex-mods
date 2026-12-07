@@ -1131,15 +1131,17 @@ describe("a bot that can't start with the list closed", () => {
 
   it("doesn't keep the program waiting to open the list once it's told to stop", async () => {
     const told = Promise.withResolvers<void>();
-    const program = await background({ claude: null, told: told.promise });
-    const found = Promise.withResolvers<void>();
-    rex.finding = found.promise; // the program looks for a list that's running first
+    const program = await background({ told: told.promise });
+    rex.opening = Promise.withResolvers();
     void program.tickAt(at(4, 9));
-    await settle();
-    const other = await anotherStarting(); // and another program starts a bot meanwhile
+    await settle(); // Rex is opening Check GitHub's tab
+    const long = new Date(Date.now() - 3 * 60_000);
+    utimesSync(inHome(".local/state/rex-bots/starting.lock"), long, long);
+    const other = await anotherStarting(); // and another program takes over the lock, as it's old
     try {
-      found.resolve();
-      await settle(); // the program waits for that start to finish
+      rex.error = "no such folder";
+      rex.opening.resolve(); // Check GitHub can't start
+      await settle(); // and the program waits for the other start to finish, to open the list
       told.resolve();
       const stopped = await Promise.race([
         program.ended.then(() => true),
@@ -1151,6 +1153,27 @@ describe("a bot that can't start with the list closed", () => {
       other.kill("SIGKILL");
       await other.exited;
     }
+  });
+
+  it("opens it when you close the list while the program waits for a start to open it", async () => {
+    writeBot("inbox.md", bot("Inbox", "30 9 * * *"));
+    rex.processes = ["rex-bots"]; // the list is open
+    const program = await background();
+    const [first, then] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    rex.opening = first;
+    void program.tickAt(at(4, 9)); // Rex is opening Check GitHub's tab
+    await settle();
+    const asking = command("run", "inbox.md"); // and you start Inbox meanwhile
+    await settle();
+    [rex.opening, rex.error] = [then, "no such folder"];
+    first.resolve(); // Check GitHub can't start
+    await settle(); // and the program waits for Inbox's start, to open the list
+    rex.processes = []; // and you close the list
+    delete rex.error;
+    then.resolve();
+    expect(await asking).toEqual({ text: "", code: 0 });
+    await settle();
+    expect(listOpened()).toHaveLength(1);
   });
 
   it("doesn't make a second Bots session when Rex doesn't say which sessions there are", async () => {
