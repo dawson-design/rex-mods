@@ -29,6 +29,8 @@ export function Button(props: ButtonProps) {
   const style = () => STYLE[props.look ?? "plain"];
   const fill = () => COLOR[hovered() ? style().hover : style().fill];
   const extra = () => (props.extra ? ` ${props.extra}` : "");
+  // Muted text is kept readable on every fill but a strong button's, where it takes the text's.
+  const extraColor = () => (props.look === "strong" ? COLOR.onStrong : COLOR.muted);
   const width = () => props.text.length + extra().length + 4;
   return (
     <box
@@ -43,7 +45,7 @@ export function Button(props: ButtonProps) {
       <Label content={"▄".repeat(width())} fg={fill()} />
       <Label fg={COLOR[style().color]} bg={fill()}>
         {`  ${props.text}`}
-        <span style={{ fg: props.extraColor ?? COLOR.muted }}>{extra()}</span>
+        <span style={{ fg: props.extraColor ?? extraColor() }}>{extra()}</span>
         {"  "}
       </Label>
       <Label content={"▀".repeat(width())} fg={fill()} />

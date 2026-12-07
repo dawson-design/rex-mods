@@ -123,6 +123,19 @@ describe("a theme from the terminal's colors", () => {
     }
   });
 
+  it.each([
+    ["dark", DRACULA],
+    ["light", SOLARIZED_LIGHT],
+    ["poor-contrast", XTERM],
+    ["low-contrast", LOW_CONTRAST],
+    ["silent", null],
+  ] as const)("keeps a strong button's text readable on a %s theme", (_kind, colors) => {
+    const theme = themeFrom(colors, null);
+    const ownText = contrast(theme.text, colors?.defaultBackground ?? "#0d1117");
+    for (const fill of [theme.strong, theme.strongHover])
+      expect(contrast(theme.onStrong, fill)).toBeGreaterThanOrEqual(Math.min(4.5, ownText));
+  });
+
   it("puts text on a strong button in whichever of the text and background reads better", () => {
     for (const colors of [DRACULA, SOLARIZED_LIGHT, XTERM]) {
       const theme = themeFrom(colors, null);

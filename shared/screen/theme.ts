@@ -90,7 +90,7 @@ export function themeFrom(colors: TerminalColors | null, mode: Mode): Theme {
   const readable = (color: string, ratio: number, fills = onRows) =>
     towardContrast(color, text, fills, ratio);
   const accent = readable(base.blue, MARK_CONTRAST, onButtons);
-  const [strong, strongHover] = [mix(bg, accent, 0.35), mix(bg, accent, 0.5)];
+  const { strong, strongHover, onStrong } = strongButton(bg, text, accent);
   return {
     background: "transparent",
     text,
@@ -107,9 +107,29 @@ export function themeFrom(colors: TerminalColors | null, mode: Mode): Theme {
     good: readable(base.green, MARK_CONTRAST),
     strong,
     strongHover,
-    onStrong: bestOf([text, bg], [strong, strongHover]),
+    onStrong,
   };
 }
+
+// A strong button's fills, tints of the accent, and its text, the text or background color,
+// whichever reads better. The fills are tinted less until the text reads as well as text should,
+// or as well as the terminal's own text does on its background, if that's less.
+function strongButton(bg: string, text: string, accent: string) {
+  const target = Math.min(TEXT_CONTRAST, contrast(text, bg));
+  const at = (tint: number) => {
+    // Under the pointer, tinted half as much again: 0.5 for 0.35.
+    const fills = [mix(bg, accent, tint), mix(bg, accent, tint * 1.43)] as const;
+    const on = bestOf([text, bg], fills);
+    return { strong: fills[0], strongHover: fills[1], onStrong: on, worst: worstOn(on, fills) };
+  };
+  const tints = [0.35, 0.3, 0.25, 0.2, 0.15, 0.1, 0.05, 0];
+  const best = tints.map(at).find(({ worst }) => worst >= target) ?? at(0);
+  const { worst: _, ...button } = best;
+  return button;
+}
+
+const worstOn = (color: string, fills: readonly string[]) =>
+  Math.min(...fills.map((fill) => contrast(color, fill)));
 
 // The terminal's colors, each one it doesn't give taken from the neutral ones.
 function baseFrom(colors: TerminalColors | null, neutral: Base): Base {
@@ -189,6 +209,5 @@ function towardContrast(color: string, text: string, fills: readonly string[], r
 
 // Of two colors, the one with more contrast against the fill it contrasts least with.
 function bestOf([a, b]: readonly [string, string], fills: readonly string[]) {
-  const worst = (color: string) => Math.min(...fills.map((fill) => contrast(color, fill)));
-  return worst(a) >= worst(b) ? a : b;
+  return worstOn(a, fills) >= worstOn(b, fills) ? a : b;
 }
