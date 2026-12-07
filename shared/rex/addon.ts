@@ -37,6 +37,38 @@ async function configPath(run: Run) {
   return readJson(Config, stdout)?.path ?? null;
 }
 
+// The first error in what Rex printed about its config, as Rex put it, or null when there's
+// none. Rex prints each problem on a line of its own that starts with how bad it is, such as
+// `error init.lua:4: unexpected symbol` or `error: ...`.
+const firstError = (report: string) =>
+  report.split("\n").find((line) => /^error[ :]/.test(line)) ?? null;
+
+// Runs `rex config` with args, as rexWith does. When Rex finds errors in the config, the Failure
+// gives the first, as Rex's stderr says only that there were some.
+async function rexConfig(run: Run, ...args: string[]) {
+  let report: string | null = null; // what this command printed, not any later one rexWith runs
+  const keepingReport: Run = async (argv, options) => {
+    const result = await run(argv, options);
+    report ??= result.stdout;
+    return result;
+  };
+  try {
+    return await rexWith(keepingReport)("config", ...args);
+  } catch (e) {
+    const error = firstError(report ?? "");
+    throw error === null ? e : new Failure(`Rex: ${error}`);
+  }
+}
+
+/**
+ * Has Rex's server read its config again, as `rex config reload` does.
+ * @param run runs rex.
+ * @returns what Rex printed.
+ * @throws Failure, saying why Rex couldn't: the first error Rex found in the config, in Rex's
+ * words, since its stderr says only that there were errors, or what rexWith says otherwise.
+ */
+export const reloadConfig = (run: Run) => rexConfig(run, "reload");
+
 const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 
 const cantChange = (path: string, e: unknown) =>
@@ -194,7 +226,7 @@ function putBack(path: string, { text, made }: Before, why: unknown) {
 // what it held, and Rex reloads that, if it can.
 async function reloadOrPutBack(run: Run, path: string, before: Before) {
   try {
-    await rexWith(run)("config", "reload");
+    await reloadConfig(run);
   } catch (e) {
     putBack(path, before, e);
     await run(["rex", "config", "reload"]);

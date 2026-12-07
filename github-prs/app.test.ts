@@ -87,7 +87,7 @@ let github: {
 let rex: {
   init: string;
   refuses?: boolean;
-  error?: string;
+  error?: string; // the lines of Rex's report on a config it can't reload
   checkError?: string; // what Rex says about a file it can't load
   checkHeld?: PromiseWithResolvers<void>; // holds Rex's answer about a file it's asked to check
   configHeld?: PromiseWithResolvers<void>; // holds Rex's next answer about where its config is
@@ -167,8 +167,11 @@ const run: Run = async (argv) => {
     return { code: 1, stdout: "", stderr: `Error: unknown flag: ${rex.unknownFlag}\n` };
   if (command.startsWith("rex open") && rex.refuses)
     return { code: 1, stdout: "", stderr: "Rex.app is not accepting actions." };
-  if (command.startsWith("rex config reload") && rex.error)
-    return { code: 1, stdout: "", stderr: rex.error };
+  // As Rex does, the errors are in the report, and stderr only says there were some.
+  if (command.startsWith("rex config reload") && rex.error) {
+    const stderr = "Error: the configuration has errors\n";
+    return { code: 1, stdout: `generation: 2\n${rex.error}\n`, stderr };
+  }
   if (command.startsWith("rex window new Sign in") && rex.signInError)
     return { code: 1, stdout: "", stderr: rex.signInError };
   if (command.startsWith("rex window new Sign in"))
@@ -1447,6 +1450,21 @@ describe("the list's file in Rex's config", () => {
     await reopen({ addable: true });
     await frame();
     expect(readFileSync(addonLua(), "utf8")).toBe(ADDON);
+  });
+
+  it("says why Rex can't reload with the new one, from Rex's report, past any warning", async () => {
+    asAdded(OLD);
+    rex.error = [
+      `warning init.lua:3: rex.set: this version of Rex does not know the setting "x", so this line has no effect`,
+      `error github-prs.lua:64: action "github_prs" is already defined`,
+    ].join("\n");
+    await reopen({ addable: true });
+    const shown = flat(await frame());
+    expect(shown).toContain(
+      flat(`wasn't updated. Rex: error github-prs.lua:64: action "github_prs" is already defined`),
+    );
+    expect(shown).not.toContain(flat("the configuration has errors"));
+    expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
   });
 
   it("says it wasn't updated until you've seen that, whatever refreshes come", async () => {
