@@ -1041,6 +1041,30 @@ describe("a bot that keeps one tab", () => {
     },
   );
 
+  it("counts a run whose prompt Rex didn't answer about in time, so it isn't sent twice", async () => {
+    rex.tabs = { "Check GitHub": "done" };
+    ownTabs("github.md", "Check GitHub");
+    [rex.stuck, rex.hangs] = [Promise.withResolvers(), "rex send"];
+    void checkAt(at(4, 9));
+    await settle(); // Rex is asked to send it
+    rex.stuck.resolve(); // the time a rex call has is up
+    await settle();
+    expect(runs()["github.md"].lastRun).toBe(at(4, 9).toISOString());
+    delete rex.hangs;
+    await checkAt(at(4, 9, 30));
+    expect(sent).toEqual([]);
+  });
+
+  it("says why rex-bots run waits while its tab is in use", async () => {
+    rex.tabs = { "Check GitHub": "working" };
+    ownTabs("github.md", "Check GitHub");
+    expect(await command("run", "github.md")).toEqual({
+      text: "Check GitHub's tab is still in use, so it runs when Claude there finishes.",
+      code: 1,
+    });
+    expect(sent).toEqual([]);
+  });
+
   it("says why Run now waits while its tab is in use", async () => {
     rex.tabs = { "Check GitHub": "working" };
     ownTabs("github.md", "Check GitHub");

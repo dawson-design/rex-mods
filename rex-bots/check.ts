@@ -377,9 +377,13 @@ type Where = Readonly<{
 
 // Starts the run, in the bot's own tab or a new one. Gives the ID of the tab it runs in, or null
 // when Rex doesn't say.
+// A prompt sent to a tab that Rex didn't answer about in time may still arrive. It counts as sent,
+// as nothing could find out later whether it did, and sending it again would run it twice.
 async function startRun(computer: Computer, bot: Bot, { session, asked, reuse }: Where) {
   if (!session || !reuse) return startBot(computer, bot, session, asked);
-  await continueBot(computer, bot, { session, block: reuse.block }, asked);
+  await continueBot(computer, bot, { session, block: reuse.block }, asked).catch((e) => {
+    if (!(e instanceof NoAnswer)) throw e;
+  });
   return reuse.id;
 }
 
