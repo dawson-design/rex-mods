@@ -992,6 +992,12 @@ describe("a program rex-bots runs", () => {
     expect(result.code).toBe(TIMED_OUT);
     expect(performance.now() - begun).toBeLessThan(2000);
   });
+
+  // As when a program it started holds on to its output.
+  it("isn't said to have run out of time when it ended in time, though its output came after", async () => {
+    const result = await runProgram(["/bin/sh", "-c", "sleep 0.5 & exit 3"], { timeoutMs: 100 });
+    expect(result.code).toBe(3);
+  });
 });
 
 describe("the list and the background program checking at once", () => {
