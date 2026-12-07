@@ -15,7 +15,6 @@ import type { Services } from "./list.ts";
 import { loadFeed } from "./pulls/github.ts";
 import { marksFile } from "./pulls/marks.ts";
 import { type Report, tabStatus } from "./rex/news.ts";
-import { movedMessage, renamer } from "./rex/rename.ts";
 import ADDON from "./rex/rex-prs.lua" with { type: "text" };
 import { ListPage } from "./screen/list.tsx";
 import { Question } from "./screen/question.tsx";
@@ -38,32 +37,16 @@ const MOD = { name: "rex-prs", label: "GitHub PRs", lua: ADDON };
 
 // rex-prs.lua as each released version wrote it, which holds no changes of the person's to
 // keep. Once a release ships a rex-prs.lua that isn't here, add a copy of it, byte for byte,
-// as rex/rex-prs-<version>.lua. Up to 1.0.0, the list was github-prs, as rex/rename.ts says.
+// as rex/rex-prs-<version>.lua.
 const SHIPPED: readonly string[] = [];
 
-// Moves what github-prs added to Rex's config over to rex-prs, then brings rex-prs.lua up to
-// date, after saving a copy when it has changes the list didn't make. Resolves with what to tell
-// the person, or null.
-async function updateMod(run: Run, rename: ReturnType<typeof renamer>) {
-  const renamed = await rename();
-  if (renamed.kind === "failed") throw renamed.error;
+// Brings rex-prs.lua up to date, after saving a copy when it has changes the list didn't make.
+// Resolves with what to tell the person about it, or null.
+async function updateMod(run: Run) {
   const kept = await keepChanges(run, MOD, SHIPPED);
   await updateAddon(run, MOD);
-  if (renamed.kind === "moved") return movedMessage(renamed.kept);
   const saved = `It had changes the list didn't make, so the old one is saved as ${kept}.`;
   return kept ? `rex-prs.lua in Rex's config was brought up to date. ${saved}` : null;
-}
-
-// The list's place in Rex's config. While github-prs's is there, the list counts as added, so it
-// doesn't offer to add itself beside it.
-function addonFor(run: Run) {
-  const addon = createAddon(run, MOD);
-  const rename = renamer(run, MOD);
-  return {
-    add: addon.add,
-    isAdded: async () => (await rename()).kind !== "none" || addon.isAdded(),
-    update: () => updateMod(run, rename),
-  };
 }
 
 function servicesFor(host: string, options: Options): Services {
@@ -77,7 +60,7 @@ function servicesFor(host: string, options: Options): Services {
     openSignIn: () => signInTo(run, host),
     marks: marksFile(`${home}/.local/state/rex-prs/${host}.json`),
     report: options.report,
-    addon: options.addable ? addonFor(run) : null,
+    addon: options.addable ? { ...createAddon(run, MOD), update: () => updateMod(run) } : null,
   };
 }
 
