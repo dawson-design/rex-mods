@@ -86,14 +86,16 @@ function writeSettings(path: string) {
     if (!existsSync(folder)) mkdirSync(folder);
     writeNew(path, `${JSON.stringify(EXAMPLE_ALLOWS, null, 2)}\n`);
   } catch (e) {
-    const link = errorCode(e) === "EEXIST" ? linkToNothing(folder) : null;
+    const unwritten = new Failure(`${path} can't be written (${reason(e)}).`);
+    if (errorCode(e) !== "EEXIST") throw unwritten;
+    const link = linkToNothing(folder);
     if (link)
       throw new Failure(
         `${path} can't be written, as ${basename(folder)} links to ${link}, which isn't there.`,
       );
-    const found = errorCode(e) === "EEXIST" ? lstatSync(path, { throwIfNoEntry: false }) : null;
+    const found = lstatSync(path, { throwIfNoEntry: false });
     if (found?.isDirectory()) throw new Failure(`${path} can't be written (EISDIR).`);
-    if (!found) throw new Failure(`${path} can't be written (${reason(e)}).`);
+    if (!found) throw unwritten;
   }
 }
 

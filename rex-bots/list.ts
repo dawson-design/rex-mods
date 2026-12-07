@@ -186,16 +186,13 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
       ? "Rex isn't starting bots without this list. To start that again, run: rex config reload"
       : null;
 
+  // What goes wrong that stops the list and Rex alike, in the order it's said.
+  const blocking = () => tooOld() ?? errors().load ?? errors().upgrade ?? errors().check;
+
   // What stops bots from starting. A click that goes wrong isn't, as the person is looking, but
   // an upgrade that goes wrong as the list starts can leave the old program starting bots, and
   // when Rex didn't say what the list asked as it started, the list can't tell.
-  const problem = () =>
-    tooOld() ??
-    errors().load ??
-    errors().upgrade ??
-    errors().check ??
-    startError(checked()) ??
-    stopped();
+  const problem = () => blocking() ?? startError(checked()) ?? stopped();
 
   const ask = (tab: string, request: string) =>
     click(() => askClaude(computer, makeBotsFolder(home), tab, request));
@@ -208,13 +205,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     activity,
     problem,
     // What the list says above the bots: each bot's row says why it didn't start, so not that.
-    error: () =>
-      errors().click ??
-      tooOld() ??
-      errors().load ??
-      errors().upgrade ??
-      errors().check ??
-      stopped(),
+    error: () => errors().click ?? blocking() ?? stopped(),
     check,
     finished: () => turn, // once the check or Run now that's going on is done
     lookAtTabs,
