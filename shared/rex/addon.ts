@@ -69,7 +69,15 @@ async function rexConfig(run: Run, ...args: string[]) {
  */
 export const reloadConfig = (run: Run) => rexConfig(run, "reload");
 
-const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+// What the file at path holds, or null when there's none. Throws a Failure that names path when
+// it can't be read, as when it's a folder.
+function read(path: string) {
+  try {
+    return existsSync(path) ? readFileSync(path, "utf8") : null;
+  } catch (e) {
+    throw new Failure(`${path} can't be read (${errorCode(e)}).`);
+  }
+}
 
 const cantChange = (path: string, e: unknown) =>
   new Failure(`${path} can't be changed (${errorCode(e)}).`);
@@ -174,6 +182,7 @@ const addonPath = (init: string, { name }: Mod) => join(dirname(init), `${name}.
  * @param mod the mod.
  * @returns whether init.lua loads it, or null when Rex doesn't say where its config is, so the
  * mod can't be added.
+ * @throws Failure, naming init.lua, when it can't be read.
  */
 export async function loadsMod(run: Run, mod: Mod): Promise<boolean | null> {
   const init = await configPath(run);

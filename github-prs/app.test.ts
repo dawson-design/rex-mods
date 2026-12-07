@@ -1266,6 +1266,16 @@ describe("adding the list to Rex", () => {
     expect(await frame()).not.toContain(QUESTION);
   });
 
+  // A folder in place of the file stops it being read, even for root.
+  it("isn't offered when your config can't be read, and the list stays open and says why", async () => {
+    mkdirSync(rex.init, { recursive: true });
+    await reopen({ addable: true });
+    expect(await frame()).toContain("Retry webhooks");
+    expect(await frame()).not.toContain(QUESTION);
+    const shown = (await frame()).replace(/\s/g, "");
+    expect(shown).toContain(`${rex.init} can't be read (EISDIR).`.replace(/\s/g, ""));
+  });
+
   it("leaves your config alone when Rex can't load the list's file, and says why from Rex's report", async () => {
     write(rex.init, "-- mine\n");
     rex.checkError = "github-prs.lua:12: rex.action: expected a table, got string";
