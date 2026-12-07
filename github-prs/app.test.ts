@@ -1595,4 +1595,22 @@ describe("the list's file in Rex's config", () => {
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
     expect(reloaded()).toBe(false);
   });
+
+  it.each([
+    ["works", null],
+    ["fails", "HTTP 502"],
+  ])(
+    "is left alone, and Rex isn't asked, when you close the list as its first load %s",
+    async (_how, error) => {
+      asAdded(OLD);
+      github.error = error;
+      github.held = Promise.withResolvers<void>();
+      await reopen({ addable: true });
+      screen.renderer.destroy();
+      github.held.resolve();
+      await settle();
+      expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
+      expect(ran("rex config check --json")).toBe(-1);
+    },
+  );
 });

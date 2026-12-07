@@ -224,6 +224,7 @@ function refresher(context: Context) {
         if (closed) return;
         loaded(feed);
       } catch (e) {
+        if (closed) return;
         failed(e);
       }
       await updateTabs();
