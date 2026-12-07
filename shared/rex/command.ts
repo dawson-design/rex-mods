@@ -2,16 +2,27 @@
 
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { Failure, firstLine, type Run } from "../program.ts";
+import { Failure, firstLine, type Result, type Run } from "../program.ts";
 
 export const rexWith =
   (run: Run) =>
   async (...args: string[]) => {
     const result = await run(["rex", ...args]);
     if (result.code === 127) throw new Failure("This only works in a Rex terminal.");
+    if (isTooOld(result)) throw new Failure(await tooOldMessage(run));
     if (result.code !== 0) throw new Failure(`Rex: ${firstLine(result.stderr || result.stdout)}`);
     return result.stdout;
   };
+
+// What Rex says about a flag or command it learned after its own version, such as --env.
+const NOT_KNOWN = /unknown (?:shorthand )?(?:flag|command)/;
+const isTooOld = ({ code, stderr }: Result) => code !== 0 && NOT_KNOWN.test(firstLine(stderr));
+
+async function tooOldMessage(run: Run) {
+  const version = firstLine((await run(["rex", "version"])).stdout).replace(/^rex /, "");
+  const than = version ? ` than ${version}` : "";
+  return `This needs a newer Rex${than}. Update Rex, and restart it if you already have.`;
+}
 
 // Passes on lines until the function it returns is called.
 export type Follow = (onLine: (line: string) => void) => () => void;

@@ -28,16 +28,18 @@ export async function chooseAccount(run: Run, ask: Ask, switching: boolean): Pro
 }
 
 const Opened = z.object({ window_id: z.string() });
-const SIGN_IN = ["--interactive", "--json", "--", "gh", "auth", "login"];
+const SIGN_IN_TAB = ["Sign in to GitHub", "--interactive", "--json", "--"];
+
+// The tab's shell may not find gh, or the git it calls, so gh gets the list's own PATH. env
+// sets it on every Rex, and Rex 0.1.0-preview.25 has no --env.
+const ghLogin = (path: string) => ["/usr/bin/env", `PATH=${path}`, "gh", "auth", "login"];
 
 // Ends when the tab closes, whether or not the person signed in.
 async function signIn(run: Run, ask: Ask) {
   await ask("Sign in to GitHub to see your PRs.", ["Sign in"]);
   void ask("Finish signing in to GitHub in the new tab.", []);
-  const tab = readJson(
-    Opened,
-    await rexWith(run)("window", "new", "Sign in to GitHub", ...SIGN_IN),
-  );
+  const login = ghLogin(process.env.PATH ?? "");
+  const tab = readJson(Opened, await rexWith(run)("window", "new", ...SIGN_IN_TAB, ...login));
   if (!tab) throw new Failure("Rex didn't say which tab it opened.");
   await run(["rex", "wait", tab.window_id]);
 }

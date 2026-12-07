@@ -54,7 +54,7 @@ const CHANGES = {
 };
 
 type PullFixture = ReturnType<typeof pr>;
-type AccountFixture = { login: string; active: boolean; state: string };
+type AccountFixture = { login: string; active: boolean; state: string; error?: string };
 type TabFixture = {
   window_id: string;
   label: string;
@@ -70,6 +70,7 @@ let github: {
   opened: ReturnType<typeof openedPr>[];
   accounts: Record<string, AccountFixture[]>;
   error?: string | null;
+  branches?: PromiseWithResolvers<void>; // holds gh's answer about a PR's branches, so Claude stays starting
 };
 let rex: {
   init: string;
@@ -77,6 +78,7 @@ let rex: {
   error?: string;
   claude?: string;
   signInTab?: PromiseWithResolvers<void>;
+  old?: boolean; // Rex is from before it could start Claude this way
 };
 let tabs: TabFixture[];
 let calls: (readonly string[])[];
@@ -98,12 +100,18 @@ const run: Run = async (argv) => {
     return ok(
       JSON.stringify({ data: { viewer: { login: "alex" }, review: { nodes: github.review } } }),
     );
-  if (command.startsWith("gh pr view"))
+  if (command.startsWith("gh pr view")) {
+    await github.branches?.promise;
     return ok(JSON.stringify({ baseRefName: "main", headRefName: "retries" }));
+  }
   if (command.includes("remote get-url origin"))
     return ok(`git@${HOST}:acme/${argv[2]?.split("/").pop()}.git\n`);
   if (command.startsWith("gh auth status")) return ok(JSON.stringify({ hosts: github.accounts }));
   if (command.startsWith("rex config check --json")) return ok(JSON.stringify({ path: rex.init }));
+  // An old Rex doesn't know the flag that gives Claude its PATH.
+  if (rex.old && command === "rex version") return ok("rex 0.1.0-preview.25\ncommit: abc\n");
+  if (rex.old && argv[0] === "rex" && argv.includes("--env"))
+    return { code: 2, stdout: "", stderr: "Error: unknown flag: --env\n\nUsage:\n" };
   if (command.startsWith("rex open") && rex.refuses)
     return { code: 1, stdout: "", stderr: "Rex.app is not accepting actions." };
   if (command.startsWith("rex config reload") && rex.error)
@@ -148,8 +156,9 @@ async function open({ addable = false } = {}) {
   };
   await start({
     renderer: screen.renderer,
-    settings: loaded.settings,
+    host: loaded.settings.host,
     saveHost: file.saveHost,
+    checkouts: file.checkouts,
     home: folder,
     claude: "/bin/claude",
     addable,
@@ -223,6 +232,11 @@ const press = async (key: Parameters<typeof screen.mockInput.pressKey>[0]) => {
 };
 const rexCall = (verb: string) =>
   calls.find(([program, , name]) => program === "rex" && name === verb);
+// The lines at the bottom of the screen, below the list's empty space.
+const footer = async () => {
+  const lines = (await frame()).trimEnd().split("\n");
+  return lines.slice(lines.findLastIndex((line) => line.trim() === "") + 1);
+};
 
 const ROW_HIGHLIGHT = "19,35,58";
 const highlighted = (y: number) =>
@@ -264,6 +278,32 @@ describe("the lists", () => {
     expect(await frame()).toMatch(/ #1339 .*Draft/);
     expect(await frame()).toContain("Refresh  ");
     expect(await frame()).toContain("Updated ");
+  });
+
+  const HINTS = [
+    "↑↓ Move",
+    "←→ List",
+    "enter Open",
+    "space Seen",
+    "a Ack",
+    "c Claude",
+    "/ Search",
+    "r Refresh",
+    "s Account",
+  ];
+
+  it("name every key in an 80-column pane", async () => {
+    screen.resize(80, 30);
+    const shown = (await footer()).join("\n");
+    for (const hint of HINTS) expect(shown).toContain(hint);
+  });
+
+  it("name every key on the same line as the time in a wide pane", async () => {
+    write(inHome(".config/github-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
+    await reopen(); // with one account, so there's no account to switch to
+    const [line, ...more] = await footer();
+    expect(more).toEqual([]);
+    for (const hint of ["Updated ", ...HINTS.slice(0, -1)]) expect(line).toContain(hint);
   });
 
   it("scroll with the wheel", async () => {
@@ -383,6 +423,14 @@ describe("Claude", () => {
     expect(rexCall("new")?.[3]).toBe("Review api#12");
   });
 
+  it("says so when Rex is too old to start it, and what to do", async () => {
+    rex.old = true;
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain("This needs a newer Rex than 0.1.0-preview.25. Update Rex");
+    expect(await frame()).not.toContain("unknown flag");
+  });
+
   it("is returned to when its tab is already open", async () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
@@ -438,6 +486,35 @@ describe("Claude", () => {
     expect(rexCall("new")?.at(-1)).toContain("the PR's branch, retries,");
     expect(calls.filter((argv) => argv[0] === "git" && argv.includes("worktree"))).toEqual([]);
   });
+
+  it("says why when you ask it to revise a PR you opened that has no feedback, until a refresh", async () => {
+    await click("My PRs");
+    await point("docs #30");
+    await press("c");
+    expect(await frame()).toContain("This PR has no feedback for Claude to work on yet.");
+    expect(rexCall("new")).toBeUndefined();
+    await click("Refresh");
+    expect(await frame()).not.toContain("no feedback");
+  });
+
+  it("says it's still starting on another PR when you ask for a second one", async () => {
+    github.branches = Promise.withResolvers<void>();
+    await point("api #12");
+    await click("Review  ");
+    await point("web #59");
+    await click("Review  ");
+    expect(await frame()).toContain("Claude is starting on another PR. Try again once it has.");
+    github.branches.resolve();
+  });
+
+  it("says it's already starting when you ask again for the same PR", async () => {
+    github.branches = Promise.withResolvers<void>();
+    await point("api #12");
+    await click("Review  ");
+    await press("c");
+    expect(await frame()).toContain("Claude is already starting on this PR.");
+    github.branches.resolve();
+  });
 });
 
 describe("the keyboard", () => {
@@ -488,6 +565,23 @@ describe("GitHub", () => {
     github.error = null;
     await click("Refresh");
     expect(await frame()).toContain("Retry webhooks");
+  });
+
+  // What gh printed with an account but no token for it, so GitHub answered as to anyone.
+  const ANONYMOUS_LIMIT =
+    "gh: API rate limit exceeded for 203.0.113.7. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.) (HTTP 403)";
+
+  it("says gh is not signed in, not to wait, when GitHub answers as to someone not signed in", async () => {
+    github.error = ANONYMOUS_LIMIT;
+    await reopen();
+    expect(await frame()).toContain("gh is not signed in to ghe.example.com");
+    expect(await frame()).not.toContain("rate limit");
+  });
+
+  it("says to wait when your account reaches GitHub's rate limit", async () => {
+    github.error = "gh: API rate limit exceeded for user ID 1234567. (HTTP 403)";
+    await reopen();
+    expect(await frame()).toContain("GitHub's rate limit was reached. Try again in a few minutes.");
   });
 });
 
@@ -560,6 +654,27 @@ describe("the first run", () => {
     expect(await frame()).toContain("● api #12");
   });
 
+  it("starts Claude once you've said where your clones are, without a restart", async () => {
+    asNewUser();
+    await reopen();
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain(`Claude needs "checkouts"`);
+    write(inHome(".config/github-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
+    await click("Review  ");
+    await frame();
+    expect(rexCall("new")?.slice(3, 6)).toEqual(["Review api#12", "--cwd", "/src/api"]);
+  });
+
+  it("says what's wrong with the settings when Claude can't use them", async () => {
+    asNewUser();
+    await reopen();
+    write(inHome(".config/github-prs/settings.json"), JSON.stringify({ checkouts: "src" }));
+    await point("api #12");
+    await click("Review  ");
+    expect(await frame()).toContain(`"checkouts" must be a list of folders`);
+  });
+
   it.each([
     ["click", () => click(`${HOST} (alex)`)],
     ["key", () => press("2")],
@@ -596,7 +711,16 @@ describe("the first run", () => {
     github.accounts = { [HOST]: account("alex") };
     rex.signInTab.resolve();
     expect(await frame()).toContain("Retry webhooks");
-    expect(calls).toContainEqual([
+    expect(rexCall("new")?.[3]).toBe("Sign in to GitHub");
+  });
+
+  it("signs in with the gh the list uses, which finds git, whatever your shell's PATH", async () => {
+    asNewUser();
+    github.accounts = {};
+    await reopen();
+    await click("Sign in enter");
+    await frame();
+    expect(rexCall("new")).toEqual([
       "rex",
       "window",
       "new",
@@ -604,10 +728,29 @@ describe("the first run", () => {
       "--interactive",
       "--json",
       "--",
+      "/usr/bin/env",
+      `PATH=${process.env.PATH}`,
       "gh",
       "auth",
       "login",
     ]);
+  });
+
+  const checked = (error: string) => [{ login: "alex", active: true, state: "error", error }];
+
+  it("offers to sign in when GitHub turns down gh's token for your account", async () => {
+    asNewUser();
+    github.accounts = { [HOST]: checked(`HTTP 401: Bad credentials (https://${HOST}/api/v3/)`) };
+    await reopen();
+    expect(await frame()).toContain("Sign in to GitHub to see your PRs.");
+  });
+
+  it("goes straight to your PRs when gh couldn't check your account, as when offline", async () => {
+    asNewUser();
+    const offline = `Get "https://${HOST}/api/v3/": dial tcp: lookup ${HOST}: no such host`;
+    github.accounts = { [HOST]: checked(offline) };
+    await reopen();
+    expect(await frame()).toContain("Retry webhooks");
   });
 });
 
