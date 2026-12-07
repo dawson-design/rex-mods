@@ -753,6 +753,21 @@ describe("a bot", () => {
   });
 });
 
+describe("closing the list", () => {
+  it("happens with q, as with Ctrl-C", async () => {
+    await press("q");
+    expect(screen.renderer.isDestroyed).toBe(true);
+  });
+
+  it("doesn't happen with a q typed with Ctrl or Meta held", async () => {
+    for (const modifier of [{ ctrl: true }, { meta: true }]) {
+      screen.mockInput.pressKey("q", modifier);
+      await settle();
+    }
+    expect(screen.renderer.isDestroyed).toBe(false);
+  });
+});
+
 describe("Run now", () => {
   it("starts a bot whatever its schedule, and it still runs at its next time", async () => {
     await click("Run now");
