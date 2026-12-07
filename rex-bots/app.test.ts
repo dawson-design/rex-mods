@@ -2743,6 +2743,19 @@ describe("rex-bots run", () => {
     expect(runs()["inbox.md"]).toMatchObject({ since: at(4, 8, 10).toISOString() });
   });
 
+  // A folder in place of the lock stops it being read or removed, even for root.
+  it("says the bot started when the lock that keeps starts apart can't be removed after", async () => {
+    rex.opening = Promise.withResolvers();
+    const asking = command("run", "github.md");
+    await settle(); // Rex is opening the bot's tab
+    const lock = inHome(".local/state/rex-bots/starting.lock");
+    rmSync(lock);
+    mkdirSync(lock);
+    rex.opening.resolve();
+    expect(await asking).toEqual({ text: "", code: 0 });
+    expect(runs()["github.md"]).toMatchObject({ lastRun: now.toISOString(), error: null });
+  });
+
   // Rex's palette stops rex-bots run after 30 seconds, which may be before the tab opens.
   it("counts the run only once the bot's tab is open", async () => {
     rex.starting = Promise.withResolvers();

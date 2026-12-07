@@ -331,7 +331,8 @@ function takeLock(path: string) {
  * @param stop once it's aborted, a start that hasn't begun stops waiting, and doesn't begin.
  * @returns what act resolves with, or null when another start went on for longer than waitMs, or
  * stop was aborted first.
- * @throws what act throws, or an error from the file system when the lock can't be written.
+ * @throws what act throws, or an error from the file system when the lock can't be written. One
+ * from removing it after act is left out, so it can't hide what act did.
  */
 export function oneStartAtATime<T>(
   home: string,
@@ -375,7 +376,17 @@ async function startHere<T>(
     return await act();
   } finally {
     here.starting = false;
-    // Another program takes over a lock that's held too long, and then it's that program's.
+    release(path);
+  }
+}
+
+// Another program takes over a lock that's held too long, and then it's that program's. What the
+// start did matters more than the lock, so a lock that can't be read or removed stays, and the
+// next start that finds it says why it can't take it.
+function release(path: string) {
+  try {
     if (lockText(path) === MINE) rmSync(path, { force: true });
+  } catch {
+    // left as it is
   }
 }
