@@ -157,6 +157,7 @@ jobs:
           gh release create "$TAG" built/*.tar.gz --verify-tag --title "$MOD $VERSION" "${notes[@]}"
       # The test used this runner's build from the cache, so check that the formula's URLs serve
       # both builds before the tap points anyone at them. The formula must name each build once.
+      # A new release's files can take more than 30 seconds to download, so it waits up to 2 minutes.
       - name: Check the release downloads
         run: |
           urls="$(grep -o 'https://[^"]*\.tar\.gz' "tap/Formula/$MOD.rb" | sort)" || true # none is said below
@@ -165,7 +166,7 @@ jobs:
             exit 1
           fi
           while read -r url; do
-            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o downloaded.tar.gz "$url"
+            curl -fsSL --retry 12 --retry-delay 10 --retry-all-errors -o downloaded.tar.gz "$url"
             cmp downloaded.tar.gz "built/${url##*/}"
           done <<< "$urls"
       # Rebased in case the tap changed since this job checked it out. Not pushed when the tap has
