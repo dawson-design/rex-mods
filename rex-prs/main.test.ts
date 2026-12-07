@@ -5,11 +5,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const USAGE = `github-prs lists your open GitHub PRs and the ones waiting for your review, in a Rex tab.
+const USAGE = `rex-prs lists your open GitHub PRs and the ones waiting for your review, in a Rex tab.
 
-github-prs              open the list
-github-prs --help | -h  print the usage, exit 0
-github-prs --version    print "github-prs dev", exit 0
+rex-prs              open the list
+rex-prs --help | -h  print the usage, exit 0
+rex-prs --version    print "rex-prs dev", exit 0
 anything else           the usage on stderr, exit 2
 `;
 const SLOW = 20_000; // each test starts Bun
@@ -18,9 +18,9 @@ let home: string;
 
 // Outside Rex, with settings the list can't use, which it reads first when it starts.
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "github-prs-home-"));
-  mkdirSync(join(home, ".config/github-prs"), { recursive: true });
-  writeFileSync(join(home, ".config/github-prs/settings.json"), '{ "host": "not a host" }');
+  home = mkdtempSync(join(tmpdir(), "rex-prs-home-"));
+  mkdirSync(join(home, ".config/rex-prs"), { recursive: true });
+  writeFileSync(join(home, ".config/rex-prs/settings.json"), '{ "host": "not a host" }');
 });
 afterEach(() => rmSync(home, { recursive: true }));
 
@@ -45,7 +45,7 @@ describe("the command line", () => {
   it(
     "prints the version, and only that",
     async () => {
-      expect(await shell("--version")).toEqual({ stdout: "github-prs dev\n", stderr: "", code: 0 });
+      expect(await shell("--version")).toEqual({ stdout: "rex-prs dev\n", stderr: "", code: 0 });
     },
     SLOW,
   );

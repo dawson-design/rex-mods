@@ -1,4 +1,4 @@
-// The github-prs program: answers --help and --version, or opens the list in this terminal.
+// The rex-prs program: answers --help and --version, or opens the list in this terminal.
 
 import { homedir } from "node:os";
 import { basename } from "node:path";
@@ -8,21 +8,21 @@ import { VERSION } from "../shared/version.ts";
 import { settingsFile } from "./settings.ts";
 import { start } from "./start.tsx";
 
-const USAGE = `github-prs lists your open GitHub PRs and the ones waiting for your review, in a Rex tab.
+const USAGE = `rex-prs lists your open GitHub PRs and the ones waiting for your review, in a Rex tab.
 
-github-prs              open the list
-github-prs --help | -h  print the usage, exit 0
-github-prs --version    print "github-prs ${VERSION}", exit 0
+rex-prs              open the list
+rex-prs --help | -h  print the usage, exit 0
+rex-prs --version    print "rex-prs ${VERSION}", exit 0
 anything else           the usage on stderr, exit 2`;
 
 // Before the settings are read or the screen is set up, so a broken settings file, or a terminal
 // outside Rex, can't get in the way. The modules imported above still load first.
-const answer = answerFlags("github-prs", USAGE, process.argv.slice(2));
+const answer = answerFlags("rex-prs", USAGE, process.argv.slice(2));
 if (answer) give(answer);
 
 const home = homedir();
 const inRex = Boolean(process.env.REX_BLOCK);
-const path = `${home}/.config/github-prs/settings.json`;
+const path = `${home}/.config/rex-prs/settings.json`;
 const file = settingsFile(path, home);
 const loaded = file.load();
 if (!loaded.ok) {
@@ -38,7 +38,7 @@ await start({
   checkouts: file.checkouts,
   home,
   claude: Bun.which("claude"),
-  addable: inRex && basename(process.execPath) === "github-prs", // not when run as `bun main.tsx`
+  addable: inRex && basename(process.execPath) === "rex-prs", // not when run as `bun main.tsx`
   report: (status) => renderer.setProgramStatus(status),
 });
 

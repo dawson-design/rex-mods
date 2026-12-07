@@ -56,7 +56,7 @@ async function findCheckout({ run, host, checkouts: readCheckouts }: Launcher, r
   const checkouts = readCheckouts();
   if (checkouts.length === 0) {
     throw new Failure(
-      `Claude needs "checkouts" in ~/.config/github-prs/settings.json: the folders that hold your clones, such as ["~/src"].`,
+      `Claude needs "checkouts" in ~/.config/rex-prs/settings.json: the folders that hold your clones, such as ["~/src"].`,
     );
   }
   for (const folder of checkouts) {

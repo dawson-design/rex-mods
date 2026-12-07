@@ -299,7 +299,7 @@ export async function readAddon(run: Run, mod: Mod): Promise<string | null> {
   return read(addonPath(init, mod));
 }
 
-// source: the file and line, such as github-prs.lua:12, when Rex knows them.
+// source: the file and line, such as rex-prs.lua:12, when Rex knows them.
 const Checked = z.object({
   diagnostics: z.array(
     z.object({ severity: z.string(), source: z.string().optional(), message: z.string() }),

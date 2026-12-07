@@ -27,9 +27,9 @@ import type { Follow } from "../shared/rex/command.ts";
 import { type Theme, themeFrom } from "../shared/screen/theme.ts";
 import { marksFile } from "./pulls/marks.ts";
 import { Instant } from "./pulls/pull.ts";
-import ADDON from "./rex/github-prs.lua" with { type: "text" };
 import ADDON_0_1_0 from "./rex/github-prs-0.1.0.lua" with { type: "text" };
 import type { Report } from "./rex/news.ts";
+import ADDON from "./rex/rex-prs.lua" with { type: "text" };
 import { settingsFile } from "./settings.ts";
 import { start } from "./start.tsx";
 
@@ -229,12 +229,12 @@ const write = (path: string, text: string) => {
   writeFileSync(path, text);
 };
 const inHome = (path: string) => join(folder, path);
-const marksPath = (host: string) => inHome(`.local/state/github-prs/${host}.json`);
+const marksPath = (host: string) => inHome(`.local/state/rex-prs/${host}.json`);
 
 // given: what the list runs programs with, the pretend ones unless a test wraps them.
 async function open({ addable = false, given = run }: { addable?: boolean; given?: Run } = {}) {
   screen = await createTestRenderer({ width: 124, height: 30 });
-  const file = settingsFile(inHome(".config/github-prs/settings.json"), folder);
+  const file = settingsFile(inHome(".config/rex-prs/settings.json"), folder);
   const loaded = file.load();
   if (!loaded.ok) throw new Error(loaded.error);
   const report: Report = (status) => {
@@ -277,10 +277,10 @@ beforeEach(async () => {
     ],
   };
   [tabs, calls, statuses] = [[], [], []];
-  folder = mkdtempSync(join(tmpdir(), "github-prs-"));
+  folder = mkdtempSync(join(tmpdir(), "rex-prs-"));
   rex = { init: inHome("rex/init.lua") };
   write(
-    inHome(".config/github-prs/settings.json"),
+    inHome(".config/rex-prs/settings.json"),
     JSON.stringify({ host: HOST, checkouts: ["/src"] }),
   );
   write(marksPath(HOST), "{}");
@@ -395,7 +395,7 @@ describe("the lists", () => {
   });
 
   it("name every key on the same line as the time in a wide pane", async () => {
-    write(inHome(".config/github-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
+    write(inHome(".config/rex-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
     await reopen(); // with one account, so there's no account to switch to
     const [line, ...more] = await footer();
     expect(more).toEqual([]);
@@ -626,7 +626,7 @@ describe("Claude", () => {
   it("is returned to when its tab is open, even with a mistake in the settings", async () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
-    write(inHome(".config/github-prs/settings.json"), `{ "checkouts": ["/src"], }`);
+    write(inHome(".config/rex-prs/settings.json"), `{ "checkouts": ["/src"], }`);
     await point("api #12");
     await click("Resume");
     expect((await frame()).replace(/\s+/g, " ")).not.toContain("not valid"); // wherever it wraps
@@ -994,7 +994,7 @@ describe("GitHub", () => {
   );
 
   it("keeps why Claude couldn't start on screen when a refresh then finds gh signed out", async () => {
-    write(inHome(".config/github-prs/settings.json"), JSON.stringify({ host: HOST }));
+    write(inHome(".config/rex-prs/settings.json"), JSON.stringify({ host: HOST }));
     github.error = ANONYMOUS_LIMIT;
     github.held = Promise.withResolvers<void>();
     await click("Refresh");
@@ -1191,7 +1191,7 @@ describe("the first run", () => {
     await point("api #12");
     await click("Review  ");
     expect(await frame()).toContain(`Claude needs "checkouts"`);
-    write(inHome(".config/github-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
+    write(inHome(".config/rex-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
     await click("Review  ");
     await frame();
     expect(rexCall("new")?.slice(3, 6)).toEqual(["Review acme/api#12", "--cwd", "/src/api"]);
@@ -1200,7 +1200,7 @@ describe("the first run", () => {
   it("says what's wrong with the settings when Claude can't use them", async () => {
     asNewUser();
     await reopen();
-    write(inHome(".config/github-prs/settings.json"), JSON.stringify({ checkouts: "src" }));
+    write(inHome(".config/rex-prs/settings.json"), JSON.stringify({ checkouts: "src" }));
     await point("api #12");
     await click("Review  ");
     const shown = (await frame()).replace(/\s+/g, " "); // as one line: where it wraps depends on the temp folder's path
@@ -1314,8 +1314,8 @@ describe("adding the list to Rex", () => {
     expect(await frame()).toContain(QUESTION);
     await add();
     expect(await frame()).toContain("Added.");
-    expect(initLua()).toBe(`require("github-prs")\nrex.bind("cmd+d", "pane.split")\n`);
-    expect(readFileSync(inHome("rex/github-prs.lua"), "utf8")).toContain("rex.action");
+    expect(initLua()).toBe(`require("rex-prs")\nrex.bind("cmd+d", "pane.split")\n`);
+    expect(readFileSync(inHome("rex/rex-prs.lua"), "utf8")).toContain("rex.action");
     expect(calls).toContainEqual(["rex", "config", "reload"]);
     await reopen({ addable: true });
     expect(await frame()).not.toContain(QUESTION);
@@ -1347,7 +1347,7 @@ describe("adding the list to Rex", () => {
 
   it("leaves your config alone when Rex can't load the list's file, and says why from Rex's report", async () => {
     write(rex.init, "-- mine\n");
-    rex.checkError = "github-prs.lua:12: rex.action: expected a table, got string";
+    rex.checkError = "rex-prs.lua:12: rex.action: expected a table, got string";
     await reopen({ addable: true });
     await click("Add y");
     const shown = (await frame()).replace(/\s/g, "");
@@ -1378,7 +1378,7 @@ describe("adding the list to Rex", () => {
     await click("Add y");
     expect(await frame()).toContain("Added.");
     expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
-    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n-- mine\n`);
+    expect(readFileSync(mine, "utf8")).toBe(`require("rex-prs")\n-- mine\n`);
     expect(statSync(mine).mode & 0o777).toBe(0o600);
   });
 
@@ -1397,7 +1397,7 @@ describe("adding the list to Rex", () => {
     await click("Add y");
     expect(await frame()).toContain("Added.");
     expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
-    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n`);
+    expect(readFileSync(mine, "utf8")).toBe(`require("rex-prs")\n`);
   });
 
   it.each([
@@ -1413,7 +1413,7 @@ describe("adding the list to Rex", () => {
       await click("Add y");
       expect(await frame()).toContain("Added.");
       expect(lstatSync(rex.init).isSymbolicLink()).toBe(true);
-      expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n`);
+      expect(readFileSync(mine, "utf8")).toBe(`require("rex-prs")\n`);
     },
   );
 
@@ -1446,7 +1446,7 @@ describe("adding the list to Rex", () => {
     await reopen({ addable: true });
     await click("Add y");
     expect(await frame()).toContain("Added.");
-    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n-- mine\n`);
+    expect(readFileSync(mine, "utf8")).toBe(`require("rex-prs")\n-- mine\n`);
   });
 
   it("loads it from an init.lua you can change in a folder you can't", async () => {
@@ -1462,7 +1462,7 @@ describe("adding the list to Rex", () => {
     } finally {
       chmodSync(dirname(mine), 0o755); // so the test's folder can be deleted
     }
-    expect(readFileSync(mine, "utf8")).toBe(`require("github-prs")\n-- mine\n`);
+    expect(readFileSync(mine, "utf8")).toBe(`require("rex-prs")\n-- mine\n`);
   });
 
   it("leaves your config alone when it's read-only, and says so", async () => {
@@ -1476,10 +1476,10 @@ describe("adding the list to Rex", () => {
 });
 
 describe("the list's file in Rex's config", () => {
-  const OLD = "-- github-prs.lua from an older version of the list\n";
-  const addonLua = () => inHome("rex/github-prs.lua");
+  const OLD = "-- rex-prs.lua from an older version of the list\n";
+  const addonLua = () => inHome("rex/rex-prs.lua");
   const asAdded = (lua: string) => {
-    write(rex.init, `require("github-prs")\n`);
+    write(rex.init, `require("rex-prs")\n`);
     write(addonLua(), lua);
   };
   const ran = (command: string) => calls.findIndex((argv) => argv.join(" ") === command);
@@ -1499,10 +1499,10 @@ describe("the list's file in Rex's config", () => {
 
   it("is put back as it was when Rex can't load the new one, and the list says why", async () => {
     asAdded(OLD);
-    rex.checkError = "github-prs.lua:12:   unexpected symbol near 'end'";
+    rex.checkError = "rex-prs.lua:12:   unexpected symbol near 'end'";
     await reopen({ addable: true });
-    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
-    expect(await frame()).toContain("Rex: github-prs.lua:12: unexpected symbol near 'end'");
+    expect(await frame()).toContain("rex-prs.lua in Rex's config wasn't updated.");
+    expect(await frame()).toContain("Rex: rex-prs.lua:12: unexpected symbol near 'end'");
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
     expect(reloaded()).toBe(false);
   });
@@ -1522,11 +1522,11 @@ describe("the list's file in Rex's config", () => {
   });
 
   it("leaves no folder behind when it links into folders not made yet and Rex can't load the new one", async () => {
-    write(rex.init, `require("github-prs")\n`);
-    symlinkSync(inHome("dotfiles/rex/github-prs.lua"), addonLua());
-    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    write(rex.init, `require("rex-prs")\n`);
+    symlinkSync(inHome("dotfiles/rex/rex-prs.lua"), addonLua());
+    rex.checkError = "rex-prs.lua:12: unexpected symbol near 'end'";
     await reopen({ addable: true });
-    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
+    expect(await frame()).toContain("rex-prs.lua in Rex's config wasn't updated.");
     expect(lstatSync(addonLua()).isSymbolicLink()).toBe(true);
     expect(existsSync(inHome("dotfiles"))).toBe(false);
   });
@@ -1534,8 +1534,8 @@ describe("the list's file in Rex's config", () => {
   it("says where in the new one Rex found the error, as Rex's report gives it", async () => {
     asAdded(OLD);
     const diagnostics = [
-      { severity: "warning", source: "github-prs.lua:3", message: "rex.set: unknown setting" },
-      { severity: "error", source: "github-prs.lua:12", message: `unknown key "zz"` },
+      { severity: "warning", source: "rex-prs.lua:3", message: "rex.set: unknown setting" },
+      { severity: "error", source: "rex-prs.lua:12", message: `unknown key "zz"` },
     ];
     rex.checked = {
       code: 1,
@@ -1543,7 +1543,7 @@ describe("the list's file in Rex's config", () => {
       stderr: "Error: the configuration has errors\n",
     };
     await reopen({ addable: true });
-    expect(await frame()).toContain(`wasn't updated. Rex: github-prs.lua:12: unknown key "zz"`);
+    expect(await frame()).toContain(`wasn't updated. Rex: rex-prs.lua:12: unknown key "zz"`);
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
   });
 
@@ -1557,20 +1557,20 @@ describe("the list's file in Rex's config", () => {
 
   it("says why Rex turned the new one down, and that it couldn't be put back", async () => {
     asAdded(OLD);
-    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    rex.checkError = "rex-prs.lua:12: unexpected symbol near 'end'";
     rex.checking = () => chmodSync(addonLua(), 0o444);
     await reopen({ addable: true });
     const shown = flat(await frame());
-    expect(shown).toContain(flat("Rex: github-prs.lua:12: unexpected symbol near 'end'."));
+    expect(shown).toContain(flat("Rex: rex-prs.lua:12: unexpected symbol near 'end'."));
     const putBack = `The old file couldn't be put back: ${addonLua()} can't be changed (EACCES).`;
     expect(shown).toContain(flat(putBack));
   });
 
   it("is put back as it was when Rex can't reload with the new one, and tried again next time", async () => {
     asAdded(OLD);
-    rex.error = `error: github-prs.lua:64: action "github_prs" is already defined`;
+    rex.error = `error: rex-prs.lua:64: action "github_prs" is already defined`;
     await reopen({ addable: true });
-    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated. Rex: error:");
+    expect(await frame()).toContain("rex-prs.lua in Rex's config wasn't updated. Rex: error:");
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
     delete rex.error;
     await reopen({ addable: true });
@@ -1582,12 +1582,12 @@ describe("the list's file in Rex's config", () => {
     asAdded(OLD);
     rex.error = [
       `warning init.lua:3: rex.set: this version of Rex does not know the setting "x", so this line has no effect`,
-      `error github-prs.lua:64: action "github_prs" is already defined`,
+      `error rex-prs.lua:64: action "github_prs" is already defined`,
     ].join("\n");
     await reopen({ addable: true });
     const shown = flat(await frame());
     expect(shown).toContain(
-      flat(`wasn't updated. Rex: error github-prs.lua:64: action "github_prs" is already defined`),
+      flat(`wasn't updated. Rex: error rex-prs.lua:64: action "github_prs" is already defined`),
     );
     expect(shown).not.toContain(flat("the configuration has errors"));
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
@@ -1596,27 +1596,27 @@ describe("the list's file in Rex's config", () => {
   // As a list that gives Rex a time limit does, so a reload Rex doesn't answer throws.
   it("says why Rex can't reload with the new one, even when Rex doesn't answer as the old one goes back", async () => {
     asAdded(OLD);
-    rex.error = `error github-prs.lua:64: action "github_prs" is already defined`;
+    rex.error = `error rex-prs.lua:64: action "github_prs" is already defined`;
     rex.reloadsAnswered = 1;
     await reopen({ addable: true, given: giveUpAfter(5_000, run) });
     const shown = flat(await frame());
     expect(shown).toContain(
-      flat(`wasn't updated. Rex: error github-prs.lua:64: action "github_prs" is already defined`),
+      flat(`wasn't updated. Rex: error rex-prs.lua:64: action "github_prs" is already defined`),
     );
     expect(readFileSync(addonLua(), "utf8")).toBe(OLD);
   });
 
   it("says it wasn't updated until you've seen that, whatever refreshes come", async () => {
     asAdded(OLD);
-    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    rex.checkError = "rex-prs.lua:12: unexpected symbol near 'end'";
     rex.checkHeld = Promise.withResolvers<void>();
     await reopen({ addable: true });
     github.held = Promise.withResolvers<void>();
     await press("r");
     rex.checkHeld.resolve();
-    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
+    expect(await frame()).toContain("rex-prs.lua in Rex's config wasn't updated.");
     github.held.resolve(); // a refresh that ends after it
-    expect(await frame()).toContain("github-prs.lua in Rex's config wasn't updated.");
+    expect(await frame()).toContain("rex-prs.lua in Rex's config wasn't updated.");
     await press("ARROW_DOWN");
     expect(await frame()).not.toContain("wasn't updated");
     expect(await frame()).toContain("Updated");
@@ -1652,7 +1652,7 @@ describe("the list's file in Rex's config", () => {
   it("saves the same changes once, when an update that went wrong is tried again", async () => {
     const changed = `${ADDON_0_1_0}-- mine\n`;
     asAdded(changed);
-    rex.checkError = "github-prs.lua:12: unexpected symbol near 'end'";
+    rex.checkError = "rex-prs.lua:12: unexpected symbol near 'end'";
     await reopen({ addable: true });
     expect(await frame()).toContain("wasn't updated");
     delete rex.checkError;

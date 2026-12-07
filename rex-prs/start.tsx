@@ -14,9 +14,9 @@ import { isClaudeTab } from "./claude/tab.ts";
 import type { Services } from "./list.ts";
 import { loadFeed } from "./pulls/github.ts";
 import { marksFile } from "./pulls/marks.ts";
-import ADDON from "./rex/github-prs.lua" with { type: "text" };
 import ADDON_0_1_0 from "./rex/github-prs-0.1.0.lua" with { type: "text" };
 import { type Report, tabStatus } from "./rex/news.ts";
+import ADDON from "./rex/rex-prs.lua" with { type: "text" };
 import { ListPage } from "./screen/list.tsx";
 import { Question } from "./screen/question.tsx";
 import type { Page } from "./state.ts";
@@ -34,14 +34,14 @@ type Options = Readonly<{
   follow?: Follow;
 }>;
 
-const MOD = { name: "github-prs", label: "GitHub PRs", lua: ADDON };
+const MOD = { name: "rex-prs", label: "GitHub PRs", lua: ADDON };
 
-// github-prs.lua as each released version wrote it, which holds no changes of the person's to
-// keep. Once a release ships a github-prs.lua that isn't here, add a copy of it, byte for byte,
-// as rex/github-prs-<version>.lua.
+// rex-prs.lua as each released version wrote it, which holds no changes of the person's to
+// keep. Once a release ships a rex-prs.lua that isn't here, add a copy of it, byte for byte,
+// as rex/rex-prs-<version>.lua.
 const SHIPPED = [ADDON_0_1_0];
 
-// Brings github-prs.lua up to date, after saving a copy when it has changes the list didn't
+// Brings rex-prs.lua up to date, after saving a copy when it has changes the list didn't
 // make. Resolves with the copy's path, or null.
 async function updateMod(run: Run) {
   const kept = await keepChanges(run, MOD, SHIPPED);
@@ -58,7 +58,7 @@ function servicesFor(host: string, options: Options): Services {
     openUrl: (url) => openUrl(run, url),
     openClaude: (item, starts) => openClaude({ run, host, checkouts, claude }, item, starts),
     openSignIn: () => signInTo(run, host),
-    marks: marksFile(`${home}/.local/state/github-prs/${host}.json`),
+    marks: marksFile(`${home}/.local/state/rex-prs/${host}.json`),
     report: options.report,
     addon: options.addable ? { ...createAddon(run, MOD), update: () => updateMod(run) } : null,
   };

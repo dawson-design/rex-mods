@@ -1,6 +1,6 @@
 name: Release
 
-# To release a mod, push a tag with its folder and version, such as github-prs-v0.1.0.
+# To release a mod, push a tag with its folder and version, such as rex-prs-v0.1.0.
 on:
   push:
     tags: ["*-v*"]
