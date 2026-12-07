@@ -1,12 +1,14 @@
 // A bot is a Markdown file: its settings between two --- lines, then its prompt.
 
 import { z } from "zod";
+import { AgentSetting } from "../shared/agents/agents.ts";
 import { nextRun } from "./schedule.ts";
 
 const NAME_ERROR = `"name" must be one line of text that doesn't start with "-".`;
 const SCHEDULE_ERROR = `"schedule" must be a cron schedule, such as "0 9 * * 1-5".`;
 const FOLDER_ERROR = `"folder" must start with / or ~/.`;
 const TAB_ERROR = `"tab" must be new or same.`;
+const SAME_ERROR = `"tab: same" needs an agent that says when it has finished, such as claude or codex.`;
 
 function scheduleProblem(schedule: string) {
   try {
@@ -18,9 +20,13 @@ function scheduleProblem(schedule: string) {
 
 // name: also the name of the bot's tab in Rex, which is how its last run is found again.
 // schedule: a cron schedule in the computer's own time zone.
-// folder: where Claude starts.
-// tab: new to give each run a tab of its own, which rex-bots closes once Claude has finished, or
-// same to keep one tab, where each run continues the conversation once the last has finished.
+// folder: where the agent starts.
+// agent: the agent that runs it, Claude unless the file chooses another, as shared/agents/agents.ts
+// lists.
+// tab: new to give each run a tab of its own, which rex-bots closes once the agent has finished,
+// or same to keep one tab, where each run continues the conversation once the last has finished.
+// Either way, rex-bots can tell only when an agent that reports its status has finished, so same
+// needs one, and the tabs of one that doesn't are left for you to close.
 const Bot = z
   .object({
     name: z
@@ -32,8 +38,13 @@ const Bot = z
       if (problem) context.addIssue(problem);
     }),
     folder: z.string(FOLDER_ERROR).regex(/^~?\//, FOLDER_ERROR),
+    agent: AgentSetting,
     tab: z.enum(["new", "same"], TAB_ERROR).default("new"),
     prompt: z.string().trim().min(1, "The bot needs a prompt below its settings."),
+  })
+  .refine(({ agent, tab }) => tab === "new" || agent.app !== null, {
+    message: SAME_ERROR,
+    path: ["tab"],
   })
   .readonly();
 export type Bot = z.infer<typeof Bot>;

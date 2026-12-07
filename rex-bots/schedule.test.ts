@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { DEFAULT_AGENT } from "../shared/agents/agents.ts";
 import type { BotFile } from "./bot.ts";
 import { dueBot, keepOpenTabs, Runs, recordRun, recordTab, trackRuns } from "./schedule.ts";
 
@@ -6,7 +7,14 @@ const bot = (name: string, schedule = "0 9 * * 1-5") =>
   ({
     file: `${name.toLowerCase()}.md`,
     ok: true,
-    bot: { name, schedule, folder: "/work", tab: "new", prompt: "Check my inbox." },
+    bot: {
+      name,
+      schedule,
+      folder: "/work",
+      agent: DEFAULT_AGENT,
+      tab: "new",
+      prompt: "Check my inbox.",
+    },
   }) as const;
 const inbox = bot("Inbox");
 const triage = bot("Triage");

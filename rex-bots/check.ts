@@ -245,11 +245,13 @@ function askedBot(
   const found = files.find(({ file }) => file === asked);
   if (!found) return new Failure(`There's no bot in ${asked}.`);
   if (!found.ok) return new Failure(`${asked} has a mistake: ${found.error}`);
-  const { name } = found.bot;
+  const { name, agent } = found.bot;
   if (rex === "stopped") return new Failure(`Rex can't be reached, so ${name} didn't start.`);
   if (justStarted(runs[asked], now)) return new Failure(`${name} started less than a minute ago.`);
   if (!held.includes(asked)) return found;
-  return new Failure(`${name}'s tab is still in use, so it runs when Claude there finishes.`);
+  return new Failure(
+    `${name}'s tab is still in use, so it runs when ${agent.name} there finishes.`,
+  );
 }
 
 // Why the bot in this file didn't start, in the words the list uses, or null when it did.

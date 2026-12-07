@@ -393,7 +393,7 @@ async function open({
     renderer: screen.renderer,
     run,
     home,
-    claude: "/bin/claude",
+    which: (program) => installed(program),
     now: () => now,
     every,
     addable,
@@ -463,6 +463,14 @@ const started = () =>
     })
     .map(([, , , name]) => name);
 
+// Every program is in /bin.
+const onPath = (program: string) => `/bin/${program}`;
+// Where the list finds each program: in /bin, unless a test says otherwise.
+let installed: (program: string) => string | null = onPath;
+// Every program is in /bin, but claude is where it says, or nowhere.
+const claudeAt = (claude: string | null) => (program: string) =>
+  program === "claude" ? claude : onPath(program);
+
 // The program with no list, and what it does when each time comes. claude: where it finds Claude.
 // told: resolves when the program is told to stop, as an upgrade does.
 async function background({
@@ -477,7 +485,7 @@ async function background({
       ticking = false;
     };
   };
-  const computer = { run, home, claude, now: () => now };
+  const computer = { run, home, which: claudeAt(claude), now: () => now };
   const ended = startInBackground(computer, every, told);
   await settle(); // its first check
   async function tickAt(time: Date) {
@@ -510,6 +518,7 @@ const anotherStarting = () =>
     });`);
 
 beforeEach(async () => {
+  installed = onPath;
   home = mkdtempSync(join(tmpdir(), "rex-bots-"));
   mkdirSync(join(home, ".config/rex-bots"), { recursive: true });
   mkdirSync(join(home, "work")); // the bots' folder
@@ -1084,6 +1093,65 @@ describe("a bot whose folder isn't there", () => {
   });
 });
 
+describe("a bot with another agent", () => {
+  const withAgent = (agent: string, tab = "new") =>
+    `---\nname: Check GitHub\nschedule: "0 9 * * 1-5"\nfolder: ~/work\nagent: ${agent}\ntab: ${tab}\n---\nCheck my PRs.\n`;
+  const tab = (at: number) => `window:Check GitHub:${at}`;
+  const newTab = () => calls.find(([, noun, verb]) => noun === "window" && verb === "new");
+
+  it("starts that agent, told it's a bot at the start of its prompt", async () => {
+    writeBot("github.md", withAgent("codex"));
+    await checkAt(at(4, 9));
+    const call = newTab() ?? [];
+    expect(call.slice(-3, -1)).toEqual(["--", "/bin/codex"]);
+    expect(call.at(-1)).toMatch(
+      /^You're the "Check GitHub" bot.*rex-bots skill.*\n\nCheck my PRs\.$/s,
+    );
+  });
+
+  it("closes its finished tabs, as for Claude, when the agent says it has finished", async () => {
+    writeBot("github.md", withAgent("codex"));
+    rex.tabs = {
+      "Check GitHub": [
+        { app: "codex", state: "done" },
+        { app: "codex", state: "working" },
+      ],
+    };
+    ownTabs("github.md", "Check GitHub");
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([tab(0)]);
+  });
+
+  it("takes no other program's word for whether it has finished", async () => {
+    writeBot("github.md", withAgent("codex"));
+    rex.tabs = { "Check GitHub": [{ app: "make", state: "done" }] };
+    ownTabs("github.md", "Check GitHub");
+    await checkAt(at(4, 9));
+    expect(started()).toEqual(["Check GitHub"]);
+    expect(rex.closed).toEqual([]);
+  });
+
+  it("can't keep one tab when the agent doesn't say when it has finished", async () => {
+    writeBot("github.md", withAgent("gemini", "same"));
+    await checkAt(at(4, 9));
+    expect(started()).toEqual([]);
+    expect((await frame()).replace(/\s+/g, " ")).toContain(
+      '"tab: same" needs an agent that says when it has finished',
+    );
+  });
+
+  it("says when its agent isn't installed", async () => {
+    writeBot("github.md", withAgent("pi"));
+    installed = (program) => (program === "pi" ? null : onPath(program));
+    await checkAt(at(4, 9));
+    expect(started()).toEqual([]);
+    expect(JSON.parse(read(".local/state/rex-bots/runs.json"))["github.md"]?.error).toBe(
+      "pi is not on PATH.",
+    );
+  });
+});
+
 describe("a bot that keeps one tab", () => {
   const SAME = `---\nname: Check GitHub\nschedule: "0 9 * * 1-5"\nfolder: ~/work\ntab: same\n---\nCheck my PRs.\n`;
   const tab = (at: number) => `window:Check GitHub:${at}`;
@@ -1460,7 +1528,7 @@ describe("a program that stops while it starts a bot", () => {
         return { code: 0, stdout: "{}", stderr: "" };
       };
       const now = () => new Date(${at(4, 9).getTime()});
-      await runBot({ run, home: process.env.HOME, claude: "/bin/claude", now }, "github.md");`);
+      await runBot({ run, home: process.env.HOME, which: (p) => "/bin/" + p, now }, "github.md");`);
     other.kill("SIGKILL");
     await other.exited;
   }
@@ -3060,7 +3128,7 @@ async function command(...args: string[]) {
   const asked = readCommand(args);
   if (asked.kind === "open" || asked.kind === "background")
     throw new Error(`${args} opens something`);
-  return carryOut({ run, home, claude: "/bin/claude", now: () => now }, asked);
+  return carryOut({ run, home, which: onPath, now: () => now }, asked);
 }
 
 describe("rex-bots on the command line", () => {
@@ -3270,7 +3338,7 @@ describe("rex-bots new", () => {
       mkdirSync(inHome(path.replace(/\/SKILL\.md$/, "")), { recursive: true });
       writeFileSync(inHome(path), "An older skill");
     }
-    const computer = { run, home, claude: "/bin/claude", now: () => now };
+    const computer = { run, home, which: onPath, now: () => now };
     expect(await carryOut(computer, { kind: "new", what: null }, true)).toEqual({
       text: "",
       code: 0,
@@ -3282,7 +3350,7 @@ describe("rex-bots new", () => {
   it("still opens Claude when the skill can't be written", async () => {
     writeFileSync(inHome(".agents"), "");
     calls = [];
-    const computer = { run, home, claude: "/bin/claude", now: () => now };
+    const computer = { run, home, which: onPath, now: () => now };
     expect(await carryOut(computer, { kind: "new", what: null }, true)).toEqual({
       text: "",
       code: 0,
@@ -3294,7 +3362,7 @@ describe("rex-bots new", () => {
   it("says why the skill couldn't be written once Claude is open, and still exits 0", async () => {
     writeFileSync(inHome(".agents"), "");
     calls = [];
-    const computer = { run, home, claude: "/bin/claude", now: () => now };
+    const computer = { run, home, which: onPath, now: () => now };
     const said: { text: string; claudeOpen: boolean }[] = [];
     const warn = (text: string) => said.push({ text, claudeOpen: asked() !== undefined });
     expect(await carryOut(computer, { kind: "new", what: null }, true, warn)).toEqual({
