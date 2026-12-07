@@ -1,13 +1,19 @@
 // Reads from Rex which tabs are open, and what Claude says it's doing in its own.
 
 import { z } from "zod";
-import { type Run, readJson } from "../program.ts";
+import { NoAnswer, type Run, readJson } from "../program.ts";
 import type { Follow } from "../rex/command.ts";
 
 // What Claude says it's doing, in Rex's own words for it.
 export const CLAUDE_STATES = ["idle", "working", "blocked", "done", "error"] as const;
 export type ClaudeState = (typeof CLAUDE_STATES)[number];
-export type Tab = Readonly<{ id: string; label: string; claude: ClaudeState | null }>;
+// block: the block of the tab Claude runs in, or null when Claude isn't there or wasn't asked.
+export type Tab = Readonly<{
+  id: string;
+  label: string;
+  claude: ClaudeState | null;
+  block: string | null;
+}>;
 
 const Layer = z.object({ blocks: z.array(z.object({ block_id: z.string() })) });
 const Window = z.object({ window_id: z.string(), label: z.string(), layers: z.array(Layer) });
@@ -22,41 +28,46 @@ const StatusRecord = z.object({
 });
 const Status = z.object({ records: z.array(StatusRecord) });
 
-// Outside Rex there are no tabs. isClaudeTab: whether a tab with this name is one Claude was
-// started in. session: the Rex session to read, which is this terminal's when left out. It
+// Outside Rex there are no tabs. Throws NoAnswer when Rex doesn't list them. isClaudeTab: whether this tab, by its ID and name, is one
+// Claude was started in. session: the Rex session to read, which is this terminal's when left out. It
 // goes with every command, because in a Rex terminal rex looks for a block only in the
 // terminal's own session unless it's told which.
 export async function readTabs(
   run: Run,
-  isClaudeTab: (label: string) => boolean,
+  isClaudeTab: (tab: Readonly<{ id: string; label: string }>) => boolean,
   session?: string,
 ): Promise<Tab[]> {
   const scope = session ? ["-s", session] : [];
   const result = await run(["rex", "window", "ls", ...scope, "--json"]);
-  const windows = readJson(Windows, result.stdout)?.windows ?? [];
+  const listed = result.code === 0 ? readJson(Windows, result.stdout) : null;
+  // An empty answer would read as every tab closed, so a caller could forget tabs that are open.
+  if (!listed) throw new NoAnswer("Rex didn't list its tabs.");
+  const { windows } = listed;
   return Promise.all(
-    windows.map(async (window) => ({
-      id: window.window_id,
-      label: window.label,
-      claude: isClaudeTab(window.label) ? await claudeState(run, window, scope) : null,
-    })),
+    windows.map(async (window) => {
+      const { window_id: id, label } = window;
+      const found = isClaudeTab({ id, label }) ? await claudeState(run, window, scope) : null;
+      return { id, label, claude: found?.state ?? null, block: found?.block ?? null };
+    }),
   );
 }
 
-// The tab may have been split, so Claude can be in any of its blocks.
+// What Claude says, and the block it says it in, or null when Claude says nothing there. The tab
+// may have been split, so Claude can be in any of its blocks.
 async function claudeState(run: Run, { layers }: z.infer<typeof Window>, scope: readonly string[]) {
   const blocks = layers.flatMap((layer) => layer.blocks);
   const statuses = await Promise.all(
     blocks.map(async ({ block_id }) => {
       const argv = ["rex", "block", "call", ...scope, "-b", block_id, "program_status"];
       const result = await run(argv);
-      return readJson(Status, result.stdout)?.records ?? [];
+      const records = readJson(Status, result.stdout)?.records ?? [];
+      return records.map((record) => ({ ...record, block: block_id }));
     }),
   );
   const own = statuses
     .flat()
     .find(({ id, effective_app }) => !id && effective_app === "claude-code");
-  return own?.state ?? null;
+  return own ? { state: own.state ?? null, block: own.block } : null;
 }
 
 const Report = z.object({

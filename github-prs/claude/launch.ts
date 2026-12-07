@@ -34,7 +34,7 @@ export type Launcher = Readonly<{
 // instead. Throws a Failure that says why when Claude can't start or its tab can't be shown.
 export async function openClaude(launcher: Launcher, item: Pull, starts: boolean) {
   const rex = rexWith(launcher.run);
-  const open = findTab(await readTabs(launcher.run, isClaudeTab), item);
+  const open = findTab(await readTabs(launcher.run, ({ label }) => isClaudeTab(label)), item);
   if (open) {
     await rex("window", "focus", open.id);
     return true;

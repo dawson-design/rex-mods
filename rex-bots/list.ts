@@ -69,7 +69,7 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
   const lookAtTabs = oneAtATime(async () => {
     [looks, looking] = [looks + 1, true];
     try {
-      setActivity(await readActivity(askRex, checked()?.files ?? []));
+      setActivity(await readActivity(askRex, computer.home));
     } finally {
       looking = false;
     }

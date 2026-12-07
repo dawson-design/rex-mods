@@ -103,6 +103,7 @@ let rex: {
   server?: string; // the running server's version, when the rex command is newer than it
   unknownFlag?: string; // a flag Rex turns down when it opens a tab
   tabsHeld?: PromiseWithResolvers<void>; // holds Rex's next answer about which tabs are open
+  cantListTabs?: boolean; // Rex fails to list the tabs
 };
 let tabs: TabFixture[];
 let calls: (readonly string[])[];
@@ -200,6 +201,8 @@ const run: Run = async (argv) => {
         records: rex.claude ? [{ state: rex.claude, effective_app: "claude-code" }] : [],
       }),
     );
+  if (command.startsWith("rex window ls") && rex.cantListTabs)
+    return { code: 1, stdout: "", stderr: "Error: request failed" };
   if (command.startsWith("rex window ls")) {
     const held = rex.tabsHeld;
     delete rex.tabsHeld; // only the next answer
@@ -560,6 +563,15 @@ describe("Claude", () => {
     await frame();
     expect(rexCall("focus")).toEqual(["rex", "window", "focus", "window:7"]);
     expect(rexCall("new")).toBeUndefined();
+  });
+
+  it("keeps its tab when Rex fails to list the tabs for a moment", async () => {
+    tabs = [reviewTab];
+    emit({ type: "session_view_changed", payload: {} });
+    expect(await frame()).toContain("Resume");
+    rex.cantListTabs = true;
+    emit({ type: "session_view_changed", payload: {} });
+    expect(await frame()).toContain("Resume");
   });
 
   it("is returned to when its tab is open, even with a mistake in the settings", async () => {

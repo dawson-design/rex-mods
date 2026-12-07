@@ -17,7 +17,7 @@ export function BotsPage(props: { list: List }) {
   const files = () => list.checked()?.files ?? [];
   useOfferKeys(list);
   return (
-    <box width="100%" height="100%" alignItems="center" backgroundColor={COLOR.background}>
+    <box width="100%" height="100%" alignItems="center">
       <box width="100%" maxWidth={124} flexGrow={1} padding={1}>
         <Header list={list} />
         <Show when={list.offering()}>
@@ -37,18 +37,14 @@ export function BotsPage(props: { list: List }) {
           flexGrow={1}
           width="100%"
           scrollbarOptions={{
-            trackOptions: { backgroundColor: COLOR.background, foregroundColor: COLOR.line },
+            trackOptions: { backgroundColor: "transparent", foregroundColor: COLOR.line },
           }}
         >
           <For each={files()}>
             {(file) => (
               <Row actions={actions(list, file)}>
                 {file.ok ? (
-                  <Bot
-                    {...file}
-                    checked={list.checked()}
-                    doing={list.activity().get(file.bot.name)}
-                  />
+                  <Bot {...file} checked={list.checked()} doing={list.activity().get(file.file)} />
                 ) : (
                   <Broken {...file} />
                 )}
@@ -205,11 +201,12 @@ const WhyNotStarted = (props: { file: BotFile; checked: Checked | null }) => (
   </Show>
 );
 
-// A bot stays due while its last run is unfinished.
+// A bot that's due starts at the next check, unless it keeps one tab and waits for it.
 function times({ file, bot }: Ready, checked: Checked | null) {
   const run = checked?.runs[file];
   const next = run && nextRun(bot.schedule, new Date(run.since));
   if (!checked || !next) return "";
   const last = run.lastRun ? when(new Date(run.lastRun)) : "never";
-  return `Next: ${next <= checked.at ? "due now" : when(next)}   Last: ${last}`;
+  const due = checked.held.includes(file) ? "waits for its tab" : "due now";
+  return `Next: ${next <= checked.at ? due : when(next)}   Last: ${last}`;
 }

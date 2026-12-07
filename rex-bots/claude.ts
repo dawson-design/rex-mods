@@ -34,8 +34,10 @@ async function openClaude(
   return rexWith(run)(...place, "--shell=none", "--env", "PATH", "--", claude, ...args);
 }
 
-// What `rex window new --json` prints about the tab it made.
+// What `rex window new --json` prints about the tab it made, and what `rex new --json` prints
+// about the session it made with the tab.
 const Opened = z.object({ window_id: z.string() });
+const Made = z.object({ initial_windows: z.array(Opened).min(1) });
 
 // Rex asks agents to name its session, but rex-bots finds the Bots session by its name. A prompt
 // may depend on when it runs, such as one that looks at what changed since the last run, so the
@@ -52,8 +54,7 @@ function role(name: string, asked: boolean) {
  * @param session the Bots session, which is made with the bot's tab when it's null.
  * @param asked whether the user started the bot, with Run now or rex-bots run, rather than its
  * schedule.
- * @returns the new tab's ID when the session was already there, and null when it's made with the
- * tab or Rex doesn't say.
+ * @returns the new tab's ID, or null when Rex doesn't say.
  * @throws a Failure when claude isn't on PATH or Rex can't open the tab. The role is apart from
  * the prompt, so the prompt can be a slash command.
  */
@@ -65,10 +66,38 @@ export async function startBot(
 ) {
   const place = session
     ? ["window", "new", name, "--cwd", folder, "--focus=false", "-s", session, "--json"]
-    : ["new", BOTS_SESSION, "--window", name, "--cwd", folder];
+    : ["new", BOTS_SESSION, "--window", name, "--cwd", folder, "--json"];
   const args = ["--append-system-prompt", role(name, asked), "--", prompt];
   const printed = await openClaude(launcher, place, args);
-  return session ? (readJson(Opened, printed)?.window_id ?? null) : null;
+  if (session) return readJson(Opened, printed)?.window_id ?? null;
+  return readJson(Made, printed)?.initial_windows[0]?.window_id ?? null;
+}
+
+/**
+ * The first line of a run sent into a bot's tab, which says who started it, as the role does for
+ * the tab's first run.
+ * @param asked whether the user started the run, rather than the bot's schedule.
+ */
+export const startedBy = (asked: boolean) =>
+  asked ? "The user started this run by hand." : "rex-bots started this run on your schedule.";
+
+/**
+ * Starts a bot's run in its own tab, where Claude has finished its last one, by sending the
+ * bot's prompt to it as the next message, so the run continues the conversation.
+ * @param launcher how to run rex.
+ * @param bot the bot to run.
+ * @param where the Bots session, and the block Claude runs in there.
+ * @param asked whether the user started the run, with Run now or rex-bots run.
+ * @throws a Failure when Rex can't send it.
+ */
+export async function continueBot(
+  { run }: Launcher,
+  { prompt }: Bot,
+  { session, block }: Readonly<{ session: string; block: string }>,
+  asked: boolean,
+) {
+  const message = `${startedBy(asked)}\n\n${prompt}`;
+  await rexWith(run)("send", "-s", session, "-b", block, "--submit", message);
 }
 
 // People create and edit bots by talking to Claude, and the skill tells it how. This tab
