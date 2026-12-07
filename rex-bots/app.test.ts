@@ -15,8 +15,10 @@ import {
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
+import { rgbToHex, type TerminalColors } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { type Run, runProgram, TIMED_OUT } from "../shared/program.ts";
+import { type Theme, themeFrom } from "../shared/screen/theme.ts";
 import { RUNNING, startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
 import { recordProgram } from "./files.ts";
@@ -1795,6 +1797,54 @@ describe("the example bot", () => {
     await click("  Add  ");
     expect(await frame()).toContain("settings.local.json can't be written (EISDIR).");
     expect(await frame()).toContain("No bots yet.");
+  });
+});
+
+// The colors drawn on screen, as #rrggbb. A cell with no fill shows the terminal's background,
+// and a blank cell's text color draws nothing, so neither counts. The test screen shows a cell
+// nothing was ever drawn in as U+0A00.
+const drawnColors = () =>
+  new Set(
+    screen
+      .captureSpans()
+      .lines.flatMap(({ spans }) => spans)
+      .flatMap(({ text, fg, bg }) => [
+        ...(text.replace(/[\s\u0a00]/g, "") === "" ? [] : [fg]),
+        ...(bg.a === 0 ? [] : [bg]),
+      ])
+      .map((color) => rgbToHex(color)),
+  );
+
+// A terminal's colors, as it says them when its theme changes: Dracula's.
+const DRACULA: TerminalColors = {
+  palette: ["#21222c", "#ff5555", "#50fa7b", "#f1fa8c", "#bd93f9", "#ff79c6"],
+  defaultForeground: "#f8f8f2",
+  defaultBackground: "#282a36",
+  cursorColor: null,
+  mouseForeground: null,
+  mouseBackground: null,
+  tekForeground: null,
+  tekBackground: null,
+  highlightBackground: null,
+  highlightForeground: null,
+};
+
+// Whether every color drawn is one of the theme's.
+const inTheme = (theme: Theme) => {
+  const parts = new Set<string>(Object.values(theme));
+  return [...drawnColors()].every((color) => parts.has(color));
+};
+
+describe("colors", () => {
+  it("come from the terminal's theme, and change with it, with a bot working", async () => {
+    ownTabs("github.md", "Check GitHub", 1);
+    await claudeSays({ "Check GitHub": "working" });
+    await frame(); // as reading the screen while it's drawn fails
+    expect(inTheme(themeFrom(null, null))).toBe(true); // the test screen doesn't say its colors
+    screen.renderer.emit("palette", DRACULA);
+    await frame();
+    expect(inTheme(themeFrom(DRACULA, null))).toBe(true);
+    expect(drawnColors()).toContain(themeFrom(DRACULA, null).accent); // Working
   });
 });
 

@@ -1,12 +1,16 @@
+import type { ColorInput } from "@opentui/core";
 import { COLOR, Label, useHover } from "./parts.tsx";
+import type { Theme } from "./theme.ts";
 
-// How a button is filled, and the color of its text.
-const STYLE = {
-  plain: { fill: COLOR.background, hover: COLOR.field, color: COLOR.muted },
-  selected: { fill: COLOR.line, hover: COLOR.line, color: COLOR.text },
-  strong: { fill: "#1f3a5f", hover: "#2f5c94", color: COLOR.text },
-  waiting: { fill: "#1b2638", hover: "#1b2638", color: COLOR.muted },
-} as const;
+// The parts of the theme a button is filled with, and its text, at rest and under the pointer.
+// Names, not colors, so a button follows the theme when it changes.
+type Look = Readonly<{ fill: keyof Theme; hover: keyof Theme; color: keyof Theme }>;
+const STYLE: Readonly<Record<"plain" | "selected" | "strong" | "waiting", Look>> = {
+  plain: { fill: "background", hover: "field", color: "muted" },
+  selected: { fill: "line", hover: "line", color: "text" },
+  strong: { fill: "strong", hover: "strongHover", color: "onStrong" },
+  waiting: { fill: "row", hover: "row", color: "muted" },
+};
 
 type ButtonProps = {
   text: string;
@@ -14,7 +18,7 @@ type ButtonProps = {
   look?: keyof typeof STYLE;
   // A count or a key, after the text.
   extra?: string;
-  extraColor?: string;
+  extraColor?: ColorInput;
   visible?: boolean;
 };
 
@@ -23,8 +27,10 @@ type ButtonProps = {
 export function Button(props: ButtonProps) {
   const { hovered, events } = useHover("pointer");
   const style = () => STYLE[props.look ?? "plain"];
-  const fill = () => (hovered() ? style().hover : style().fill);
+  const fill = () => COLOR[hovered() ? style().hover : style().fill];
   const extra = () => (props.extra ? ` ${props.extra}` : "");
+  // Muted text is kept readable on every fill but a strong button's, where it takes the text's.
+  const extraColor = () => (props.look === "strong" ? COLOR.onStrong : COLOR.muted);
   const width = () => props.text.length + extra().length + 4;
   return (
     <box
@@ -37,9 +43,9 @@ export function Button(props: ButtonProps) {
       }}
     >
       <Label content={"▄".repeat(width())} fg={fill()} />
-      <Label fg={style().color} bg={fill()}>
+      <Label fg={COLOR[style().color]} bg={fill()}>
         {`  ${props.text}`}
-        <span style={{ fg: props.extraColor ?? COLOR.muted }}>{extra()}</span>
+        <span style={{ fg: props.extraColor ?? extraColor() }}>{extra()}</span>
         {"  "}
       </Label>
       <Label content={"▀".repeat(width())} fg={fill()} />

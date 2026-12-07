@@ -4,6 +4,7 @@ import { useKeyboard, useRenderer } from "@opentui/solid";
 import { type Accessor, For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
+import type { Theme } from "../../shared/screen/theme.ts";
 import type { BotFile } from "../bot.ts";
 import { type Checked, type Doing, whyNotStarted } from "../check.ts";
 import type { List } from "../list.ts";
@@ -176,9 +177,9 @@ type Ready = Extract<BotFile, { ok: true }>;
 type Mistaken = Extract<BotFile, { ok: false }>;
 
 // The buttons are three lines tall, so this line makes no row taller.
-const DOING: Readonly<Record<Doing, Readonly<{ text: string; color: string }>>> = {
-  working: { text: "Working", color: COLOR.accent },
-  blocked: { text: "Waiting for you", color: COLOR.warn },
+const DOING: Readonly<Record<Doing, Readonly<{ text: string; color: keyof Theme }>>> = {
+  working: { text: "Working", color: "accent" },
+  blocked: { text: "Waiting for you", color: "warn" },
 };
 
 // doing: what Claude says in the bot's latest run, when it's working or waiting for you.
@@ -191,7 +192,7 @@ const Bot = (props: Ready & { checked: Checked | null; doing: Doing | undefined 
     <Label content={times(props, props.checked)} />
     <Show when={props.doing}>
       {(doing: Accessor<Doing>) => (
-        <Label content={DOING[doing()].text} fg={DOING[doing()].color} />
+        <Label content={DOING[doing()].text} fg={COLOR[DOING[doing()].color]} />
       )}
     </Show>
   </>
