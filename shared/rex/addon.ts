@@ -120,8 +120,10 @@ function foldersMade(folder: string, first: string | undefined) {
 // Writes the whole file at once where it can: the text goes to a new file beside it, which then
 // takes its place, so another list reading it at the same moment reads all of the old text or
 // all of the new. Where a new file would break something, as canReplace says, the text goes
-// into the file itself. A link is followed, so it stays a link, and the file keeps its
-// permissions. A file that can't be written to, such as a read-only one, is left as it is.
+// into the file itself, so a list reading it at that instant can see part of it: a new file
+// would break a hard link, and fail in a folder the list can't write to. A link is followed, so
+// it stays a link, and the file keeps its permissions. A file that can't be written to, such as
+// a read-only one, is left as it is.
 // Returns the folders it made for the file, deepest first, so that putting it back can take
 // them away too. Throws a Failure that names path when the file can't be written.
 function save(path: string, text: string | Uint8Array) {
