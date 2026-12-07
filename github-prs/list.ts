@@ -7,6 +7,7 @@ import { explain } from "../shared/program.ts";
 import type { Addon } from "../shared/rex/addon.ts";
 import { claudeAction, tabName, whyNot } from "./claude/tab.ts";
 import { type Loaded, REFRESH_MS } from "./pulls/feed.ts";
+import { SignedOut } from "./pulls/github.ts";
 import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.ts";
 import { forgetStale, isNew, type MarksFile, markItems, status } from "./pulls/marks.ts";
 import type { Feed, Mark, Pull, PullId } from "./pulls/pull.ts";
@@ -20,6 +21,7 @@ export type Services = Readonly<{
   watchTabs: (changed: () => void) => () => void;
   openUrl: (url: string) => Promise<unknown>;
   openClaude: (item: Pull) => Promise<unknown>;
+  openSignIn: () => Promise<unknown>; // ends when the tab for signing in to the list's host closes
   marks: MarksFile;
   report: Report;
   addon: Addon | null; // null when the list can't be added to Rex
@@ -51,6 +53,8 @@ export function createList(services: Services) {
     query: "",
     current: null,
     preparing: null,
+    signedOut: null,
+    signingIn: false,
     message: null,
     offer: "later",
   });
@@ -75,12 +79,17 @@ export function createList(services: Services) {
     ...choosing(context),
     ...opening(context),
     ...offering(context),
+    ...signing(context, refresh),
   };
 }
 
 const items = (feed: Feed) => (feed.kind === "ready" ? feed.items : []);
 export const unacked = ({ feed, marks }: ListState) =>
   items(feed).filter((item) => status(item, marks) !== "done");
+
+// Trying again can't help until gh is signed in.
+export const offersSignIn = ({ signedOut, signingIn }: ListState) =>
+  signedOut !== null && !signingIn;
 
 // One look at a time, so an older answer can't replace a newer one.
 function tabUpdater({ readTabs }: Services, set: SetState) {
@@ -110,14 +119,19 @@ function refresher({ state, set, marks: file, news, say, updateTabs, loadFeed, a
     );
     const feed: Feed = { kind: "ready", items, truncated, fetchedAt: new Date() };
     set("feed", reconcile(feed, { key: "id" })); // keeps the rows of PRs that are still there
-    set({ marks, message: null });
+    set({ marks, message: null, signedOut: null });
     news.loaded(items, marks);
   }
 
-  // A failed refresh leaves the last good feed on screen.
-  function failed(error: string) {
-    if (state.feed.kind === "ready") say(`Refresh failed: ${error}`, true);
-    else set({ feed: { kind: "failed", error } });
+  // A failed refresh leaves the last good feed on screen. When signing in again fixes it, the
+  // offer to sign in says why, so the message doesn't.
+  function failed(e: unknown) {
+    const error = explain(e);
+    const signedOut = e instanceof SignedOut ? error : null;
+    set({ signedOut });
+    if (state.feed.kind !== "ready") return set({ feed: { kind: "failed", error } });
+    if (signedOut) return set({ message: null });
+    say(`Refresh failed: ${error}`, true);
   }
 
   return async () => {
@@ -128,7 +142,7 @@ function refresher({ state, set, marks: file, news, say, updateTabs, loadFeed, a
       if (closed) return;
       loaded(feed);
     } catch (e) {
-      failed(explain(e));
+      failed(e);
     }
     await updateTabs();
     set({ refreshing: false });
@@ -218,6 +232,23 @@ function offering({ set, say, addon }: Context) {
       } catch (e) {
         say(`This list wasn't added. ${explain(e)}`, true);
       }
+    },
+  };
+}
+
+// Once the tab closes, a refresh shows the PRs, or offers to sign in again.
+function signing({ state, set, say, openSignIn }: Context, refresh: () => Promise<void>) {
+  return {
+    async signIn() {
+      if (!offersSignIn(state)) return;
+      set({ signingIn: true });
+      try {
+        await openSignIn();
+      } catch (e) {
+        say(explain(e), true);
+      }
+      set({ signingIn: false });
+      await refresh();
     },
   };
 }
