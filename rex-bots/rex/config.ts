@@ -33,8 +33,9 @@ export type Updated = "unchanged" | "updated" | "old program running";
 export type AddonState = "added" | "not added" | "can't be added";
 
 // state: where the list stands in Rex's config. update: brings what it added up to date, and
-// throws a Failure that says whether rex-bots.lua was updated when it can't. swapped: whether a
-// swap an update began and couldn't finish is done since, as when you've run what the list said.
+// throws a Failure that says whether rex-bots.lua was updated when it can't: a SwapNotDone when
+// it was. swapped: whether a swap an update began and couldn't finish is done since, as when
+// you've run what the list said.
 export type RexBotsAddon = Addon &
   Readonly<{
     state: () => Promise<AddonState>;
@@ -67,8 +68,14 @@ const modWith = (path: string, version: string): Mod => ({
     .replace('"@PATH@"', () => path),
 });
 
+/**
+ * What goes wrong once rex-bots.lua is up to date, so that the swap of the program that starts
+ * bots isn't done. The swap stays noted, and swapped says once it's done.
+ */
+export class SwapNotDone extends Failure {}
+
 const couldntReload = (e: unknown) =>
-  new Failure(
+  new SwapNotDone(
     `rex-bots.lua is up to date, but Rex couldn't reload it (${explain(e)}). To load it, run: rex config reload`,
   );
 
@@ -77,11 +84,11 @@ const NOT_SWAPPED =
   "rex-bots.lua is up to date, but the swap of the program that starts bots went wrong.";
 
 // An error the list didn't expect, such as from a file it couldn't read, is said as part of what
-// it was doing: said, a sentence.
+// it was doing: said, a sentence. As: the kind of Failure it becomes.
 const unexpected =
-  (said: string) =>
+  (said: string, As: typeof Failure = Failure) =>
   (e: unknown): never => {
-    throw e instanceof Failure ? e : new Failure(`${said} ${explain(e)}`);
+    throw e instanceof Failure ? e : new As(`${said} ${explain(e)}`);
   };
 
 // The swap is noted first, and the recorded program forgotten, so only a program Rex starts from
@@ -147,7 +154,9 @@ async function update(run: Run, mod: Mod, { home, sleep, version }: Where): Prom
   const upToDate = await bringUpToDate(run, mod, { home, version }).catch(unexpected(NOT_UPDATED));
   if (!upToDate || !isSwapping(home)) return "unchanged";
   const { running, wrote } = upToDate;
-  return await swap(run, running, { home, sleep, wrote }).catch(unexpected(NOT_SWAPPED));
+  return await swap(run, running, { home, sleep, wrote }).catch(
+    unexpected(NOT_SWAPPED, SwapNotDone),
+  );
 }
 
 // Writes rex-bots.lua, unless it holds this version's text already, or a newer one's to keep.

@@ -2235,6 +2235,30 @@ describe("a new version of the list", () => {
     expect(statuses.at(-1)).toEqual({ state: "idle", app: "rex-bots" });
   });
 
+  // You swapped it with the list closed, so the swap is still noted when the file, changed by hand
+  // since, can't be brought up to date.
+  it("keeps marking the list's tab when the file wasn't updated, though an earlier swap is done", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await upgraded();
+    screen.renderer.destroy();
+    rex.ignoresKill = false;
+    programs.delete("41"); // pkill -KILL
+    await run(["rex", "config", "reload"]);
+    writeFileSync(inHome(ADDON), `${read(ADDON)}-- changed by hand\n`);
+    rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";
+    statuses = [];
+    await upgraded();
+    expect(await frame()).toContain("rex-bots.lua in Rex's config wasn't updated.");
+    await checkAt(at(4, 8, 1));
+    expect(await frame()).toContain("rex-bots.lua in Rex's config wasn't updated.");
+    expect(statuses.at(-1)).toEqual({
+      state: "error",
+      app: "rex-bots",
+      message: expect.stringContaining("rex-bots.lua in Rex's config wasn't updated."),
+    });
+  });
+
   it("marks the list's tab when Rex can't load the new file", async () => {
     await addedByOlderVersion();
     rex.cantLoad = "rex-bots.lua:40: attempt to call field 'pick' (a nil value)";

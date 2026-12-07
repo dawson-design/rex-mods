@@ -1,7 +1,7 @@
 // The list's state, and what each click does to it.
 
 import { batch, createSignal } from "solid-js";
-import { explain, Failure, giveUpAfter } from "../shared/program.ts";
+import { explain, giveUpAfter } from "../shared/program.ts";
 import { rexTooOld } from "../shared/rex/command.ts";
 import { isRunning, RUNNING } from "./background.ts";
 import {
@@ -16,7 +16,7 @@ import {
 } from "./check.ts";
 import { askClaude, askForBot } from "./claude.ts";
 import { addExample, hasSettings, installSkill, makeBotsFolder } from "./files.ts";
-import type { RexBotsAddon } from "./rex/config.ts";
+import { type RexBotsAddon, SwapNotDone } from "./rex/config.ts";
 import { oneAtATime } from "./watch.ts";
 
 // What went wrong in the last click, the last check, and the upgrade as the list started.
@@ -36,7 +36,7 @@ const OLD_PROGRAM_RUNNING =
 
 async function update(addon: RexBotsAddon) {
   const updated = await addon.update();
-  if (updated === "old program running") throw new Failure(OLD_PROGRAM_RUNNING);
+  if (updated === "old program running") throw new SwapNotDone(OLD_PROGRAM_RUNNING);
   return updated;
 }
 
@@ -155,11 +155,17 @@ export function createList(computer: Computer, addon: RexBotsAddon | null) {
     if ((await update(addon)) === "updated") setRunning(true);
   }
 
-  // What goes wrong in an upgrade stays until the list starts again, or a check finds that the
-  // swap it began is done, as when you've run what it said.
-  const upgrading = () => upgrade().catch((e: unknown) => report({ upgrade: explain(e) }));
+  // What goes wrong in an upgrade stays until the list starts again. When it's that the swap the
+  // upgrade began isn't done, it goes once a check finds the swap done, as when you've run what
+  // it said, but not when it's anything else, such as rex-bots.lua not being updated.
+  let swapNotDone = false;
+  const upgrading = () =>
+    upgrade().catch((e: unknown) => {
+      swapNotDone = e instanceof SwapNotDone;
+      report({ upgrade: explain(e) });
+    });
   async function isSwapDone() {
-    if (!addon || errors().upgrade === null) return false;
+    if (!addon || !swapNotDone) return false;
     return addon.swapped().catch(() => false); // and what went wrong stays
   }
 
