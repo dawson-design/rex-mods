@@ -23,8 +23,15 @@ export function BotsPage(props: { list: List }) {
         <Show when={list.offering()}>
           <Offer list={list} />
         </Show>
+        {/* As tall as its lines, so the rows below can't squeeze out the last one. */}
         <Show when={list.error()}>
-          <Label content={list.error() ?? ""} fg={COLOR.bad} wrapMode="word" paddingX={2} />
+          <Label
+            content={list.error() ?? ""}
+            fg={COLOR.bad}
+            wrapMode="word"
+            paddingX={2}
+            flexShrink={0}
+          />
         </Show>
         <scrollbox
           flexGrow={1}

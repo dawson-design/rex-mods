@@ -2174,6 +2174,15 @@ describe("a new version of the list", () => {
     expect([...programs]).toEqual(running);
   });
 
+  it("shows all of what's wrong, however many lines it takes", async () => {
+    await addedByOlderVersion();
+    rex.ignoresKill = true;
+    await open({ addable: true, path: "/usr/local/elsewhere:/bin", width: 80 });
+    const shown = (await frame()).replace(/\s+/g, ""); // wherever the lines break
+    expect(shown).toContain("rex-botsbackground$';rexconfigreload");
+    expect(shown).toContain("CheckGitHubWeekdaysat09:00");
+  });
+
   it("stops only your own programs that start bots, each by its PID", async () => {
     await addedByOlderVersion();
     programs.set("42", "-- Written by rex-bots 0.0.8 when you added it to Rex.");
