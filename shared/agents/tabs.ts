@@ -1,17 +1,21 @@
-// Reads from Rex which tabs are open, and what Claude says it's doing in its own.
+// Reads from Rex which tabs are open, and what the agent in each says it's doing, for the
+// agents agents.ts knows report it.
 
 import { z } from "zod";
 import { NoAnswer, type Run, readJson } from "../program.ts";
 import type { Follow } from "../rex/command.ts";
+import { STATUS_APPS } from "./agents.ts";
 
-// What Claude says it's doing, in Rex's own words for it.
+// What an agent says it's doing, in Rex's own words for it.
 export const AGENT_STATES = ["idle", "working", "blocked", "done", "error"] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
-// block: the block of the tab Claude runs in, or null when Claude isn't there or wasn't asked.
+// agent: what the tab's agent says it's doing, or null when it says nothing. block: the block it
+// says it in, or null when it says nothing or wasn't asked.
 export type Tab = Readonly<{
   id: string;
   label: string;
   agent: AgentState | null;
+  app: string | null; // the name the agent reports its status under, or null when it says nothing
   block: string | null;
 }>;
 
@@ -28,13 +32,13 @@ const StatusRecord = z.object({
 });
 const Status = z.object({ records: z.array(StatusRecord) });
 
-// Outside Rex there are no tabs. Throws NoAnswer when Rex doesn't list them. isClaudeTab: whether this tab, by its ID and name, is one
-// Claude was started in. session: the Rex session to read, which is this terminal's when left out. It
+// Outside Rex there are no tabs. Throws NoAnswer when Rex doesn't list them. isAgentTab: whether this tab, by its ID and name, is
+// one an agent was started in. session: the Rex session to read, which is this terminal's when left out. It
 // goes with every command, because in a Rex terminal rex looks for a block only in the
 // terminal's own session unless it's told which.
 export async function readTabs(
   run: Run,
-  isClaudeTab: (tab: Readonly<{ id: string; label: string }>) => boolean,
+  isAgentTab: (tab: Readonly<{ id: string; label: string }>) => boolean,
   session?: string,
 ): Promise<Tab[]> {
   const scope = session ? ["-s", session] : [];
@@ -46,15 +50,18 @@ export async function readTabs(
   return Promise.all(
     windows.map(async (window) => {
       const { window_id: id, label } = window;
-      const found = isClaudeTab({ id, label }) ? await claudeState(run, window, scope) : null;
-      return { id, label, agent: found?.state ?? null, block: found?.block ?? null };
+      const found = isAgentTab({ id, label }) ? await agentState(run, window, scope) : null;
+      const [agent, app, block] = [found?.state ?? null, found?.app ?? null, found?.block ?? null];
+      return { id, label, agent, app, block };
     }),
   );
 }
 
-// What Claude says, and the block it says it in, or null when Claude says nothing there. The tab
-// may have been split, so Claude can be in any of its blocks.
-async function claudeState(run: Run, { layers }: z.infer<typeof Window>, scope: readonly string[]) {
+// What the tab's agent says, and the block it says it in, or null when no agent says anything
+// there. The tab may have been split, so the agent can be in any of its blocks. Only agents
+// agents.ts knows count, so a program in another of the tab's blocks that reports its own status,
+// such as a build, isn't read as the agent.
+async function agentState(run: Run, { layers }: z.infer<typeof Window>, scope: readonly string[]) {
   const blocks = layers.flatMap((layer) => layer.blocks);
   const statuses = await Promise.all(
     blocks.map(async ({ block_id }) => {
@@ -66,8 +73,10 @@ async function claudeState(run: Run, { layers }: z.infer<typeof Window>, scope: 
   );
   const own = statuses
     .flat()
-    .find(({ id, effective_app }) => !id && effective_app === "claude-code");
-  return own ? { state: own.state ?? null, block: own.block } : null;
+    .find(({ id, effective_app }) => !id && STATUS_APPS.includes(effective_app ?? ""));
+  return own
+    ? { state: own.state ?? null, app: own.effective_app ?? null, block: own.block }
+    : null;
 }
 
 const Report = z.object({
@@ -87,7 +96,7 @@ const RexEvent = z.object({
   payload: z.object({ event: z.discriminatedUnion("type", [TabsChanged, BlockReported]) }),
 });
 
-// Claude reports every step it takes, so a report counts only when its state is new.
+// An agent reports every step it takes, so a report counts only when its state is new.
 export function watchTabs(follow: Follow, changed: () => void) {
   const states = new Map<string, AgentState | null>(); // by block
   return follow((line) => {

@@ -3,14 +3,15 @@
 import type { CliRenderer } from "@opentui/core";
 import { render } from "@opentui/solid";
 import { createSignal, Match, Switch } from "solid-js";
+import { type Agent, DEFAULT_AGENT } from "../shared/agents/agents.ts";
 import { readTabs, watchTabs } from "../shared/agents/tabs.ts";
 import { type Run, runProgram } from "../shared/program.ts";
 import { createAddon, keepChanges, updateAddon } from "../shared/rex/addon.ts";
 import { type Follow, followRex, openUrl } from "../shared/rex/command.ts";
 import { followTheme } from "../shared/screen/parts.tsx";
 import { type Ask, chooseAccount, signInTo } from "./accounts.ts";
-import { openClaude } from "./agent/launch.ts";
-import { isClaudeTab } from "./agent/tab.ts";
+import { openAgent } from "./agent/launch.ts";
+import { isAgentTab } from "./agent/tab.ts";
 import type { Services } from "./list.ts";
 import { loadFeed } from "./pulls/github.ts";
 import { marksFile } from "./pulls/marks.ts";
@@ -26,7 +27,8 @@ type Options = Readonly<{
   saveHost: (host: string) => void;
   checkouts: () => readonly string[]; // the folders in the settings now, which can have changed
   home: string;
-  claude: string | null;
+  agent: () => Agent; // the agent the settings choose now. Throws a Failure when they aren't valid.
+  which: (program: string) => string | null; // where a program is on PATH
   addable: boolean; // whether this is the installed program, running in Rex. Only that can be added to Rex.
   report: Report;
   run?: Run;
@@ -49,14 +51,25 @@ async function updateMod(run: Run) {
   return kept ? `rex-prs.lua in Rex's config was brought up to date. ${saved}` : null;
 }
 
+// The name of the agent the settings choose, or the default's when they aren't valid, which
+// starting one says.
+function nameOf(agent: () => Agent) {
+  try {
+    return agent().name;
+  } catch {
+    return DEFAULT_AGENT.name;
+  }
+}
+
 function servicesFor(host: string, options: Options): Services {
-  const { run = runProgram, follow = followRex, checkouts, claude, home } = options;
+  const { run = runProgram, follow = followRex, checkouts, agent, which, home } = options;
   return {
     loadFeed: () => loadFeed(run, host),
-    readTabs: () => readTabs(run, ({ label }) => isClaudeTab(label)),
+    readTabs: () => readTabs(run, ({ label }) => isAgentTab(label)),
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
-    openClaude: (item, starts) => openClaude({ run, host, checkouts, claude }, item, starts),
+    openAgent: (item, starts) => openAgent({ run, host, checkouts, agent, which }, item, starts),
+    agentName: () => nameOf(agent),
     openSignIn: () => signInTo(run, host),
     marks: marksFile(`${home}/.local/state/rex-prs/${host}.json`),
     report: options.report,

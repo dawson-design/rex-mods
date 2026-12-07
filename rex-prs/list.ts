@@ -5,7 +5,7 @@ import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
 import type { Tab } from "../shared/agents/tabs.ts";
 import { explain } from "../shared/program.ts";
 import type { Addon } from "../shared/rex/addon.ts";
-import { claudeAction, tabName, whyNot } from "./agent/tab.ts";
+import { agentAction, tabName, whyNot } from "./agent/tab.ts";
 import { type Loaded, REFRESH_MS } from "./pulls/feed.ts";
 import { SignedOut } from "./pulls/github.ts";
 import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.ts";
@@ -20,9 +20,10 @@ export type Services = Readonly<{
   readTabs: () => Promise<readonly Tab[]>;
   watchTabs: (changed: () => void) => () => void;
   openUrl: (url: string) => Promise<unknown>;
-  // Returns to Claude's tab for the PR, or with starts, opens one when there's none. Resolves
+  // Returns to the agent's tab for the PR, or with starts, opens one when there's none. Resolves
   // with whether it did either: without starts, a tab that has closed opens nothing.
-  openClaude: (item: Pull, starts: boolean) => Promise<boolean>;
+  openAgent: (item: Pull, starts: boolean) => Promise<boolean>;
+  agentName: () => string; // the name of the agent the settings choose now
   openSignIn: () => Promise<unknown>; // ends when the tab for signing in to the list's host closes
   marks: MarksFile;
   report: Report;
@@ -65,6 +66,7 @@ export function createList(services: Services) {
     signingIn: false,
     messages: [],
     offer: "later",
+    agent: services.agentName(),
   });
   const say: Context["say"] = (text, bad, lasts) =>
     set("messages", (messages) => [
@@ -249,7 +251,7 @@ function refresher(context: Context) {
       if (canOffer && !(await offerUnlessAdded(() => addon.isAdded()))) cantTell = true;
       if (!cantTell) await updateAddon();
     }
-    set({ refreshing: false });
+    set({ refreshing: false, agent: context.agentName() });
   };
 }
 
@@ -294,19 +296,19 @@ function choosing({ state, set, visible }: Context) {
   };
 }
 
-function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) {
+function opening({ state, set, say, updateTabs, openUrl, openAgent }: Context) {
   // Only one PR is set up at a time, but an open tab can always be returned to. A tab that has
   // closed since the list looked is started again only once the list has looked again and
   // checked the PR, as for any start.
-  async function claude(item: Pull): Promise<void> {
-    const action = claudeAction(item, state.tabs, state.preparing);
-    const refused = whyNot(action);
+  async function agent(item: Pull): Promise<void> {
+    const action = agentAction(item, state.tabs, state.preparing);
+    const refused = whyNot(action, state.agent);
     if (refused) return say(refused, false, "pick");
     const starts = action === "start";
     if (starts) set({ preparing: item.id });
     let closed = false;
     try {
-      closed = !(await openClaude(item, starts));
+      closed = !(await openAgent(item, starts));
     } catch (e) {
       const could = starts ? "Could not start" : "Could not go back to";
       say(`${could} "${tabName(item)}": ${explain(e)}`, true, "seen");
@@ -314,7 +316,7 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
     if (starts) set({ preparing: null });
     await updateTabs();
     if (!closed) return;
-    if (claudeAction(item, state.tabs, state.preparing) === "start") return claude(item);
+    if (agentAction(item, state.tabs, state.preparing) === "start") return agent(item);
     say(`Could not go back to "${tabName(item)}": Its tab has closed.`, true, "seen");
   }
 
@@ -326,7 +328,7 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
         say(explain(e), true, "seen");
       }
     },
-    claude,
+    agent,
   };
 }
 

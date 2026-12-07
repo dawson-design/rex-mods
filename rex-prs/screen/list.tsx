@@ -77,7 +77,7 @@ function useListKeys(list: List, { search, reveal, switchAccount }: Keys) {
     l: offersSignIn(list.state) ? list.signIn : null,
     space: withCurrent(list.see),
     a: withCurrent(list.ack),
-    c: withCurrent(list.claude),
+    c: withCurrent(list.agent),
     r: list.refresh,
     "/": () => search()?.focus(),
     s: switchAccount,
