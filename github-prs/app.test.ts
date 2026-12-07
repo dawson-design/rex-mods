@@ -850,7 +850,8 @@ describe("the first run", () => {
     write(inHome(".config/github-prs/settings.json"), JSON.stringify({ checkouts: "src" }));
     await point("api #12");
     await click("Review  ");
-    expect(await frame()).toContain(`"checkouts" must be a list of folders`);
+    const shown = (await frame()).replace(/\s+/g, " "); // as one line: where it wraps depends on the temp folder's path
+    expect(shown).toContain(`"checkouts" must be a list of folders`);
   });
 
   it.each([
