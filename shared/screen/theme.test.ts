@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "bun:test";
 import type { TerminalColors } from "@opentui/core";
-import { contrast, type Theme, themeFrom } from "../shared/screen/theme.ts";
+import { contrast, type Theme, themeFrom } from "./theme.ts";
 
 // What a terminal says its colors are: its background, text, and 16-color palette, of which only
 // red, green, yellow, blue and magenta are used.
