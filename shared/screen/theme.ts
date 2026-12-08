@@ -19,6 +19,9 @@ export type Theme = Readonly<{
   bad: string;
   warn: string;
   good: string;
+  orange: string;
+  pink: string;
+  violet: string;
   strong: string;
   strongHover: string;
   onStrong: string;
@@ -59,6 +62,10 @@ const NEUTRAL: Readonly<Record<"dark" | "light", Base>> = {
     green: "#1a7f37",
   },
 };
+
+// Rex's own colors, from its icon, for the bots' robots. Unlike the others, they don't come from
+// the terminal, so the robots look like Rex's whatever the theme.
+const REX = { orange: "#ff8a3d", pink: "#ff4fa3", violet: "#8f5cff" } as const;
 
 // Where each color is in the terminal's 16-color palette.
 const SLOT = { red: 1, green: 2, yellow: 3, blue: 4, magenta: 5 } as const;
@@ -105,6 +112,9 @@ export function themeFrom(colors: TerminalColors | null, mode: Mode): Theme {
     bad: readable(base.red, MARK_CONTRAST),
     warn: readable(base.yellow, MARK_CONTRAST),
     good: readable(base.green, MARK_CONTRAST),
+    orange: readable(REX.orange, MARK_CONTRAST),
+    pink: readable(REX.pink, MARK_CONTRAST),
+    violet: readable(REX.violet, MARK_CONTRAST),
     strong,
     strongHover,
     onStrong,

@@ -59,7 +59,16 @@ const LOW_CONTRAST = terminal("#2b2b2b", "#7a7a7a", [
 ]);
 
 const TEXT: readonly (keyof Theme)[] = ["seen", "muted"];
-const MARKS: readonly (keyof Theme)[] = ["accent", "bot", "bad", "warn", "good"];
+const MARKS: readonly (keyof Theme)[] = [
+  "accent",
+  "bot",
+  "bad",
+  "warn",
+  "good",
+  "orange",
+  "pink",
+  "violet",
+];
 
 describe("a theme from the terminal's colors", () => {
   it("uses a theme's own colors when they already read well", () => {
@@ -98,6 +107,13 @@ describe("a theme from the terminal's colors", () => {
       expect(onFills(part)).toBeGreaterThanOrEqual(Math.min(ratio, onFills(part, theme.text)));
     for (const part of TEXT) reaches(part, 4.5);
     for (const part of MARKS) reaches(part, 3);
+  });
+
+  it("keeps Rex's own colors, whatever the terminal's, lightening any too dark to read", () => {
+    const theme = themeFrom(DRACULA, "dark");
+    expect(theme).toMatchObject({ orange: "#ff8a3d", pink: "#ff4fa3" });
+    expect(contrast("#8f5cff", theme.row)).toBeLessThan(3);
+    expect(theme.violet).not.toBe("#8f5cff");
   });
 
   it("makes a mark that's hard to read readable, keeping its hue", () => {
