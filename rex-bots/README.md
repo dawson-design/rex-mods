@@ -48,6 +48,7 @@ Read today.md and suggest what to do first. Don't change any files.
 - `folder` is where the agent starts, so that folder's `CLAUDE.md` and permissions apply. If it isn't there, the bot doesn't start.
 - `agent` is the agent that runs the bot: `claude`, `codex`, `gemini`, `copilot`, `pi` or `cursor`, or a command as a list, such as `["my-agent", "--fast"]`, which gets the prompt last. It's `claude` when it's left out. See [Other agents](#other-agents).
 - `tab` is `new` or `same`, and `new` when it's left out. See [A new tab or the same tab](#a-new-tab-or-the-same-tab).
+- `color` is the color of the bot's robot in the list: `orange`, `pink`, `violet`, `blue`, `green` or `yellow`. It's `auto` when it's left out, which picks one from the bot's file name.
 - The rest is the prompt.
 
 **New bot** and **Edit** in the list open Claude to write the file with you. **Run now** starts a bot at once, so you can try it before its time comes.

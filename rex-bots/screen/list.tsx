@@ -1,16 +1,20 @@
 // The list of bots.
 
 import type { ScrollBoxRenderable } from "@opentui/core";
+import { useTerminalDimensions } from "@opentui/solid";
 import { type Accessor, For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
 import type { Theme } from "../../shared/screen/theme.ts";
-import type { BotFile } from "../bot.ts";
+import type { BotColor, BotFile } from "../bot.ts";
 import { type Checked, type Doing, whyNotStarted } from "../check.ts";
 import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
 import { scheduleShown, when } from "../words.ts";
 import { createCurrent, EXAMPLE, Footer, rowOf, useListKeys } from "./keys.tsx";
+import { clockFace, colorFor, crewFor } from "./robots/draw.ts";
+import { Robot } from "./robots/Robot.tsx";
+import type { Look } from "./robots/robot.ts";
 
 // The whole screen: the header, the offer to add bots to Rex, what's wrong, and a row for each
 // bot, or the example when there are none.
@@ -60,7 +64,14 @@ export function BotsPage(props: { list: List }) {
         >
           <For each={files()}>
             {(file) => (
-              <Row id={file.file} current={current() === file.file} actions={actions(list, file)}>
+              <Row
+                id={file.file}
+                current={current() === file.file}
+                actions={actions(list, file)}
+                look={lookOf(file, list.checked(), list.activity().get(file.file))}
+                color={file.ok ? file.bot.color : "auto"}
+                clock={clockOf(file, list.checked())}
+              >
                 {file.ok ? (
                   <Bot {...file} checked={list.checked()} doing={list.activity().get(file.file)} />
                 ) : (
@@ -152,29 +163,57 @@ const actions = (list: List, { file, ok }: BotFile): Action[] => [
 ];
 
 // id: the bot's file, or EXAMPLE. current: whether the keys act on this row, which is filled.
-type RowProps = ParentProps<{ id: string; current: boolean; actions: readonly Action[] }>;
+// look: what the bot's robot shows, at the start of the row; the example has none. color: the
+// robot's color setting, auto when the file doesn't choose or can't be read. clock: the clock face
+// an idle robot shows for the bot's next run.
+type RowProps = ParentProps<{
+  id: string;
+  current: boolean;
+  actions: readonly Action[];
+  look?: Look;
+  color?: BotColor | "auto";
+  clock?: string | undefined;
+}>;
 
-const Row = (props: RowProps) => (
-  <box
-    id={props.id}
-    backgroundColor={props.current ? COLOR.row : COLOR.background}
-    flexDirection="row"
-    gap={2}
-    flexShrink={0}
-    paddingX={2}
-    paddingTop={1}
-    border={["bottom"]}
-    customBorderChars={BOTTOM_LINE}
-    borderColor={COLOR.line}
-  >
-    <box flexGrow={1} flexShrink={1}>
-      {props.children}
+// The narrowest list that has room for a robot beside a row's lines and buttons, with the times
+// of its runs in full. A narrower list leaves the robots out.
+export const ROBOTS_FROM_COLUMNS = 90;
+
+const Row = (props: RowProps) => {
+  const size = useTerminalDimensions();
+  const look = () => (size().width >= ROBOTS_FROM_COLUMNS ? props.look : undefined);
+  return (
+    <box
+      id={props.id}
+      backgroundColor={props.current ? COLOR.row : COLOR.background}
+      flexDirection="row"
+      gap={2}
+      flexShrink={0}
+      paddingX={2}
+      paddingTop={1}
+      border={["bottom"]}
+      customBorderChars={BOTTOM_LINE}
+      borderColor={COLOR.line}
+    >
+      <Show when={look()}>
+        {(look: Accessor<Look>) => (
+          <Robot
+            crew={crewFor(props.id)}
+            color={colorFor(props.id, props.color ?? "auto")}
+            look={look()}
+            emoji={look() === "idle" ? props.clock : undefined}
+          />
+        )}
+      </Show>
+      <box flexGrow={1} flexShrink={1}>
+        {props.children}
+      </box>
+      <Across gap={1}>
+        <For each={props.actions}>{({ text, press }) => <Button text={text} press={press} />}</For>
+      </Across>
     </box>
-    <Across gap={1}>
-      <For each={props.actions}>{({ text, press }) => <Button text={text} press={press} />}</For>
-    </Across>
-  </box>
-);
+  );
+};
 
 type Ready = Extract<BotFile, { ok: true }>;
 type Mistaken = Extract<BotFile, { ok: false }>;
@@ -216,11 +255,37 @@ const WhyNotStarted = (props: { file: BotFile; checked: Checked | null }) => (
   </Show>
 );
 
+/**
+ * What a bot's robot shows: tangled when its file has a mistake; working or waiting as Claude is
+ * in its latest run; soaked when it didn't start; otherwise idle.
+ */
+export function lookOf(file: BotFile, checked: Checked | null, doing: Doing | undefined): Look {
+  if (!file.ok) return "broken";
+  if (doing === "working") return "working";
+  if (doing === "blocked") return "waiting";
+  if (checked && whyNotStarted(checked, file)) return "notStarted";
+  return "idle";
+}
+
 // A bot that's due starts at the next check, unless it keeps one tab and waits for it.
-function times({ file, bot }: Ready, checked: Checked | null) {
+// When the bot runs next, counted from when it was first seen or last ran, or null before the list
+// has looked, or for a schedule that never comes again.
+function nextOf({ file, bot }: Ready, checked: Checked | null) {
   const run = checked?.runs[file];
-  const next = run && nextRun(bot.schedule, new Date(run.since));
-  if (!checked || !next) return "";
+  return (run && nextRun(bot.schedule, new Date(run.since))) ?? null;
+}
+
+// The clock face for an idle bot's next run, while it's still to come.
+function clockOf(file: BotFile, checked: Checked | null) {
+  const next = file.ok ? nextOf(file, checked) : null;
+  return next && checked && next > checked.at ? clockFace(next) : undefined;
+}
+
+function times(ready: Ready, checked: Checked | null) {
+  const { file } = ready;
+  const run = checked?.runs[file];
+  const next = nextOf(ready, checked);
+  if (!checked || !run || !next) return "";
   const last = run.lastRun ? when(new Date(run.lastRun)) : "never";
   const due = checked.held.includes(file) ? "waits for its tab" : "due now";
   return `Next: ${next <= checked.at ? due : when(next)}   Last: ${last}`;

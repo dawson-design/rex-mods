@@ -1332,7 +1332,10 @@ describe("a Rex that's too old to start Claude", () => {
     ["by Run now", () => click("Run now")],
   ])("is the reason a bot gives for not starting %s", async (_how, startIt) => {
     await startIt();
-    expect(await frame()).toContain("needs a newer Rex than 0.1.0-preview.25");
+    // The reason wraps beside the bot's robot, after the version's dash.
+    const shown = await frame();
+    expect(shown).toContain("needs a newer Rex than 0.1.0-");
+    expect(shown).toContain("preview.25. Update Rex");
     expect(await frame()).not.toContain("unknown flag");
     const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
     expect(runs["github.md"]?.error).toStartWith("This needs a newer Rex than 0.1.0-preview.25.");
@@ -2224,7 +2227,7 @@ describe("a bot's row", () => {
     expect(started()).toEqual(["Check GitHub"]);
   });
 
-  it("fits beside its buttons at 80 columns, with the times of its runs", async () => {
+  it("leaves its robot out at 80 columns, so its lines fit beside its buttons", async () => {
     writeBot("github.md", bot("Check GitHub", "0 9,13 * * 1-5"));
     screen.renderer.destroy();
     await open({ width: 80 });
@@ -2240,6 +2243,19 @@ describe("a bot's row", () => {
     ]) {
       expect(shown).toContain(text);
     }
+    expect(shown).not.toContain("╭");
+  });
+
+  it("has room for its robot from 90 columns, with the times of its runs in full", async () => {
+    writeBot("github.md", bot("Check GitHub", "0 9,13 * * 1-5"));
+    screen.renderer.destroy();
+    await open({ width: 90 });
+    await click("Run now");
+    await claudeSays({ "Check GitHub": "blocked" });
+    const shown = await frame();
+    expect(shown).toContain("╭─");
+    expect(shown).toContain("Next: Fri Dec 04 09:00   Last: Fri Dec 04 08:00");
+    expect(shown).toContain("Run now");
   });
 });
 
