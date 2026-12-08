@@ -1225,6 +1225,46 @@ describe("a bot that keeps one tab", () => {
     expect(sent).toEqual([]);
   });
 
+  describe("once its file chooses another agent", () => {
+    const CODEX = SAME.replace("tab: same", "agent: codex\ntab: same");
+    beforeEach(() => writeBot("github.md", CODEX));
+
+    it("opens a tab with that agent, and closes the old one once it has finished", async () => {
+      rex.tabs = { "Check GitHub": "done" }; // Claude's, from before
+      ownTabs("github.md", "Check GitHub");
+      await checkAt(at(4, 9));
+      expect(sent).toEqual([]);
+      expect(started()).toEqual(["Check GitHub"]);
+      const call = calls.find(([, noun, verb]) => noun === "window" && verb === "new");
+      expect(call).toContain("/bin/codex");
+      expect(rex.closed).toEqual([tab(0)]);
+      expect(runs()["github.md"].tabs).toEqual([tab(1)]);
+    });
+
+    it("doesn't wait for the old agent, and leaves its tab while it's busy", async () => {
+      rex.tabs = { "Check GitHub": "working" };
+      ownTabs("github.md", "Check GitHub");
+      await checkAt(at(4, 9));
+      expect(started()).toEqual(["Check GitHub"]);
+      expect(rex.closed).toEqual([]);
+    });
+
+    it("continues in the new agent's tab after that", async () => {
+      rex.tabs = { "Check GitHub": ["done", { app: "codex", state: "done" }] };
+      ownTabs("github.md", "Check GitHub");
+      await checkAt(at(4, 9));
+      expect(started()).toEqual([]);
+      expect(sent).toHaveLength(1);
+    });
+
+    it("still waits in its tab while no agent there has said anything yet", async () => {
+      rex.tabs = { "Check GitHub": null };
+      ownTabs("github.md", "Check GitHub");
+      await checkAt(at(4, 9));
+      expect([started(), sent]).toEqual([[], []]);
+    });
+  });
+
   it("says why rex-bots run waits while its tab is in use", async () => {
     rex.tabs = { "Check GitHub": "working" };
     ownTabs("github.md", "Check GitHub");
