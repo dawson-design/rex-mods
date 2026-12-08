@@ -1,10 +1,12 @@
 // Checks the bot icons' frames (screen/signals/frames) against looks.json: each look has its frames
-// in both themes, each PNG is the same size, and only a still look has one frame.
+// in both themes, frames/index.ts imports each one, each PNG is the same size, and only a still
+// look has one frame.
 
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { NativeImage } from "@opentui/core";
+import { FRAME_FILES } from "./screen/signals/frames/index.ts";
 import { FRAMES, frameFile, frameImage, type Look } from "./screen/signals/SignalIcon.tsx";
 
 const THEMES = ["dark", "light"] as const;
@@ -18,6 +20,15 @@ describe("the bot icons' frames", () => {
       Array.from({ length: FRAMES[look].frames }, (_, i) => `${look}-${i}.png`),
     );
     expect(files(theme)).toEqual(expected.sort());
+  });
+
+  it("are each imported by frames/index.ts, so a compiled build embeds them", () => {
+    const expected = THEMES.flatMap((theme) =>
+      looks.flatMap((look) =>
+        Array.from({ length: FRAMES[look].frames }, (_, i) => `${theme}/${look}-${i}`),
+      ),
+    );
+    expect(Object.keys(FRAME_FILES).sort()).toEqual(expected.sort());
   });
 
   it("are all the same size", () => {

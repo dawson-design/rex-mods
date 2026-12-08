@@ -1,13 +1,14 @@
 // The icon at the start of a bot's row, showing what the bot is doing: an animated line drawing,
 // shown as a terminal image. The frames are PNGs rendered ahead of time (frames/), one set for dark
 // terminals and one for light; looks.json says how many frames each look has and how long each
-// shows. A frame on a row with a color of its own is laid over that color first (blend.ts).
+// shows, and frames/index.ts imports each PNG so a compiled build embeds it. A frame on a row with a color of its own is laid over that color first (blend.ts).
 
 import { readFileSync } from "node:fs";
 import { CliRenderEvents, NativeImage, type ThemeMode } from "@opentui/core";
 import { useRenderer } from "@opentui/solid";
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js";
 import { overColor } from "./blend.ts";
+import { FRAME_FILES } from "./frames/index.ts";
 import LOOKS from "./frames/looks.json";
 
 /**
@@ -30,12 +31,16 @@ type Theme = "dark" | "light";
 const themeOf = (mode: ThemeMode | null): Theme => (mode === "light" ? "light" : "dark");
 
 /**
- * Where a frame's PNG is.
+ * Where a frame's PNG is: in the source tree, or embedded in a compiled build.
  * @param theme the set: dark for dark terminals, light for light ones.
  * @param index from 0 to the look's frames - 1.
+ * @throws when frames/index.ts has no such frame, which is a bug: signals.test.ts checks every one.
  */
-export const frameFile = (theme: Theme, look: Look, index: number) =>
-  new URL(`./frames/${theme}/${look}-${index}.png`, import.meta.url);
+export function frameFile(theme: Theme, look: Look, index: number): string {
+  const file = FRAME_FILES[`${theme}/${look}-${index}`];
+  if (!file) throw new Error(`No icon frame ${theme}/${look}-${index}.`);
+  return file;
+}
 
 const decoded = new Map<string, NativeImage>();
 
