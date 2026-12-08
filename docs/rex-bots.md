@@ -91,7 +91,19 @@ rex-bots never closes a tab its runs didn't open, even one with the bot's name.
 
 ### What the list shows
 
-Each row shows the bot's name, its schedule in words, when it runs next, and when it last started or tried to:
+Each row shows the bot's name, its schedule in words, when it runs next, and when it last started or tried to. A stripe down its left edge, in the bot's `color`, tells bots apart. Where the list is 90 columns wide or more, an icon beside the stripe shows what the bot is doing:
+
+| Icon | Meaning |
+|---|---|
+| A clock | Waiting for its next run. |
+| A turning ship's wheel | An agent in one of the bot's tabs is working. |
+| A ringing bell | An agent in one of the bot's tabs needs an answer. |
+| A thunderstorm | The bot's file has a mistake. |
+| A rain cloud | The bot didn't start. |
+
+The icons are pictures, which Rex shows in full. A terminal that can't show pictures draws them in blocks.
+
+The row's text:
 
 ```
 Check GitHub   Weekdays at 09:00, 13:00
@@ -197,6 +209,7 @@ rex-bots can tell a run has finished only when the agent reports its status to R
 | `folder` | Yes | Where the agent starts. Starts with `/` or `~/`. If it's missing, the bot doesn't start. |
 | `agent` | No | `claude` (default), `codex`, `gemini`, `copilot`, `pi` or `cursor`, or a command as a list, such as `["my-agent", "--fast"]`, which gets the prompt last. |
 | `tab` | No | `new` (default) or `same`. `same` needs an agent that reports its status. |
+| `color` | No | The color of the bot's stripe in the list: `orange`, `pink`, `violet`, `blue`, `green` or `yellow`. `auto` (default) picks one from the bot's file name. |
 | *(body)* | Yes | The prompt, below the settings. |
 
 When two files share a name, the first keeps it, and the second shows a mistake.

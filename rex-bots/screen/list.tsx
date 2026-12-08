@@ -1,16 +1,19 @@
 // The list of bots.
 
-import type { ScrollBoxRenderable } from "@opentui/core";
+import type { BorderCharacters, ScrollBoxRenderable } from "@opentui/core";
+import { useTerminalDimensions } from "@opentui/solid";
 import { type Accessor, For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
 import type { Theme } from "../../shared/screen/theme.ts";
-import type { BotFile } from "../bot.ts";
+import type { BotColor, BotFile } from "../bot.ts";
 import { type Checked, type Doing, whyNotStarted } from "../check.ts";
 import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
 import { scheduleShown, when } from "../words.ts";
+import { colorFor, SHADE } from "./colors.ts";
 import { createCurrent, EXAMPLE, Footer, rowOf, useListKeys } from "./keys.tsx";
+import { type Look, SignalIcon } from "./signals/SignalIcon.tsx";
 
 // The whole screen: the header, the offer to add bots to Rex, what's wrong, and a row for each
 // bot, or the example when there are none.
@@ -60,7 +63,13 @@ export function BotsPage(props: { list: List }) {
         >
           <For each={files()}>
             {(file) => (
-              <Row id={file.file} current={current() === file.file} actions={actions(list, file)}>
+              <Row
+                id={file.file}
+                current={current() === file.file}
+                actions={actions(list, file)}
+                look={lookOf(file, list.checked(), list.activity().get(file.file))}
+                color={file.ok ? file.bot.color : "auto"}
+              >
                 {file.ok ? (
                   <Bot {...file} checked={list.checked()} doing={list.activity().get(file.file)} />
                 ) : (
@@ -152,29 +161,72 @@ const actions = (list: List, { file, ok }: BotFile): Action[] => [
 ];
 
 // id: the bot's file, or EXAMPLE. current: whether the keys act on this row, which is filled.
-type RowProps = ParentProps<{ id: string; current: boolean; actions: readonly Action[] }>;
+// look: what the bot's icon shows, at the start of the row; the example has neither icon nor
+// stripe. color: the bot's color setting, for its stripe; auto when the file doesn't choose or
+// can't be read.
+type RowProps = ParentProps<{
+  id: string;
+  current: boolean;
+  actions: readonly Action[];
+  look?: Look;
+  color?: BotColor | "auto";
+}>;
 
-const Row = (props: RowProps) => (
-  <box
-    id={props.id}
-    backgroundColor={props.current ? COLOR.row : COLOR.background}
-    flexDirection="row"
-    gap={2}
-    flexShrink={0}
-    paddingX={2}
-    paddingTop={1}
-    border={["bottom"]}
-    customBorderChars={BOTTOM_LINE}
-    borderColor={COLOR.line}
-  >
-    <box flexGrow={1} flexShrink={1}>
-      {props.children}
+// The narrowest list that has room for an icon beside a row's lines and buttons, with the times
+// of its runs in full. A narrower list leaves the icons out; the stripe stays.
+export const ICONS_FROM_COLUMNS = 90;
+
+// The stripe down a row's left edge, a quarter of a cell wide, in its bot's color.
+const STRIPE: BorderCharacters = {
+  topLeft: "▎",
+  topRight: "▎",
+  bottomLeft: "▎",
+  bottomRight: "▎",
+  horizontal: "▎",
+  vertical: "▎",
+  topT: "▎",
+  bottomT: "▎",
+  leftT: "▎",
+  rightT: "▎",
+  cross: "▎",
+};
+
+const Row = (props: RowProps) => {
+  const size = useTerminalDimensions();
+  const look = () => (size().width >= ICONS_FROM_COLUMNS ? props.look : undefined);
+  const stripe = () => COLOR[SHADE[colorFor(props.id, props.color ?? "auto")]];
+  return (
+    <box
+      id={props.id}
+      backgroundColor={props.current ? COLOR.row : COLOR.background}
+      flexShrink={0}
+      border={["bottom"]}
+      customBorderChars={BOTTOM_LINE}
+      borderColor={COLOR.line}
+    >
+      <box
+        flexDirection="row"
+        gap={2}
+        paddingLeft={props.look ? 1 : 2}
+        paddingRight={2}
+        paddingTop={1}
+        border={props.look ? ["left"] : []}
+        customBorderChars={STRIPE}
+        borderColor={stripe()}
+      >
+        <Show when={look()}>{(look: Accessor<Look>) => <SignalIcon look={look()} />}</Show>
+        <box flexGrow={1} flexShrink={1}>
+          {props.children}
+        </box>
+        <Across gap={1}>
+          <For each={props.actions}>
+            {({ text, press }) => <Button text={text} press={press} />}
+          </For>
+        </Across>
+      </box>
     </box>
-    <Across gap={1}>
-      <For each={props.actions}>{({ text, press }) => <Button text={text} press={press} />}</For>
-    </Across>
-  </box>
-);
+  );
+};
 
 type Ready = Extract<BotFile, { ok: true }>;
 type Mistaken = Extract<BotFile, { ok: false }>;
@@ -215,6 +267,18 @@ const WhyNotStarted = (props: { file: BotFile; checked: Checked | null }) => (
     {(why: Accessor<string>) => <Label content={why()} fg={COLOR.bad} wrapMode="word" />}
   </Show>
 );
+
+/**
+ * What a bot's icon shows: a storm when its file has a mistake; working or waiting as its agent is
+ * in its latest run; rain when it didn't start; otherwise idle.
+ */
+export function lookOf(file: BotFile, checked: Checked | null, doing: Doing | undefined): Look {
+  if (!file.ok) return "broken";
+  if (doing === "working") return "working";
+  if (doing === "blocked") return "waiting";
+  if (checked && whyNotStarted(checked, file)) return "notStarted";
+  return "idle";
+}
 
 // A bot that's due starts at the next check, unless it keeps one tab and waits for it.
 function times({ file, bot }: Ready, checked: Checked | null) {

@@ -13,6 +13,7 @@ const bot = (name: string, schedule = "0 9 * * 1-5") =>
       folder: "/work",
       agent: DEFAULT_AGENT,
       tab: "new",
+      color: "auto",
       prompt: "Check my inbox.",
     },
   }) as const;
