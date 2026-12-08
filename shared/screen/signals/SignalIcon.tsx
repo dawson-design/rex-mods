@@ -1,5 +1,5 @@
-// The icon at the start of a bot's row, showing what the bot is doing: an animated line drawing,
-// shown as a terminal image. The frames are PNGs rendered ahead of time (frames/), one set for dark
+// The icon at the start of a row in either mod's list, showing the state of a bot or a PR: a line
+// drawing, shown as a terminal image, still or animated. The frames are PNGs rendered ahead of time (frames/), one set for dark
 // terminals and one for light; looks.json says how many frames each look has and how long each
 // shows, and frames/index.ts imports each PNG so a compiled build embeds it. A frame on a row with a color of its own is laid over that color first (blend.ts).
 
@@ -24,8 +24,11 @@ export type Look = keyof typeof LOOKS;
 /** The frames of each look: how many, and how many milliseconds each shows. */
 export const FRAMES: Readonly<Record<Look, { frames: number; ms: number }>> = LOOKS;
 
-/** How many cells the icon takes. */
-export const ICON = { columns: 7, rows: 3 };
+/** How many cells the icon takes, unless it's given a size: a bot row's. */
+export const ICON: Size = { columns: 7, rows: 3 };
+
+/** An icon's size in terminal cells. */
+export type Size = Readonly<{ columns: number; rows: number }>;
 
 type Theme = "dark" | "light";
 const themeOf = (mode: ThemeMode | null): Theme => (mode === "light" ? "light" : "dark");
@@ -78,14 +81,16 @@ function useThemeMode(): Accessor<Theme> {
 }
 
 /**
- * A bot's icon, ICON.columns wide and ICON.rows tall, in the frames for the terminal's light or
+ * An icon, ICON.columns wide and ICON.rows tall unless given a size, in the frames for the terminal's light or
  * dark mode. A look with one frame is still and starts no timer; one with more steps through them,
  * round and round, until the look changes.
- * @param props.look what the bot is doing.
+ * @param props.look the state of the row's bot or PR.
  * @param props.under the color of the row it's on, as #rrggbb, or undefined on a row that leaves
  *   the terminal's own background.
+ * @param props.size how many cells it takes; ICON when left out.
  */
-export function SignalIcon(props: { look: Look; under?: string | undefined }) {
+export function SignalIcon(props: { look: Look; under?: string | undefined; size?: Size }) {
+  const size = () => props.size ?? ICON;
   const theme = useThemeMode();
   const [index, setIndex] = createSignal(0);
   createEffect(() => {
@@ -96,13 +101,13 @@ export function SignalIcon(props: { look: Look; under?: string | undefined }) {
     onCleanup(() => clearInterval(timer));
   });
   return (
-    <box width={ICON.columns} height={ICON.rows} flexShrink={0}>
+    <box width={size().columns} height={size().rows} flexShrink={0}>
       <image
         source={frameImage(theme(), props.look, index(), props.under)}
         fit="fit"
         protocol="auto"
-        width={ICON.columns}
-        height={ICON.rows}
+        width={size().columns}
+        height={size().rows}
       />
     </box>
   );

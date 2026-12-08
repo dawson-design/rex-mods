@@ -19,14 +19,15 @@ import { rgbToHex, type TerminalColors } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { type Run, runProgram, TIMED_OUT } from "../shared/program.ts";
 import { COLOR } from "../shared/screen/parts.tsx";
+import { FRAMES, ICON } from "../shared/screen/signals/SignalIcon.tsx";
+import { SHADE } from "../shared/screen/stripe.ts";
 import { type Theme, themeFrom } from "../shared/screen/theme.ts";
 import { RUNNING, startInBackground } from "./background.ts";
 import { carryOut, readCommand } from "./commands.ts";
 import { recordProgram } from "./files.ts";
 import { rexBotsAddon } from "./rex/config.ts";
 import type { Report } from "./rex/status.ts";
-import { colorFor, SHADE } from "./screen/colors.ts";
-import { FRAMES, ICON } from "./screen/signals/SignalIcon.tsx";
+import { colorFor } from "./screen/colors.ts";
 import { start } from "./start.tsx";
 import type { Follow } from "./watch.ts";
 

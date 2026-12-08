@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { AgentSetting } from "../shared/agents/agents.ts";
+import { STRIPE_COLORS, type StripeColor } from "../shared/screen/stripe.ts";
 import { nextRun } from "./schedule.ts";
 
 const NAME_ERROR = `"name" must be one line of text that doesn't start with "-".`;
@@ -9,8 +10,8 @@ const SCHEDULE_ERROR = `"schedule" must be a cron schedule, such as "0 9 * * 1-5
 const FOLDER_ERROR = `"folder" must start with / or ~/.`;
 const TAB_ERROR = `"tab" must be new or same.`;
 /** The colors a bot's stripe can be, besides auto, which picks one from the bot's file name. */
-export const BOT_COLORS = ["orange", "pink", "violet", "blue", "green", "yellow"] as const;
-export type BotColor = (typeof BOT_COLORS)[number];
+export const BOT_COLORS = STRIPE_COLORS;
+export type BotColor = StripeColor;
 const COLOR_ERROR = `"color" must be auto, ${BOT_COLORS.slice(0, -1).join(", ")} or ${BOT_COLORS.at(-1)}.`;
 const SAME_ERROR = `"tab: same" needs an agent that says when it has finished, such as claude or codex.`;
 

@@ -1,7 +1,7 @@
 // Tests overColor, which lays an icon frame over the highlighted row's color.
 
 import { describe, expect, it } from "bun:test";
-import { overColor } from "./screen/signals/blend.ts";
+import { overColor } from "../shared/screen/signals/blend.ts";
 
 describe("overColor", () => {
   it("shows the color where the picture is clear", () => {

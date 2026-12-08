@@ -1,19 +1,20 @@
 // The list of bots.
 
-import type { BorderCharacters, ScrollBoxRenderable } from "@opentui/core";
+import type { ScrollBoxRenderable } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/solid";
 import { type Accessor, For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
+import { type Look, SignalIcon } from "../../shared/screen/signals/SignalIcon.tsx";
+import { SHADE, STRIPE } from "../../shared/screen/stripe.ts";
 import type { Theme } from "../../shared/screen/theme.ts";
 import type { BotColor, BotFile } from "../bot.ts";
 import { type Checked, type Doing, whyNotStarted } from "../check.ts";
 import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
 import { scheduleShown, when } from "../words.ts";
-import { colorFor, SHADE } from "./colors.ts";
+import { colorFor } from "./colors.ts";
 import { createCurrent, EXAMPLE, Footer, rowOf, useListKeys } from "./keys.tsx";
-import { type Look, SignalIcon } from "./signals/SignalIcon.tsx";
 
 // The whole screen: the header, the offer to add bots to Rex, what's wrong, and a row for each
 // bot, or the example when there are none.
@@ -175,21 +176,6 @@ type RowProps = ParentProps<{
 // The narrowest list that has room for an icon beside a row's lines and buttons, with the times
 // of its runs in full. A narrower list leaves the icons out; the stripe stays.
 export const ICONS_FROM_COLUMNS = 90;
-
-// The stripe down a row's left edge, a quarter of a cell wide, in its bot's color.
-const STRIPE: BorderCharacters = {
-  topLeft: "▎",
-  topRight: "▎",
-  bottomLeft: "▎",
-  bottomRight: "▎",
-  horizontal: "▎",
-  vertical: "▎",
-  topT: "▎",
-  bottomT: "▎",
-  leftT: "▎",
-  rightT: "▎",
-  cross: "▎",
-};
 
 const Row = (props: RowProps) => {
   const size = useTerminalDimensions();

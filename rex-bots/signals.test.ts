@@ -1,4 +1,4 @@
-// Checks the bot icons' frames (screen/signals/frames) against looks.json: each look has its frames
+// Checks the bot icons' frames (shared/screen/signals/frames) against looks.json: each look has its frames
 // in both themes, frames/index.ts imports each one, each PNG is the same size, and only a still
 // look has one frame.
 
@@ -6,13 +6,15 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { NativeImage } from "@opentui/core";
-import { FRAME_FILES } from "./screen/signals/frames/index.ts";
-import { FRAMES, frameFile, frameImage, type Look } from "./screen/signals/SignalIcon.tsx";
+import { FRAME_FILES } from "../shared/screen/signals/frames/index.ts";
+import { FRAMES, frameFile, frameImage, type Look } from "../shared/screen/signals/SignalIcon.tsx";
 
 const THEMES = ["dark", "light"] as const;
 const looks = Object.keys(FRAMES) as Look[];
 const files = (theme: string) =>
-  readdirSync(fileURLToPath(new URL(`./screen/signals/frames/${theme}/`, import.meta.url))).sort();
+  readdirSync(
+    fileURLToPath(new URL(`../shared/screen/signals/frames/${theme}/`, import.meta.url)),
+  ).sort();
 
 describe("the bot icons' frames", () => {
   it.each(THEMES)("are, in %s, exactly each look's frames and no more", (theme) => {
