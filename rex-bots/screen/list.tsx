@@ -214,7 +214,11 @@ const Row = (props: RowProps) => {
         customBorderChars={STRIPE}
         borderColor={stripe()}
       >
-        <Show when={look()}>{(look: Accessor<Look>) => <SignalIcon look={look()} />}</Show>
+        <Show when={look()}>
+          {(look: Accessor<Look>) => (
+            <SignalIcon look={look()} under={props.current ? COLOR.row : undefined} />
+          )}
+        </Show>
         <box flexGrow={1} flexShrink={1}>
           {props.children}
         </box>

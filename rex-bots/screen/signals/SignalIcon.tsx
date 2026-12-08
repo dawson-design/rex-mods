@@ -1,12 +1,13 @@
 // The icon at the start of a bot's row, showing what the bot is doing: an animated line drawing,
 // shown as a terminal image. The frames are PNGs rendered ahead of time (frames/), one set for dark
 // terminals and one for light; looks.json says how many frames each look has and how long each
-// shows.
+// shows. A frame on a row with a color of its own is laid over that color first (blend.ts).
 
 import { readFileSync } from "node:fs";
 import { CliRenderEvents, NativeImage, type ThemeMode } from "@opentui/core";
 import { useRenderer } from "@opentui/solid";
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js";
+import { overColor } from "./blend.ts";
 import LOOKS from "./frames/looks.json";
 
 /**
@@ -36,15 +37,29 @@ const themeOf = (mode: ThemeMode | null): Theme => (mode === "light" ? "light" :
 export const frameFile = (theme: Theme, look: Look, index: number) =>
   new URL(`./frames/${theme}/${look}-${index}.png`, import.meta.url);
 
-// Each frame's image, decoded the first time it shows and kept.
 const decoded = new Map<string, NativeImage>();
-function frameOf(theme: Theme, look: Look, index: number) {
-  const key = `${theme}/${look}-${index}`;
+
+/**
+ * A frame's image, decoded the first time it's asked for and kept, once for each color it's laid
+ * over. The list owns the images it gets: it must not dispose of them.
+ * @param under the color to lay the frame over, as #rrggbb, or undefined to leave it see-through.
+ */
+export function frameImage(theme: Theme, look: Look, index: number, under: string | undefined) {
+  const key = `${theme}/${look}-${index}/${under ?? "clear"}`;
   const known = decoded.get(key);
   if (known) return known;
   const image = NativeImage.decode(readFileSync(frameFile(theme, look, index)));
-  decoded.set(key, image);
-  return image;
+  const shown = under ? laidOver(image, under) : image;
+  decoded.set(key, shown);
+  return shown;
+}
+
+// The image laid over a color, as a new image; the one given is disposed of.
+function laidOver(image: NativeImage, color: string) {
+  const { data, width, height, stride } = image.raw("rgba8");
+  const opaque = NativeImage.fromRgba(overColor(data, color), width, height, stride);
+  image.dispose();
+  return opaque;
 }
 
 // The terminal's light or dark mode, following it when it changes. Dark until the terminal says.
@@ -62,8 +77,10 @@ function useThemeMode(): Accessor<Theme> {
  * dark mode. A look with one frame is still and starts no timer; one with more steps through them,
  * round and round, until the look changes.
  * @param props.look what the bot is doing.
+ * @param props.under the color of the row it's on, as #rrggbb, or undefined on a row that leaves
+ *   the terminal's own background.
  */
-export function SignalIcon(props: { look: Look }) {
+export function SignalIcon(props: { look: Look; under?: string | undefined }) {
   const theme = useThemeMode();
   const [index, setIndex] = createSignal(0);
   createEffect(() => {
@@ -76,7 +93,7 @@ export function SignalIcon(props: { look: Look }) {
   return (
     <box width={ICON.columns} height={ICON.rows} flexShrink={0}>
       <image
-        source={frameOf(theme(), props.look, index())}
+        source={frameImage(theme(), props.look, index(), props.under)}
         fit="fit"
         protocol="auto"
         width={ICON.columns}

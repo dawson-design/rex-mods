@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { NativeImage } from "@opentui/core";
-import { FRAMES, frameFile, type Look } from "./screen/signals/SignalIcon.tsx";
+import { FRAMES, frameFile, frameImage, type Look } from "./screen/signals/SignalIcon.tsx";
 
 const THEMES = ["dark", "light"] as const;
 const looks = Object.keys(FRAMES) as Look[];
@@ -44,5 +44,14 @@ describe("the bot icons' frames", () => {
     expect(FRAMES.idle.frames).toBe(1);
     for (const look of looks.filter((each) => each !== "idle"))
       expect(FRAMES[look].frames).toBeGreaterThan(1);
+  });
+
+  it("are see-through, unless laid over a row's color", () => {
+    const alphas = (pixels: Uint8Array) => new Set(pixels.filter((_, at) => at % 4 === 3));
+    const clear = frameImage("dark", "idle", 0, undefined).raw("rgba8").data;
+    expect([...clear.slice(0, 4)]).toEqual([0, 0, 0, 0]); // the corner is outside the clock
+    const laid = frameImage("dark", "idle", 0, "#123456").raw("rgba8").data;
+    expect([...laid.slice(0, 4)]).toEqual([0x12, 0x34, 0x56, 255]);
+    expect(alphas(laid)).toEqual(new Set([255]));
   });
 });
