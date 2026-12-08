@@ -1,6 +1,6 @@
-// Checks the bot icons' frames (shared/screen/signals/frames) against looks.json: each look has its frames
-// in both themes, frames/index.ts imports each one, each PNG is the same size, and only a still
-// look has one frame.
+// Checks the row icons' frames (shared/screen/signals/frames) against looks.json: each look has
+// its frames in both themes, frames/index.ts imports each one, each PNG is the same size, and only
+// a still look has one frame.
 
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -16,7 +16,7 @@ const files = (theme: string) =>
     fileURLToPath(new URL(`../shared/screen/signals/frames/${theme}/`, import.meta.url)),
   ).sort();
 
-describe("the bot icons' frames", () => {
+describe("the row icons' frames", () => {
   it.each(THEMES)("are, in %s, exactly each look's frames and no more", (theme) => {
     const expected = looks.flatMap((look) =>
       Array.from({ length: FRAMES[look].frames }, (_, i) => `${look}-${i}.png`),
@@ -53,10 +53,9 @@ describe("the bot icons' frames", () => {
     for (const look of looks) expect(FRAMES[look].ms).toBeGreaterThan(0);
   });
 
-  it("keep idle's clock still, and move every other look", () => {
-    expect(FRAMES.idle.frames).toBe(1);
-    for (const look of looks.filter((each) => each !== "idle"))
-      expect(FRAMES[look].frames).toBeGreaterThan(1);
+  it("keep idle's clock and every PR look still, and move the bots' others", () => {
+    const still: Look[] = ["idle", "failing", "review", "approved", "changes", "pending"];
+    for (const look of looks) expect(FRAMES[look].frames > 1).toBe(!still.includes(look));
   });
 
   it("are see-through, unless laid over a row's color", () => {

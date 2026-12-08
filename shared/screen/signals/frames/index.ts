@@ -1,6 +1,7 @@
 // Every icon frame, imported as a file so a compiled build embeds it. Written by gen.ts in
 // rex-notes/art/signals, with the frames: don't edit it by hand.
 
+import dark_approved_0 from "./dark/approved-0.png" with { type: "file" };
 import dark_broken_0 from "./dark/broken-0.png" with { type: "file" };
 import dark_broken_1 from "./dark/broken-1.png" with { type: "file" };
 import dark_broken_2 from "./dark/broken-2.png" with { type: "file" };
@@ -17,6 +18,8 @@ import dark_broken_12 from "./dark/broken-12.png" with { type: "file" };
 import dark_broken_13 from "./dark/broken-13.png" with { type: "file" };
 import dark_broken_14 from "./dark/broken-14.png" with { type: "file" };
 import dark_broken_15 from "./dark/broken-15.png" with { type: "file" };
+import dark_changes_0 from "./dark/changes-0.png" with { type: "file" };
+import dark_failing_0 from "./dark/failing-0.png" with { type: "file" };
 import dark_idle_0 from "./dark/idle-0.png" with { type: "file" };
 import dark_notStarted_0 from "./dark/notStarted-0.png" with { type: "file" };
 import dark_notStarted_1 from "./dark/notStarted-1.png" with { type: "file" };
@@ -24,6 +27,8 @@ import dark_notStarted_2 from "./dark/notStarted-2.png" with { type: "file" };
 import dark_notStarted_3 from "./dark/notStarted-3.png" with { type: "file" };
 import dark_notStarted_4 from "./dark/notStarted-4.png" with { type: "file" };
 import dark_notStarted_5 from "./dark/notStarted-5.png" with { type: "file" };
+import dark_pending_0 from "./dark/pending-0.png" with { type: "file" };
+import dark_review_0 from "./dark/review-0.png" with { type: "file" };
 import dark_waiting_0 from "./dark/waiting-0.png" with { type: "file" };
 import dark_waiting_1 from "./dark/waiting-1.png" with { type: "file" };
 import dark_waiting_2 from "./dark/waiting-2.png" with { type: "file" };
@@ -45,6 +50,7 @@ import dark_working_0 from "./dark/working-0.png" with { type: "file" };
 import dark_working_1 from "./dark/working-1.png" with { type: "file" };
 import dark_working_2 from "./dark/working-2.png" with { type: "file" };
 import dark_working_3 from "./dark/working-3.png" with { type: "file" };
+import light_approved_0 from "./light/approved-0.png" with { type: "file" };
 import light_broken_0 from "./light/broken-0.png" with { type: "file" };
 import light_broken_1 from "./light/broken-1.png" with { type: "file" };
 import light_broken_2 from "./light/broken-2.png" with { type: "file" };
@@ -61,6 +67,8 @@ import light_broken_12 from "./light/broken-12.png" with { type: "file" };
 import light_broken_13 from "./light/broken-13.png" with { type: "file" };
 import light_broken_14 from "./light/broken-14.png" with { type: "file" };
 import light_broken_15 from "./light/broken-15.png" with { type: "file" };
+import light_changes_0 from "./light/changes-0.png" with { type: "file" };
+import light_failing_0 from "./light/failing-0.png" with { type: "file" };
 import light_idle_0 from "./light/idle-0.png" with { type: "file" };
 import light_notStarted_0 from "./light/notStarted-0.png" with { type: "file" };
 import light_notStarted_1 from "./light/notStarted-1.png" with { type: "file" };
@@ -68,6 +76,8 @@ import light_notStarted_2 from "./light/notStarted-2.png" with { type: "file" };
 import light_notStarted_3 from "./light/notStarted-3.png" with { type: "file" };
 import light_notStarted_4 from "./light/notStarted-4.png" with { type: "file" };
 import light_notStarted_5 from "./light/notStarted-5.png" with { type: "file" };
+import light_pending_0 from "./light/pending-0.png" with { type: "file" };
+import light_review_0 from "./light/review-0.png" with { type: "file" };
 import light_waiting_0 from "./light/waiting-0.png" with { type: "file" };
 import light_waiting_1 from "./light/waiting-1.png" with { type: "file" };
 import light_waiting_2 from "./light/waiting-2.png" with { type: "file" };
@@ -136,6 +146,11 @@ export const FRAME_FILES: Readonly<Record<string, string>> = {
   "dark/notStarted-3": dark_notStarted_3,
   "dark/notStarted-4": dark_notStarted_4,
   "dark/notStarted-5": dark_notStarted_5,
+  "dark/failing-0": dark_failing_0,
+  "dark/review-0": dark_review_0,
+  "dark/approved-0": dark_approved_0,
+  "dark/changes-0": dark_changes_0,
+  "dark/pending-0": dark_pending_0,
   "light/idle-0": light_idle_0,
   "light/working-0": light_working_0,
   "light/working-1": light_working_1,
@@ -180,4 +195,9 @@ export const FRAME_FILES: Readonly<Record<string, string>> = {
   "light/notStarted-3": light_notStarted_3,
   "light/notStarted-4": light_notStarted_4,
   "light/notStarted-5": light_notStarted_5,
+  "light/failing-0": light_failing_0,
+  "light/review-0": light_review_0,
+  "light/approved-0": light_approved_0,
+  "light/changes-0": light_changes_0,
+  "light/pending-0": light_pending_0,
 };

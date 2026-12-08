@@ -12,12 +12,20 @@ import { FRAME_FILES } from "./frames/index.ts";
 import LOOKS from "./frames/looks.json";
 
 /**
- * What a bot's icon shows, from what the list knows about the bot:
+ * What a bot's icon shows, from what the list knows about the bot (rex-bots' list.tsx):
  * - idle: nothing is happening; a still clock;
  * - working: its agent is working in the bot's latest run (Doing "working" in check.ts); a turning gear;
  * - waiting: its agent is waiting for the person (Doing "blocked"); a bell;
  * - broken: the bot's file has a mistake; a thunderstorm;
  * - notStarted: the bot didn't start (whyNotStarted in check.ts); a rain cloud.
+ *
+ * And a PR's, in rex-prs (lookOf in pulls/look.ts), each still, besides working and waiting for
+ * its agent and idle for a PR waiting on others:
+ * - failing: checks failing, conflicts, or its agent failed; the storm, held still;
+ * - changes: changes were requested; a pencil;
+ * - pending: checks are running; an hourglass;
+ * - approved: someone approved it; a tick in a circle;
+ * - review: someone asked you to review it; an eye.
  */
 export type Look = keyof typeof LOOKS;
 
