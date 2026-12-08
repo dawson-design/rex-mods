@@ -113,21 +113,35 @@ function ownTab(tabs: readonly Tab[], runs: Runs, file: string) {
   return own.map((id) => tabs.find((tab) => tab.id === id)).find((tab) => tab) ?? null;
 }
 
-// The files of the bots that keep one tab, whose tab is open and where Claude hasn't said it
-// has finished. Claude is idle while you may be typing to it, and says nothing as it starts.
+// The tab a bot that keeps one continues in: its own, unless another agent reports in it, as
+// when the bot's file chose another agent since the tab opened. Then the bot opens a new tab with
+// its agent, and the old one is closed with its earlier tabs once that agent has finished. An
+// agent says nothing as it starts, so a tab where nothing reports is still the bot's.
+function sameTab(
+  tabs: readonly Tab[],
+  runs: Runs,
+  { file, bot }: Readonly<{ file: string; bot: Bot }>,
+) {
+  const tab = ownTab(tabs, runs, file);
+  const otherAgent = tab?.app != null && tab.app !== bot.agent.app;
+  return otherAgent ? null : tab;
+}
+
+// The files of the bots that keep one tab, whose tab is open and where the agent hasn't said it
+// has finished. An agent is idle while you may be typing to it, and says nothing as it starts.
 function heldBots(files: readonly BotFile[], tabs: readonly Tab[], runs: Runs) {
   return files.flatMap((found) => {
     if (!found.ok || found.bot.tab !== "same") return [];
-    const tab = ownTab(tabs, runs, found.file);
+    const tab = sameTab(tabs, runs, found);
     return tab && !FINISHED.includes(tab.agent) ? [found.file] : [];
   });
 }
 
 // The tab a run of this bot continues in, or null when it opens a new one: the bot's own, once
-// Claude there has finished, when the bot keeps one tab.
-function tabToContinue({ file, bot }: Readonly<{ file: string; bot: Bot }>, looked: Looked) {
-  if (bot.tab !== "same") return null;
-  const tab = ownTab(looked.tabs, looked.tracked, file);
+// its agent there has finished, when the bot keeps one tab.
+function tabToContinue(found: Readonly<{ file: string; bot: Bot }>, looked: Looked) {
+  if (found.bot.tab !== "same") return null;
+  const tab = sameTab(looked.tabs, looked.tracked, found);
   return tab?.block && FINISHED.includes(tab.agent) ? { id: tab.id, block: tab.block } : null;
 }
 type Looked = Awaited<ReturnType<typeof look>>;
