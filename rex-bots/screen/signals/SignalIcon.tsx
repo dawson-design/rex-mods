@@ -13,7 +13,7 @@ import LOOKS from "./frames/looks.json";
 /**
  * What a bot's icon shows, from what the list knows about the bot:
  * - idle: nothing is happening; a still clock;
- * - working: its agent is working in the bot's latest run (Doing "working" in check.ts); a wheel;
+ * - working: its agent is working in the bot's latest run (Doing "working" in check.ts); a turning gear;
  * - waiting: its agent is waiting for the person (Doing "blocked"); a bell;
  * - broken: the bot's file has a mistake; a thunderstorm;
  * - notStarted: the bot didn't start (whyNotStarted in check.ts); a rain cloud.

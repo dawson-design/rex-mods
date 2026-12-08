@@ -96,7 +96,7 @@ Each row shows the bot's name, its schedule in words, when it runs next, and whe
 | Icon | Meaning |
 |---|---|
 | A clock | Waiting for its next run. |
-| A turning ship's wheel | An agent in one of the bot's tabs is working. |
+| A turning gear | An agent in one of the bot's tabs is working. |
 | A ringing bell | An agent in one of the bot's tabs needs an answer. |
 | A thunderstorm | The bot's file has a mistake. |
 | A rain cloud | The bot didn't start. |
