@@ -1,5 +1,5 @@
-// Tests the screen's colors, worked out in shared/screen/theme.ts from a terminal's, which both
-// mods use. They're here because CI runs each mod's tests, and shared/ has none of its own.
+// Tests the screen's colors, worked out in theme.ts from a terminal's, which both mods use. They
+// run with every other test from the repo's root.
 
 import { describe, expect, it } from "bun:test";
 import type { TerminalColors } from "@opentui/core";
