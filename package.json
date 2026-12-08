@@ -8,8 +8,8 @@
     "shared"
   ],
   "scripts": {
-    "lint": "rex-prs/node_modules/.bin/biome check .",
-    "format": "rex-prs/node_modules/.bin/biome check --write .",
+    "lint": "bun run --cwd rex-prs biome check ..",
+    "format": "bun run --cwd rex-prs biome check --write ..",
     "typecheck": "bun run --filter 'rex-*' typecheck",
     "test": "bun test",
     "check": "bun run lint && bun run typecheck && bun run test"
