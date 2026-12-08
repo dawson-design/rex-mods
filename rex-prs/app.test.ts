@@ -1,6 +1,6 @@
 // Runs the whole list with a pretend gh, git and rex, and uses it through the mouse and keyboard.
 
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   chmodSync,
   closeSync,
@@ -24,6 +24,8 @@ import { rgbToHex, type TerminalColors } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { giveUpAfter, type Run, TIMED_OUT } from "../shared/program.ts";
 import type { Follow } from "../shared/rex/command.ts";
+import { FRAMES } from "../shared/screen/signals/SignalIcon.tsx";
+import { pickColor, SHADE } from "../shared/screen/stripe.ts";
 import { type Theme, themeFrom } from "../shared/screen/theme.ts";
 import { marksFile } from "./pulls/marks.ts";
 import { Instant } from "./pulls/pull.ts";
@@ -233,10 +235,21 @@ const inHome = (path: string) => join(folder, path);
 const marksPath = (host: string) => inHome(`.local/state/rex-prs/${host}.json`);
 
 // given: what the list runs programs with, the pretend ones unless a test wraps them.
-type OpenOptions = { addable?: boolean; given?: Run; which?: (program: string) => string | null };
+// width: the screen's, in columns.
+type OpenOptions = {
+  addable?: boolean;
+  given?: Run;
+  which?: (program: string) => string | null;
+  width?: number;
+};
 const onPath = (program: string) => `/bin/${program}`;
-async function open({ addable = false, given = run, which = onPath }: OpenOptions = {}) {
-  screen = await createTestRenderer({ width: 124, height: 30 });
+async function open({
+  addable = false,
+  given = run,
+  which = onPath,
+  width = 124,
+}: OpenOptions = {}) {
+  screen = await createTestRenderer({ width, height: 30 });
   const file = settingsFile(inHome(".config/rex-prs/settings.json"), folder);
   const loaded = file.load();
   if (!loaded.ok) throw new Error(loaded.error);
@@ -452,6 +465,8 @@ const inTheme = (theme: Theme) => {
 
 describe("colors", () => {
   it("come from the terminal's theme, and change with it, even with a PR pointed at", async () => {
+    // At 80 columns, with no PR icons: an icon is a picture in its own colors, not the theme's.
+    await reopen({ width: 80 });
     await frame(); // as reading the screen while it's drawn fails
     expect(inTheme(themeFrom(null, null))).toBe(true); // the test screen doesn't say its colors
     await point("web #59");
@@ -459,6 +474,76 @@ describe("colors", () => {
     await frame();
     expect(inTheme(themeFrom(DRACULA, null))).toBe(true);
     expect(drawnColors()).toContain("#f8f8f2");
+  });
+});
+
+describe("a PR's row", () => {
+  // How many cells after its stripe the row's title starts: 4 with no icon, past the stripe, a cell
+  // of padding and the new mark's 2 cells; 10 with one, past the icon's 5 cells and a cell's gap.
+  const titleAfterStripe = (shown: string, title: string) => {
+    const line = shown.split("\n").find((each) => each.includes(title)) ?? "";
+    return line.indexOf(title) - line.indexOf("▎");
+  };
+  // The colors a mark is drawn in on the line with the text.
+  const marks = async (text: string, mark: string) => {
+    const [, y] = await find(text);
+    return (screen.captureSpans().lines[y]?.spans ?? [])
+      .filter((span) => span.text.includes(mark))
+      .map(({ fg }) => rgbToHex(fg));
+  };
+  const theme = themeFrom(null, null);
+  const shadeOf = (repo: string) => theme[SHADE[pickColor(repo)]];
+
+  it("leaves its icon out at 80 columns", async () => {
+    await reopen({ width: 80 });
+    expect(titleAfterStripe(await frame(), "Retry webhooks")).toBe(4);
+  });
+
+  it("has room for its icon from 90 columns, with its time in full", async () => {
+    await reopen({ width: 90 });
+    const shown = await frame();
+    expect(titleAfterStripe(shown, "Retry webhooks")).toBe(4 + 5 + 1);
+    expect(shown).toContain("59 minutes ago");
+  });
+
+  it("has a stripe in its repo's color, the same on each PR from that repo", async () => {
+    expect(shadeOf("acme/api")).not.toBe(shadeOf("acme/docs")); // so the test tells them apart
+    expect(await marks("api #12", "▎")).toEqual([shadeOf("acme/api")]);
+    expect(await marks("web #59", "▎")).toEqual([shadeOf("acme/web")]);
+    await click("My PRs");
+    expect(await marks("api #20", "▎")).toEqual([shadeOf("acme/api")]);
+    expect(await marks("docs #30", "▎")).toEqual([shadeOf("acme/docs")]);
+  });
+
+  it("marks a new PR in Rex's pink", async () => {
+    expect(await marks("api #12", "●")).toEqual([theme.pink]);
+  });
+
+  it("animates its icon only while its agent works or waits", async () => {
+    const timers = spyOn(globalThis, "setInterval");
+    // An icon's frames change many times a second; the list's other timers run every minute or so.
+    const animated = () =>
+      timers.mock.calls.map(([, ms]) => ms ?? 0).filter((ms) => ms < 60 * 1000);
+    try {
+      await reopen();
+      await frame();
+      expect(animated()).toEqual([]);
+      tabs = [reviewTab];
+      rex.claude = "working";
+      emit({ type: "session_view_changed", payload: {} });
+      emit({
+        type: "block_event",
+        payload: {
+          block_id: "block:7",
+          name: "program_status_changed",
+          payload: { id: "", record: { state: "working" } },
+        },
+      });
+      await frame();
+      expect(animated()).toContain(FRAMES.working.ms);
+    } finally {
+      timers.mockRestore();
+    }
   });
 });
 

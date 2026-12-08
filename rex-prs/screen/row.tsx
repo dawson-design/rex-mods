@@ -1,12 +1,17 @@
-// One PR in the list.
+// One PR in the list: a stripe in its repo's color, its icon, its name and badges, its title, and
+// its buttons when it's highlighted.
 
-import { For } from "solid-js";
+import { useTerminalDimensions } from "@opentui/solid";
+import { For, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label, Link, useHover } from "../../shared/screen/parts.tsx";
+import { SignalIcon } from "../../shared/screen/signals/SignalIcon.tsx";
+import { pickColor, SHADE, STRIPE } from "../../shared/screen/stripe.ts";
 import type { Theme } from "../../shared/screen/theme.ts";
-import { actionLabel, agentAction, agentBadge } from "../agent/tab.ts";
+import { actionLabel, agentAction, agentBadge, findTab } from "../agent/tab.ts";
 import type { List } from "../list.ts";
 import { ago, type Badge, badges, byDependabot } from "../pulls/list.ts";
+import { lookOf } from "../pulls/look.ts";
 import { isNew } from "../pulls/marks.ts";
 import { type Pull, shortRepo } from "../pulls/pull.ts";
 
@@ -22,17 +27,26 @@ const TONE: Readonly<Record<Badge["tone"], keyof Theme>> = {
 // Wide enough for the buttons, which take the time's place. The badges beside it stay put.
 const SLOT_WIDTH = 20;
 
+// The narrowest list with room for an icon beside a row's name, badges and time. A narrower list
+// leaves the icons out; the stripe stays.
+export const ICONS_FROM_COLUMNS = 90;
+
+// A row's icon fits its two lines, so it doesn't make the row taller.
+const ICON_SIZE = { columns: 5, rows: 2 };
+
 type RowProps = { item: Pull; list: List; now: number };
 
+// Each row has a stripe in its repo's color down its left edge, then the PR's icon when the list is
+// wide enough, then its two lines.
 export function Row(props: RowProps) {
   const { events } = useHover("pointer");
+  const size = useTerminalDimensions();
   const current = () => props.list.state.current === props.item.id;
+  const agent = () => findTab(props.list.state.tabs, props.item)?.agent ?? null;
   return (
     <box
       id={props.item.id}
       flexShrink={0}
-      paddingX={2}
-      paddingTop={1}
       border={["bottom"]}
       customBorderChars={BOTTOM_LINE}
       borderColor={COLOR.line}
@@ -44,9 +58,29 @@ export function Row(props: RowProps) {
       onMouseOut={events.onMouseOut}
       onMouseDown={() => props.list.pick(props.item)}
     >
-      <NameLine {...props} current={current()} />
-      <TitleLine {...props} current={current()} />
-      <Buttons {...props} current={current()} />
+      <box
+        flexDirection="row"
+        gap={1}
+        paddingLeft={1}
+        paddingRight={2}
+        paddingTop={1}
+        border={["left"]}
+        customBorderChars={STRIPE}
+        borderColor={COLOR[SHADE[pickColor(props.item.repo)]]}
+      >
+        <Show when={size().width >= ICONS_FROM_COLUMNS}>
+          <SignalIcon
+            look={lookOf(props.item, agent())}
+            under={current() ? COLOR.row : undefined}
+            size={ICON_SIZE}
+          />
+        </Show>
+        <box flexGrow={1} flexShrink={1}>
+          <NameLine {...props} current={current()} />
+          <TitleLine {...props} current={current()} />
+        </box>
+        <Buttons {...props} current={current()} />
+      </box>
     </box>
   );
 }
@@ -65,7 +99,7 @@ function NameLine(props: LineProps) {
   return (
     <Across justifyContent="space-between" gap={2} height={1}>
       <Across flexShrink={1} flexGrow={1}>
-        <Label content={fresh(props) ? "●" : ""} fg={COLOR.accent} width={2} flexShrink={0} />
+        <Label content={fresh(props) ? "●" : ""} fg={COLOR.pink} width={2} flexShrink={0} />
         <Link text={name()} color={ink(props)} shrink open={() => props.list.open(props.item)} />
         <Author item={props.item} />
       </Across>
