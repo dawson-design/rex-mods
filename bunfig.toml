@@ -2,8 +2,8 @@
 # bunfig.toml sets the same preload for tests run in its folder.
 #
 # The screen tests need OpenTUI's Solid preload to compile their JSX. The root has no
-# dependencies, so the package name doesn't resolve here; the path goes through shared/, which
-# depends on @opentui/solid. It names the file the package exports as "./preload" for Bun.
+# dependencies, so the package name doesn't resolve here; shared/test-preload.ts imports it from
+# shared/, which depends on @opentui/solid.
 
 [test]
-preload = ["./shared/node_modules/@opentui/solid/scripts/preload.js"]
+preload = ["./shared/test-preload.ts"]
