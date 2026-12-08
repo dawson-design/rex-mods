@@ -1,6 +1,6 @@
 name: Checks
 
-# Lints, typechecks and tests both mods on each push to a pull request, and on main after each
+# Lints, typechecks and tests both mods and shared/ on each push to a pull request, and on main after each
 # merge, since two PRs that pass alone can break main together.
 on:
   pull_request:
@@ -26,17 +26,14 @@ jobs:
       - name: Install
         id: install
         run: bun ci
-      - name: Check rex-prs
-        working-directory: rex-prs
-        run: |
-          bun run lint
-          bun run typecheck
-          bun test
-      # Runs when rex-prs fails too, so a PR shows both mods' failures at once.
-      - name: Check rex-bots
+      # The three parts of the root's `bun run check`, as separate steps. Each runs when an
+      # earlier one fails, and each covers both mods and shared/, so a PR shows every failure at
+      # once.
+      - name: Lint
+        run: bun run lint
+      - name: Typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        working-directory: rex-bots
-        run: |
-          bun run lint
-          bun run typecheck
-          bun test
+        run: bun run typecheck
+      - name: Test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run test
