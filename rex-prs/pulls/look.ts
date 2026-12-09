@@ -7,7 +7,7 @@ import { isApproved } from "./list.ts";
 import type { Pull } from "./pull.ts";
 
 /**
- * A PR's icon: the first of these that applies.
+ * A PR's icon, each after the Octicon GitHub shows for that state: the first of these that applies.
  * 1. Its agent needs the person: waiting.
  * 2. Its agent is working: working.
  * 3. Its agent failed, it has conflicts, or checks are failing: failing.
@@ -15,7 +15,8 @@ import type { Pull } from "./pull.ts";
  * 5. Checks are running: pending.
  * 6. Someone approved the person's PR: approved.
  * 7. Someone asked the person to review it: review.
- * 8. Otherwise, such as the person's PR waiting on reviewers, or a draft: idle.
+ * 8. It's a draft: draft.
+ * 9. Otherwise, such as the person's PR waiting on reviewers: open.
  * @param agent what the agent in the PR's tab says it's doing, or null with no tab or no word.
  */
 export function lookOf(item: Pull, agent: AgentState | null): Look {
@@ -26,5 +27,6 @@ export function lookOf(item: Pull, agent: AgentState | null): Look {
   if (item.merge === "changes-requested") return "changes";
   if (item.checks.kind === "pending") return "pending";
   if (isApproved(item)) return "approved";
-  return item.reason === "review" ? "review" : "idle";
+  if (item.reason === "review") return "review";
+  return item.merge === "draft" ? "draft" : "open";
 }

@@ -19,6 +19,7 @@ import dark_broken_13 from "./dark/broken-13.png" with { type: "file" };
 import dark_broken_14 from "./dark/broken-14.png" with { type: "file" };
 import dark_broken_15 from "./dark/broken-15.png" with { type: "file" };
 import dark_changes_0 from "./dark/changes-0.png" with { type: "file" };
+import dark_draft_0 from "./dark/draft-0.png" with { type: "file" };
 import dark_failing_0 from "./dark/failing-0.png" with { type: "file" };
 import dark_idle_0 from "./dark/idle-0.png" with { type: "file" };
 import dark_notStarted_0 from "./dark/notStarted-0.png" with { type: "file" };
@@ -27,6 +28,7 @@ import dark_notStarted_2 from "./dark/notStarted-2.png" with { type: "file" };
 import dark_notStarted_3 from "./dark/notStarted-3.png" with { type: "file" };
 import dark_notStarted_4 from "./dark/notStarted-4.png" with { type: "file" };
 import dark_notStarted_5 from "./dark/notStarted-5.png" with { type: "file" };
+import dark_open_0 from "./dark/open-0.png" with { type: "file" };
 import dark_pending_0 from "./dark/pending-0.png" with { type: "file" };
 import dark_review_0 from "./dark/review-0.png" with { type: "file" };
 import dark_waiting_0 from "./dark/waiting-0.png" with { type: "file" };
@@ -68,6 +70,7 @@ import light_broken_13 from "./light/broken-13.png" with { type: "file" };
 import light_broken_14 from "./light/broken-14.png" with { type: "file" };
 import light_broken_15 from "./light/broken-15.png" with { type: "file" };
 import light_changes_0 from "./light/changes-0.png" with { type: "file" };
+import light_draft_0 from "./light/draft-0.png" with { type: "file" };
 import light_failing_0 from "./light/failing-0.png" with { type: "file" };
 import light_idle_0 from "./light/idle-0.png" with { type: "file" };
 import light_notStarted_0 from "./light/notStarted-0.png" with { type: "file" };
@@ -76,6 +79,7 @@ import light_notStarted_2 from "./light/notStarted-2.png" with { type: "file" };
 import light_notStarted_3 from "./light/notStarted-3.png" with { type: "file" };
 import light_notStarted_4 from "./light/notStarted-4.png" with { type: "file" };
 import light_notStarted_5 from "./light/notStarted-5.png" with { type: "file" };
+import light_open_0 from "./light/open-0.png" with { type: "file" };
 import light_pending_0 from "./light/pending-0.png" with { type: "file" };
 import light_review_0 from "./light/review-0.png" with { type: "file" };
 import light_waiting_0 from "./light/waiting-0.png" with { type: "file" };
@@ -151,6 +155,8 @@ export const FRAME_FILES: Readonly<Record<string, string>> = {
   "dark/approved-0": dark_approved_0,
   "dark/changes-0": dark_changes_0,
   "dark/pending-0": dark_pending_0,
+  "dark/open-0": dark_open_0,
+  "dark/draft-0": dark_draft_0,
   "light/idle-0": light_idle_0,
   "light/working-0": light_working_0,
   "light/working-1": light_working_1,
@@ -200,4 +206,6 @@ export const FRAME_FILES: Readonly<Record<string, string>> = {
   "light/approved-0": light_approved_0,
   "light/changes-0": light_changes_0,
   "light/pending-0": light_pending_0,
+  "light/open-0": light_open_0,
+  "light/draft-0": light_draft_0,
 };

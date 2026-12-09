@@ -58,18 +58,19 @@ Each view shows the newest activity first. A PR in both searches appears once, u
 
 Each row shows the repo and number, the title, and how long ago the PR changed. On a PR waiting for your review, it also names the author. A PR from Dependabot says **Dependabot**.
 
-A stripe down the row's left edge, in a color picked from the repo's name, tells repos apart: every PR from one repo has the same color. Where the list is 90 columns wide or more, an icon beside the stripe shows the PR's most pressing state. The first of these that applies:
+A stripe down the row's left edge, in a color picked from the repo's name, tells repos apart: every PR from one repo has the same color. Where the list is 90 columns wide or more, an icon beside the stripe shows the PR's most pressing state, drawn after the icon GitHub uses for it. The first of these that applies:
 
 | Icon | Meaning |
 |---|---|
 | A ringing bell | The agent in the PR's tab needs an answer. |
 | A turning gear | The agent in the PR's tab is working. |
-| A thunderstorm | Checks are failing, the PR has conflicts, or the agent failed. |
-| A pencil | A reviewer asked for changes. |
-| An hourglass | Checks are still running. |
-| A tick | Someone approved your PR. |
+| An x in a circle | Checks are failing, the PR has conflicts, or the agent failed. |
+| A page with a plus and a minus | A reviewer asked for changes. |
+| A dot in a ring | Checks are still running. |
+| A tick in a circle | Someone approved your PR. |
 | An eye | Someone asked you to review it. |
-| A clock | Your PR is waiting for reviewers, or is a draft. |
+| The pull request mark, dotted | Your PR is a draft. |
+| The pull request mark | Your PR is waiting for reviewers. |
 
 The icons are pictures, which Rex shows in full. A terminal that can't show pictures draws them in blocks.
 

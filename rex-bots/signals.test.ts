@@ -54,7 +54,16 @@ describe("the row icons' frames", () => {
   });
 
   it("keep idle's clock and every PR look still, and move the bots' others", () => {
-    const still: Look[] = ["idle", "failing", "review", "approved", "changes", "pending"];
+    const still: Look[] = [
+      "idle",
+      "failing",
+      "review",
+      "approved",
+      "changes",
+      "pending",
+      "draft",
+      "open",
+    ];
     for (const look of looks) expect(FRAMES[look].frames > 1).toBe(!still.includes(look));
   });
 

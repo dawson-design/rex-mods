@@ -67,8 +67,12 @@ describe("a PR's icon", () => {
     expect(lookOf(with_(toReview, { tagged: true }), "idle")).toBe("review");
   });
 
-  it("is the clock when your PR waits on reviewers, or is a draft", () => {
-    expect(lookOf(opened, null)).toBe("idle");
-    expect(lookOf(with_(opened, { merge: "draft" }), "done")).toBe("idle");
+  it("is the draft when your PR is a draft, and nothing more pressing applies", () => {
+    expect(lookOf(with_(opened, { merge: "draft" }), "done")).toBe("draft");
+    expect(lookOf(with_(toReview, { merge: "draft" }), null)).toBe("review");
+  });
+
+  it("is the open PR when your PR waits on reviewers", () => {
+    expect(lookOf(opened, null)).toBe("open");
   });
 });

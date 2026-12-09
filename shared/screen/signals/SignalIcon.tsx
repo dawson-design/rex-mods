@@ -19,13 +19,15 @@ import LOOKS from "./frames/looks.json";
  * - broken: the bot's file has a mistake; a thunderstorm;
  * - notStarted: the bot didn't start (whyNotStarted in check.ts); a rain cloud.
  *
- * And a PR's, in rex-prs (lookOf in pulls/look.ts), each still, besides working and waiting for
- * its agent and idle for a PR waiting on others:
- * - failing: checks failing, conflicts, or its agent failed; the storm, held still;
- * - changes: changes were requested; a pencil;
- * - pending: checks are running; an hourglass;
+ * And a PR's, in rex-prs (lookOf in pulls/look.ts), each still and drawn after GitHub's own
+ * Octicon for that state, besides working and waiting for its agent:
+ * - failing: checks failing, conflicts, or its agent failed; an x in a circle;
+ * - changes: changes were requested; a page with a plus and a minus (file-diff);
+ * - pending: checks are running; a dot in a ring;
  * - approved: someone approved it; a tick in a circle;
- * - review: someone asked you to review it; an eye.
+ * - review: someone asked you to review it; an eye;
+ * - draft: a draft; the pull request mark with dots for its line;
+ * - open: waiting on others; the pull request mark.
  */
 export type Look = keyof typeof LOOKS;
 
