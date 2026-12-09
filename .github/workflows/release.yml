@@ -43,6 +43,7 @@ jobs:
           bun run lint
           bun run typecheck
           bun test
+          bun test ../shared
           bun run build "$VERSION"
       - name: Package
         run: tar -czf "$MOD-$VERSION-$ARCH.tar.gz" -C "$MOD/dist" "$MOD" -C "$GITHUB_WORKSPACE" LICENSE
