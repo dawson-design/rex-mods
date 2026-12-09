@@ -22,7 +22,7 @@ export function BotsPage(props: { list: List }) {
   const { list } = props;
   const files = () => list.checked()?.files ?? [];
   const showsExample = () => Boolean(list.checked()) && files().length === 0;
-  const { current, move } = createCurrent(() =>
+  const { current, move, point } = createCurrent(() =>
     showsExample() ? [EXAMPLE] : files().map(({ file }) => file),
   );
   // One width listener for the whole list: one per row trips Node's warning about too many.
@@ -70,6 +70,7 @@ export function BotsPage(props: { list: List }) {
               <Row
                 id={file.file}
                 current={current() === file.file}
+                point={point}
                 icons={icons()}
                 actions={actions(list, file)}
                 look={lookOf(file, list.checked(), list.activity().get(file.file))}
@@ -88,6 +89,7 @@ export function BotsPage(props: { list: List }) {
             <Row
               id={EXAMPLE}
               current={current() === EXAMPLE}
+              point={point}
               icons={icons()}
               actions={[{ text: "Add", press: list.addExample }]}
             >
@@ -167,12 +169,14 @@ const actions = (list: List, { file, ok }: BotFile): Action[] => [
 ];
 
 // id: the bot's file, or EXAMPLE. current: whether the keys act on this row, which is filled.
+// point: makes a row current, called with its id when the mouse moves over it, as in the PR list.
 // icons: whether the list is wide enough for icons. look: what the bot's icon shows, at the start of the row; the example has neither icon nor
 // stripe. color: the bot's color setting, for its stripe; auto when the file doesn't choose or
 // can't be read.
 type RowProps = ParentProps<{
   id: string;
   current: boolean;
+  point: (id: string) => void;
   icons: boolean;
   actions: readonly Action[];
   look?: Look;
@@ -190,6 +194,7 @@ const Row = (props: RowProps) => {
     <box
       id={props.id}
       backgroundColor={props.current ? COLOR.row : COLOR.background}
+      onMouseOver={() => props.point(props.id)}
       flexShrink={0}
       border={["bottom"]}
       customBorderChars={BOTTOM_LINE}
