@@ -2,5 +2,16 @@
   "name": "rex-mods",
   "private": true,
   "packageManager": "bun@1.4.5",
-  "workspaces": ["rex-prs", "rex-bots", "shared"]
+  "workspaces": [
+    "rex-prs",
+    "rex-bots",
+    "shared"
+  ],
+  "scripts": {
+    "lint": "bun run --cwd rex-prs biome check ..",
+    "format": "bun run --cwd rex-prs biome check --write ..",
+    "typecheck": "bun run --filter 'rex-*' typecheck",
+    "test": "bun test",
+    "check": "bun run lint && bun run typecheck && bun run test"
+  }
 }

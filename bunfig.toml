@@ -1,0 +1,9 @@
+# Lets `bun test` at the repo's root run both mods' tests and shared/'s. Each mod's own
+# bunfig.toml sets the same preload for tests run in its folder.
+#
+# The screen tests need OpenTUI's Solid preload to compile their JSX. The root has no
+# dependencies, so the package name doesn't resolve here; shared/test-preload.ts imports it from
+# shared/, which depends on @opentui/solid.
+
+[test]
+preload = ["./shared/test-preload.ts"]
