@@ -33,6 +33,7 @@ describe("reading bots", () => {
       folder: "/home/alex/work",
       agent: DEFAULT_AGENT,
       tab: "new" as const,
+      color: "auto" as const,
       prompt: PROMPT,
     };
     expect(parse(text())).toEqual([{ file: "1.md", ok: true, bot }]);
@@ -52,6 +53,17 @@ describe("reading bots", () => {
     expect(tabOf(parse(text())[0])).toBe("new");
     expect(tabOf(parse(text({ tab: "same" }))[0])).toBe("same");
     expect(errorIn(text({ tab: "reuse" }))).toBe(`"tab" must be new or same.`);
+  });
+
+  it("has its stripe's color picked for it, unless it chooses one", () => {
+    const colorOf = (file: ReturnType<typeof parse>[number] | undefined) =>
+      file?.ok ? file.bot.color : null;
+    expect(colorOf(parse(text())[0])).toBe("auto");
+    expect(colorOf(parse(text({ color: "auto" }))[0])).toBe("auto");
+    expect(colorOf(parse(text({ color: "violet" }))[0])).toBe("violet");
+    expect(errorIn(text({ color: "red" }))).toBe(
+      `"color" must be auto, orange, pink, violet, blue, green or yellow.`,
+    );
   });
 
   it("is run by Claude, unless it chooses another agent", () => {

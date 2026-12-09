@@ -1,6 +1,6 @@
 // Runs the whole list, and the background program, with a pretend rex and clock.
 
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -25,6 +25,8 @@ import { carryOut, readCommand } from "./commands.ts";
 import { recordProgram } from "./files.ts";
 import { rexBotsAddon } from "./rex/config.ts";
 import type { Report } from "./rex/status.ts";
+import { colorFor, SHADE } from "./screen/colors.ts";
+import { FRAMES, ICON } from "./screen/signals/SignalIcon.tsx";
 import { start } from "./start.tsx";
 import type { Follow } from "./watch.ts";
 
@@ -1332,7 +1334,10 @@ describe("a Rex that's too old to start Claude", () => {
     ["by Run now", () => click("Run now")],
   ])("is the reason a bot gives for not starting %s", async (_how, startIt) => {
     await startIt();
-    expect(await frame()).toContain("needs a newer Rex than 0.1.0-preview.25");
+    // The reason wraps beside the bot's icon, after the version's dash.
+    const shown = await frame();
+    expect(shown).toContain("needs a newer Rex than 0.1.0-");
+    expect(shown).toContain("preview.25. Update Rex");
     expect(await frame()).not.toContain("unknown flag");
     const runs = JSON.parse(read(".local/state/rex-bots/runs.json"));
     expect(runs["github.md"]?.error).toStartWith("This needs a newer Rex than 0.1.0-preview.25.");
@@ -2030,6 +2035,9 @@ const inTheme = (theme: Theme) => {
 
 describe("colors", () => {
   it("come from the terminal's theme, and change with it, with a bot working", async () => {
+    // At 80 columns, with no bot icons: an icon is a picture in its own colors, not the theme's.
+    screen.renderer.destroy();
+    await open({ width: 80 });
     ownTabs("github.md", "Check GitHub", 1);
     await claudeSays({ "Check GitHub": "working" });
     await frame(); // as reading the screen while it's drawn fails
@@ -2224,7 +2232,14 @@ describe("a bot's row", () => {
     expect(started()).toEqual(["Check GitHub"]);
   });
 
-  it("fits beside its buttons at 80 columns, with the times of its runs", async () => {
+  // How many cells after its stripe the row's text starts: 2 with no icon, past the stripe and a
+  // cell of padding; 11 with one, past the icon's 7 cells and the gap of 2 after it.
+  const textAfterStripe = (shown: string, text: string) => {
+    const line = shown.split("\n").find((each) => each.includes(text)) ?? "";
+    return line.indexOf(text) - line.indexOf("▎");
+  };
+
+  it("leaves its icon out at 80 columns, so its lines fit beside its buttons", async () => {
     writeBot("github.md", bot("Check GitHub", "0 9,13 * * 1-5"));
     screen.renderer.destroy();
     await open({ width: 80 });
@@ -2239,6 +2254,61 @@ describe("a bot's row", () => {
       "Edit",
     ]) {
       expect(shown).toContain(text);
+    }
+    expect(textAfterStripe(shown, "Check GitHub")).toBe(2);
+  });
+
+  it("has room for its icon from 90 columns, with the times of its runs in full", async () => {
+    writeBot("github.md", bot("Check GitHub", "0 9,13 * * 1-5"));
+    screen.renderer.destroy();
+    await open({ width: 90 });
+    await click("Run now");
+    await claudeSays({ "Check GitHub": "blocked" });
+    const shown = await frame();
+    expect(textAfterStripe(shown, "Check GitHub")).toBe(2 + ICON.columns + 2);
+    expect(shown).toContain("Next: Fri Dec 04 09:00   Last: Fri Dec 04 08:00");
+    expect(shown).toContain("Run now");
+  });
+
+  it("has a stripe in the color its file chooses, or one picked from its name", async () => {
+    const colored = (color: string) =>
+      bot("Check GitHub").replace("folder:", `color: ${color}\nfolder:`);
+    const stripe = () =>
+      screen
+        .captureSpans()
+        .lines.flatMap(({ spans }) => spans)
+        .filter(({ text }) => text.includes("▎"))
+        .map(({ fg }) => rgbToHex(fg));
+    const theme = themeFrom(null, null);
+    for (const [color, shade] of [
+      ["yellow", theme.warn],
+      ["violet", theme.violet],
+    ] as const) {
+      writeBot("github.md", colored(color));
+      await checkAt(at(4, 8));
+      await frame();
+      expect(new Set(stripe())).toEqual(new Set([shade]));
+    }
+    writeBot("github.md", bot("Check GitHub"));
+    await checkAt(at(4, 8));
+    await frame();
+    const auto = theme[SHADE[colorFor("github.md", "auto")]];
+    expect(new Set(stripe())).toEqual(new Set([auto]));
+  });
+
+  it("animates its icon only while the bot's look moves", async () => {
+    const timers = spyOn(globalThis, "setInterval");
+    try {
+      writeBot("github.md", bot("Check GitHub"));
+      await checkAt(at(4, 8));
+      await frame();
+      expect(timers).not.toHaveBeenCalled(); // idle's clock is still
+      await click("Run now");
+      await claudeSays({ "Check GitHub": "working" });
+      await frame();
+      expect(timers).toHaveBeenCalledWith(expect.any(Function), FRAMES.working.ms);
+    } finally {
+      timers.mockRestore();
     }
   });
 });

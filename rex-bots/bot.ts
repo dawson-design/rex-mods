@@ -8,6 +8,10 @@ const NAME_ERROR = `"name" must be one line of text that doesn't start with "-".
 const SCHEDULE_ERROR = `"schedule" must be a cron schedule, such as "0 9 * * 1-5".`;
 const FOLDER_ERROR = `"folder" must start with / or ~/.`;
 const TAB_ERROR = `"tab" must be new or same.`;
+/** The colors a bot's stripe can be, besides auto, which picks one from the bot's file name. */
+export const BOT_COLORS = ["orange", "pink", "violet", "blue", "green", "yellow"] as const;
+export type BotColor = (typeof BOT_COLORS)[number];
+const COLOR_ERROR = `"color" must be auto, ${BOT_COLORS.slice(0, -1).join(", ")} or ${BOT_COLORS.at(-1)}.`;
 const SAME_ERROR = `"tab: same" needs an agent that says when it has finished, such as claude or codex.`;
 
 function scheduleProblem(schedule: string) {
@@ -27,6 +31,7 @@ function scheduleProblem(schedule: string) {
 // or same to keep one tab, where each run continues the conversation once the last has finished.
 // Either way, rex-bots can tell only when an agent that reports its status has finished, so same
 // needs one, and the tabs of one that doesn't are left for you to close.
+// color: the color of the bot's stripe in the list, or auto to have one picked from its file name.
 const Bot = z
   .object({
     name: z
@@ -40,6 +45,7 @@ const Bot = z
     folder: z.string(FOLDER_ERROR).regex(/^~?\//, FOLDER_ERROR),
     agent: AgentSetting,
     tab: z.enum(["new", "same"], TAB_ERROR).default("new"),
+    color: z.enum(["auto", ...BOT_COLORS], COLOR_ERROR).default("auto"),
     prompt: z.string().trim().min(1, "The bot needs a prompt below its settings."),
   })
   .refine(({ agent, tab }) => tab === "new" || agent.app !== null, {
