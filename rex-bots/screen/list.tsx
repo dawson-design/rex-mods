@@ -1,19 +1,20 @@
 // The list of bots.
 
-import type { BorderCharacters, ScrollBoxRenderable } from "@opentui/core";
+import type { ScrollBoxRenderable } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/solid";
 import { type Accessor, For, type ParentProps, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
+import { type Look, SignalIcon } from "../../shared/screen/signals/SignalIcon.tsx";
+import { SHADE, STRIPE } from "../../shared/screen/stripe.ts";
 import type { Theme } from "../../shared/screen/theme.ts";
 import type { BotColor, BotFile } from "../bot.ts";
 import { type Checked, type Doing, whyNotStarted } from "../check.ts";
 import type { List } from "../list.ts";
 import { nextRun } from "../schedule.ts";
 import { scheduleShown, when } from "../words.ts";
-import { colorFor, SHADE } from "./colors.ts";
+import { colorFor } from "./colors.ts";
 import { createCurrent, EXAMPLE, Footer, rowOf, useListKeys } from "./keys.tsx";
-import { type Look, SignalIcon } from "./signals/SignalIcon.tsx";
 
 // The whole screen: the header, the offer to add bots to Rex, what's wrong, and a row for each
 // bot, or the example when there are none.
@@ -24,6 +25,9 @@ export function BotsPage(props: { list: List }) {
   const { current, move } = createCurrent(() =>
     showsExample() ? [EXAMPLE] : files().map(({ file }) => file),
   );
+  // One width listener for the whole list: one per row trips Node's warning about too many.
+  const size = useTerminalDimensions();
+  const icons = () => size().width >= ICONS_FROM_COLUMNS;
   let rows: ScrollBoxRenderable | undefined;
   useListKeys(
     list,
@@ -66,6 +70,7 @@ export function BotsPage(props: { list: List }) {
               <Row
                 id={file.file}
                 current={current() === file.file}
+                icons={icons()}
                 actions={actions(list, file)}
                 look={lookOf(file, list.checked(), list.activity().get(file.file))}
                 color={file.ok ? file.bot.color : "auto"}
@@ -83,6 +88,7 @@ export function BotsPage(props: { list: List }) {
             <Row
               id={EXAMPLE}
               current={current() === EXAMPLE}
+              icons={icons()}
               actions={[{ text: "Add", press: list.addExample }]}
             >
               <Example settingsThere={list.settingsThere()} />
@@ -161,12 +167,13 @@ const actions = (list: List, { file, ok }: BotFile): Action[] => [
 ];
 
 // id: the bot's file, or EXAMPLE. current: whether the keys act on this row, which is filled.
-// look: what the bot's icon shows, at the start of the row; the example has neither icon nor
+// icons: whether the list is wide enough for icons. look: what the bot's icon shows, at the start of the row; the example has neither icon nor
 // stripe. color: the bot's color setting, for its stripe; auto when the file doesn't choose or
 // can't be read.
 type RowProps = ParentProps<{
   id: string;
   current: boolean;
+  icons: boolean;
   actions: readonly Action[];
   look?: Look;
   color?: BotColor | "auto";
@@ -176,24 +183,8 @@ type RowProps = ParentProps<{
 // of its runs in full. A narrower list leaves the icons out; the stripe stays.
 export const ICONS_FROM_COLUMNS = 90;
 
-// The stripe down a row's left edge, a quarter of a cell wide, in its bot's color.
-const STRIPE: BorderCharacters = {
-  topLeft: "▎",
-  topRight: "▎",
-  bottomLeft: "▎",
-  bottomRight: "▎",
-  horizontal: "▎",
-  vertical: "▎",
-  topT: "▎",
-  bottomT: "▎",
-  leftT: "▎",
-  rightT: "▎",
-  cross: "▎",
-};
-
 const Row = (props: RowProps) => {
-  const size = useTerminalDimensions();
-  const look = () => (size().width >= ICONS_FROM_COLUMNS ? props.look : undefined);
+  const look = () => (props.icons ? props.look : undefined);
   const stripe = () => COLOR[SHADE[colorFor(props.id, props.color ?? "auto")]];
   return (
     <box

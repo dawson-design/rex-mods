@@ -35,7 +35,7 @@ function ViewTab(props: { view: View; list: List }) {
     <Button
       text={VIEWS[props.view].label}
       extra={String(all().length)}
-      extraColor={anyNew() ? COLOR.accent : COLOR.muted}
+      extraColor={anyNew() ? COLOR.pink : COLOR.muted}
       look={props.view === props.list.state.view ? "selected" : "plain"}
       press={() => props.list.show(props.view)}
     />

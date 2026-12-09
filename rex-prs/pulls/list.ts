@@ -51,7 +51,8 @@ const CHECKS_TONE: Readonly<Partial<Record<Checks["kind"], Badge["tone"]>>> = {
 };
 const APPROVED: Badge = { text: "Approved", tone: "good" };
 
-const isApproved = (item: Pull) =>
+/** Whether someone approved a PR the person opened. */
+export const isApproved = (item: Pull) =>
   item.reason === "opened" && item.reviews.some(({ state }) => state === "APPROVED");
 
 export function badges(item: Pull): Badge[] {
