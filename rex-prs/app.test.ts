@@ -20,7 +20,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { rgbToHex, type TerminalColors } from "@opentui/core";
+import { CliRenderEvents, rgbToHex, type TerminalColors } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { giveUpAfter, type Run, TIMED_OUT } from "../shared/program.ts";
 import type { Follow } from "../shared/rex/command.ts";
@@ -517,6 +517,16 @@ describe("a PR's row", () => {
 
   it("marks a new PR in Rex's pink", async () => {
     expect(await marks("api #12", "●")).toEqual([theme.pink]);
+  });
+
+  it("adds no listener to the screen for each row, so a long list prints no warning", async () => {
+    // Node warns, over the list, when an emitter has more than 10 listeners for one event.
+    github.review = Array.from({ length: 15 }, (_, i) => pr("api", 100 + i, `Change ${i}`));
+    await reopen();
+    expect(await frame()).toContain("Change 0");
+    for (const event of ["resize", CliRenderEvents.THEME_MODE]) {
+      expect(screen.renderer.listenerCount(event)).toBeLessThanOrEqual(10);
+    }
   });
 
   it("animates its icon only while its agent works or waits", async () => {

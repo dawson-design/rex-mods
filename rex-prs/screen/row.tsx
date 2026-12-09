@@ -1,7 +1,6 @@
 // One PR in the list: a stripe in its repo's color, its icon, its name and badges, its title, and
 // its buttons when it's highlighted.
 
-import { useTerminalDimensions } from "@opentui/solid";
 import { For, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label, Link, useHover } from "../../shared/screen/parts.tsx";
@@ -34,13 +33,14 @@ export const ICONS_FROM_COLUMNS = 90;
 // A row's icon fits its two lines, so it doesn't make the row taller.
 const ICON_SIZE = { columns: 5, rows: 2 };
 
-type RowProps = { item: Pull; list: List; now: number };
+// icons: whether the list is wide enough for icons, worked out once by the list, since a width
+// listener for each row trips Node's warning about too many.
+type RowProps = { item: Pull; list: List; now: number; icons: boolean };
 
 // Each row has a stripe in its repo's color down its left edge, then the PR's icon when the list is
 // wide enough, then its two lines.
 export function Row(props: RowProps) {
   const { events } = useHover("pointer");
-  const size = useTerminalDimensions();
   const current = () => props.list.state.current === props.item.id;
   const agent = () => findTab(props.list.state.tabs, props.item)?.agent ?? null;
   return (
@@ -68,7 +68,7 @@ export function Row(props: RowProps) {
         customBorderChars={STRIPE}
         borderColor={COLOR[SHADE[pickColor(props.item.repo)]]}
       >
-        <Show when={size().width >= ICONS_FROM_COLUMNS}>
+        <Show when={props.icons}>
           <SignalIcon
             look={lookOf(props.item, agent())}
             under={current() ? COLOR.row : undefined}

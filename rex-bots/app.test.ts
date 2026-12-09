@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { rgbToHex, type TerminalColors } from "@opentui/core";
+import { CliRenderEvents, rgbToHex, type TerminalColors } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { type Run, runProgram, TIMED_OUT } from "../shared/program.ts";
 import { COLOR } from "../shared/screen/parts.tsx";
@@ -2239,6 +2239,17 @@ describe("a bot's row", () => {
     const line = shown.split("\n").find((each) => each.includes(text)) ?? "";
     return line.indexOf(text) - line.indexOf("▎");
   };
+
+  it("adds no listener to the screen for each row, so a long list prints no warning", async () => {
+    // Node warns, over the list, when an emitter has more than 10 listeners for one event.
+    for (let i = 0; i < 15; i++) writeBot(`bot-${i}.md`, bot(`Bot ${i}`));
+    screen.renderer.destroy();
+    await open();
+    expect(await frame()).toContain("Bot 0");
+    for (const event of ["resize", CliRenderEvents.THEME_MODE]) {
+      expect(screen.renderer.listenerCount(event)).toBeLessThanOrEqual(10);
+    }
+  });
 
   it("leaves its icon out at 80 columns, so its lines fit beside its buttons", async () => {
     writeBot("github.md", bot("Check GitHub", "0 9,13 * * 1-5"));

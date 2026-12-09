@@ -25,6 +25,9 @@ export function BotsPage(props: { list: List }) {
   const { current, move } = createCurrent(() =>
     showsExample() ? [EXAMPLE] : files().map(({ file }) => file),
   );
+  // One width listener for the whole list: one per row trips Node's warning about too many.
+  const size = useTerminalDimensions();
+  const icons = () => size().width >= ICONS_FROM_COLUMNS;
   let rows: ScrollBoxRenderable | undefined;
   useListKeys(
     list,
@@ -67,6 +70,7 @@ export function BotsPage(props: { list: List }) {
               <Row
                 id={file.file}
                 current={current() === file.file}
+                icons={icons()}
                 actions={actions(list, file)}
                 look={lookOf(file, list.checked(), list.activity().get(file.file))}
                 color={file.ok ? file.bot.color : "auto"}
@@ -84,6 +88,7 @@ export function BotsPage(props: { list: List }) {
             <Row
               id={EXAMPLE}
               current={current() === EXAMPLE}
+              icons={icons()}
               actions={[{ text: "Add", press: list.addExample }]}
             >
               <Example settingsThere={list.settingsThere()} />
@@ -162,12 +167,13 @@ const actions = (list: List, { file, ok }: BotFile): Action[] => [
 ];
 
 // id: the bot's file, or EXAMPLE. current: whether the keys act on this row, which is filled.
-// look: what the bot's icon shows, at the start of the row; the example has neither icon nor
+// icons: whether the list is wide enough for icons. look: what the bot's icon shows, at the start of the row; the example has neither icon nor
 // stripe. color: the bot's color setting, for its stripe; auto when the file doesn't choose or
 // can't be read.
 type RowProps = ParentProps<{
   id: string;
   current: boolean;
+  icons: boolean;
   actions: readonly Action[];
   look?: Look;
   color?: BotColor | "auto";
@@ -178,8 +184,7 @@ type RowProps = ParentProps<{
 export const ICONS_FROM_COLUMNS = 90;
 
 const Row = (props: RowProps) => {
-  const size = useTerminalDimensions();
-  const look = () => (size().width >= ICONS_FROM_COLUMNS ? props.look : undefined);
+  const look = () => (props.icons ? props.look : undefined);
   const stripe = () => COLOR[SHADE[colorFor(props.id, props.color ?? "auto")]];
   return (
     <box

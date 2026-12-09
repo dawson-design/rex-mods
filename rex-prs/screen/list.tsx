@@ -1,7 +1,7 @@
 // The list of PRs on one GitHub host.
 
 import type { InputRenderable, KeyEvent, ScrollBoxRenderable } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
+import { useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx";
@@ -11,7 +11,7 @@ import { VIEWS } from "../pulls/list.ts";
 import type { ListState } from "../state.ts";
 import { Footer } from "./footer.tsx";
 import { Header } from "./header.tsx";
-import { Row } from "./row.tsx";
+import { ICONS_FROM_COLUMNS, Row } from "./row.tsx";
 
 type ListPageProps = { services: Services; host: string; switchAccount: (() => void) | null };
 
@@ -146,6 +146,8 @@ type RowsProps = { list: List; host: string; boxRef: (box: ScrollBoxRenderable) 
 
 function Rows(props: RowsProps) {
   const now = useClock();
+  const size = useTerminalDimensions();
+  const icons = () => size().width >= ICONS_FROM_COLUMNS;
   let box: ScrollBoxRenderable | undefined;
   const { state } = props.list;
   createEffect(
@@ -169,7 +171,7 @@ function Rows(props: RowsProps) {
       }}
     >
       <For each={props.list.visible()}>
-        {(item) => <Row item={item} list={props.list} now={now()} />}
+        {(item) => <Row item={item} list={props.list} now={now()} icons={icons()} />}
       </For>
       <Show when={note(props.list, props.host)}>
         <Label

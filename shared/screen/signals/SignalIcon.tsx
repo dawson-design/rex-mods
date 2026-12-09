@@ -4,7 +4,7 @@
 // shows, and frames/index.ts imports each PNG so a compiled build embeds it. A frame on a row with a color of its own is laid over that color first (blend.ts).
 
 import { readFileSync } from "node:fs";
-import { CliRenderEvents, NativeImage, type ThemeMode } from "@opentui/core";
+import { CliRenderEvents, type CliRenderer, NativeImage, type ThemeMode } from "@opentui/core";
 import { useRenderer } from "@opentui/solid";
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js";
 import { overColor } from "./blend.ts";
@@ -78,13 +78,19 @@ function laidOver(image: NativeImage, color: string) {
   return opaque;
 }
 
+// Each renderer's light or dark mode, shared by all its icons: a listener for each icon trips
+// Node's warning about too many once a list has more than ten rows.
+const modes = new WeakMap<CliRenderer, Accessor<Theme>>();
+
 // The terminal's light or dark mode, following it when it changes. Dark until the terminal says.
+// The listener lasts as long as the renderer.
 function useThemeMode(): Accessor<Theme> {
   const renderer = useRenderer();
+  const known = modes.get(renderer);
+  if (known) return known;
   const [theme, setTheme] = createSignal(themeOf(renderer.themeMode));
-  const follow = (mode: ThemeMode) => setTheme(themeOf(mode));
-  renderer.on(CliRenderEvents.THEME_MODE, follow);
-  onCleanup(() => renderer.off(CliRenderEvents.THEME_MODE, follow));
+  renderer.on(CliRenderEvents.THEME_MODE, (mode: ThemeMode) => setTheme(themeOf(mode)));
+  modes.set(renderer, theme);
   return theme;
 }
 
