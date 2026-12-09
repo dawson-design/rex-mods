@@ -28,6 +28,7 @@ type Options = Readonly<{
   host: string | null; // the GitHub host in the settings, null when it hasn't been chosen
   saveHost: (host: string) => void;
   checkouts: () => readonly string[]; // the folders in the settings now, which can have changed
+  addCheckout: (folder: string) => void; // adds one to the settings. Throws when it can't.
   home: string;
   agent: () => Agent; // the agent the settings choose now. Throws a Failure when they aren't valid.
   which: (program: string) => string | null; // where a program is on PATH
@@ -70,7 +71,10 @@ function servicesFor(host: string, options: Options): Services {
     readTabs: () => readTabs(run, ({ label }) => isAgentTab(label)),
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
-    openAgent: (item, starts) => openAgent({ run, host, checkouts, agent, which }, item, starts),
+    openAgent: (item, starts) =>
+      openAgent({ run, host, home, checkouts, agent, which }, item, starts),
+    addCheckout: options.addCheckout,
+    home,
     agentName: () => nameOf(agent),
     openSignIn: () => signInTo(run, host),
     marks: marksFile(`${home}/.local/state/rex-prs/${host}.json`),

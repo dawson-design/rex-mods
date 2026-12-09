@@ -6,21 +6,24 @@ import { Failure, firstLine, type Run } from "../../shared/program.ts";
 import { rexTooOld, rexWith } from "../../shared/rex/command.ts";
 import { ghOn } from "../pulls/github.ts";
 import { type Pull, shortRepo } from "../pulls/pull.ts";
-import {
-  fetchArgs,
-  NO_HOOKS,
-  parseBranches,
-  remoteRepo,
-  reviewPrompt,
-  reviewRefs,
-} from "./review.ts";
+import { type Clone, isClone, SEARCH_DEPTH, searchHome } from "./clones.ts";
+import { fetchArgs, parseBranches, reviewPrompt, reviewRefs } from "./review.ts";
 import { revisePrompt } from "./revise.ts";
 import { findTab, isAgentTab, tabName } from "./tab.ts";
+
+// What came of asking for the agent on a PR. shown: its tab is on screen, new or not. closed: the
+// tab had closed and nothing was started. found: nothing started, because the PR's clone is in
+// none of the settings' folders, and the list asks whether to add the one that holds it.
+export type Launch =
+  | Readonly<{ kind: "shown" }>
+  | Readonly<{ kind: "closed" }>
+  | Readonly<{ kind: "found"; clone: Clone }>;
 
 // What openAgent needs from outside the list.
 export type Launcher = Readonly<{
   run: Run;
   host: string;
+  home: string; // searched for a clone that isn't in any of the checkouts folders
   // The folders that hold the person's clones, read from the settings only when a clone is
   // needed, so a mistake there doesn't stop the list going back to an open tab.
   checkouts: () => readonly string[];
@@ -31,50 +34,49 @@ export type Launcher = Readonly<{
 }>;
 
 // Returns to the agent's tab for the PR, or with starts, opens one when there's none. Resolves with
-// whether it did either. Without starts, a tab that has closed since the list looked opens
-// nothing, so only a start the list checked can open a tab. The prompt quotes the PR's title,
+// what came of it. Without starts, a tab that has closed since the list looked opens nothing, so
+// only a start the list checked can open a tab. A clone outside the checkouts folders starts
+// nothing until the person agrees to add its folder. The prompt quotes the PR's title,
 // which someone else wrote, so --shell=none keeps every shell away from it. The agent gets the
 // list's PATH with --env, which a Rex too old to pass on would drop, so that Rex gets a Failure
 // instead. Throws a Failure that says why when the agent can't start or its tab can't be shown.
-export async function openAgent(launcher: Launcher, item: Pull, starts: boolean) {
+export async function openAgent(launcher: Launcher, item: Pull, starts: boolean): Promise<Launch> {
   const rex = rexWith(launcher.run);
   const open = findTab(await readTabs(launcher.run, ({ label }) => isAgentTab(label)), item);
   if (open) {
     await rex("window", "focus", open.id);
-    return true;
+    return { kind: "shown" };
   }
-  if (!starts) return false;
+  if (!starts) return { kind: "closed" };
   const agent = launcher.agent();
   const program = launcher.which(agent.program);
   if (!program) throw new Failure(`${agent.program} is not on PATH.`);
   const tooOld = await rexTooOld(launcher.run);
   if (tooOld) throw new Failure(tooOld);
-  const checkout = await findCheckout(launcher, item.repo, agent.name);
+  const checkout = await findCheckout(launcher, item.repo);
+  if (checkout.kind === "found") return checkout;
   const prepare = item.reason === "opened" ? prepareRevision : prepareReview;
-  const prompt = await prepare(launcher, item, checkout, agent.name);
-  const tab = [tabName(item), "--cwd", checkout, "--shell=none", "--env", "PATH"];
+  const prompt = await prepare(launcher, item, checkout.path, agent.name);
+  const tab = [tabName(item), "--cwd", checkout.path, "--shell=none", "--env", "PATH"];
   await rex("window", "new", ...tab, "--", program, ...agent.args(prompt, null));
-  return true;
+  return { kind: "shown" };
 }
 
-// Each repo's clone is at <folder>/<repo name>, with its origin on the host.
-async function findCheckout(
-  { run, host, checkouts: readCheckouts }: Launcher,
-  repo: string,
-  name: string,
-) {
-  const checkouts = readCheckouts();
-  if (checkouts.length === 0) {
-    throw new Failure(
-      `${name} needs "checkouts" in ~/.config/rex-prs/settings.json: the folders that hold your clones, such as ["~/src"].`,
-    );
-  }
+// Where the PR's clone is: listed, at <folder>/<repo name> in a checkouts folder, or found
+// elsewhere in the home folder.
+type Checkout = Readonly<{ kind: "listed"; path: string }> | Extract<Launch, { kind: "found" }>;
+
+async function findCheckout(launcher: Launcher, repo: string): Promise<Checkout> {
+  const checkouts = launcher.checkouts();
   for (const folder of checkouts) {
     const path = `${folder}/${shortRepo(repo)}`;
-    const origin = await run(["git", "-C", path, ...NO_HOOKS, "remote", "get-url", "origin"]);
-    if (origin.code === 0 && remoteRepo(origin.stdout, host) === repo) return path;
+    if (await isClone(launcher, path, repo)) return { kind: "listed", path };
   }
-  throw new Failure(`No clone of ${repo} with its origin on ${host} in ${checkouts.join(", ")}.`);
+  const clone = await searchHome(launcher, repo);
+  if (clone) return { kind: "found", clone };
+  const home = `your home folder up to ${SEARCH_DEPTH} levels down`;
+  const where = checkouts.length > 0 ? `${checkouts.join(", ")}, or in ${home}` : home;
+  throw new Failure(`No clone of ${repo} with its origin on ${launcher.host} in ${where}.`);
 }
 
 async function findBranches({ run, host }: Launcher, { repo, number }: Pull) {

@@ -111,6 +111,8 @@ let rex: {
   cantListTabs?: boolean; // Rex fails to list the tabs
 };
 let tabs: TabFixture[];
+// What git says a folder's origin is, by path, or null for a folder that isn't a clone.
+let origins: Record<string, string | null>;
 let calls: (readonly string[])[];
 let statuses: ProgramStatus[];
 let folder: string;
@@ -136,8 +138,7 @@ const run: Run = async (argv) => {
     await github.branches?.promise;
     return ok(JSON.stringify({ baseRefName: "main", headRefName: "retries" }));
   }
-  if (command.includes("remote get-url origin"))
-    return ok(`git@${HOST}:acme/${argv[2]?.split("/").pop()}.git\n`);
+  if (command.includes("remote get-url origin")) return originOf(argv[2] ?? "");
   if (command.startsWith("gh auth status") && github.authError)
     return { code: 1, stdout: "", stderr: github.authError };
   if (command.startsWith("gh auth status")) return ok(JSON.stringify({ hosts: github.accounts }));
@@ -217,6 +218,15 @@ const run: Run = async (argv) => {
   return ok("");
 };
 
+// A folder under /src is a clone of the acme repo of its name on HOST, unless origins says
+// otherwise. Anywhere else, only a folder origins names is a clone.
+function originOf(path: string) {
+  const inSrc = path.startsWith("/src/") ? `git@${HOST}:acme/${path.split("/").pop()}.git` : null;
+  const origin = path in origins ? origins[path] : inSrc;
+  if (!origin) return { code: 128, stdout: "", stderr: `fatal: not a git repository: ${path}\n` };
+  return { code: 0, stdout: `${origin}\n`, stderr: "" };
+}
+
 const follow: Follow = (onLine) => {
   emit = (event) => onLine(JSON.stringify({ type: "session_event", payload: { event } }));
   return () => {};
@@ -261,6 +271,7 @@ async function open({
     host: loaded.settings.host,
     saveHost: file.saveHost,
     checkouts: file.checkouts,
+    addCheckout: file.addCheckout,
     home: folder,
     agent: file.agent,
     which,
@@ -294,6 +305,7 @@ beforeEach(async () => {
     ],
   };
   [tabs, calls, statuses] = [[], [], []];
+  origins = {};
   folder = mkdtempSync(join(tmpdir(), "rex-prs-"));
   rex = { init: inHome("rex/init.lua") };
   write(
@@ -891,6 +903,101 @@ describe("Claude", () => {
   });
 });
 
+describe("finding your clone", () => {
+  const settingsPath = () => inHome(".config/rex-prs/settings.json");
+  const settings = () => JSON.parse(readFileSync(settingsPath(), "utf8"));
+  const clone = (path: string, origin: string) => {
+    mkdirSync(inHome(`${path}/.git`), { recursive: true });
+    origins[inHome(path)] = origin;
+  };
+  const review = async () => {
+    await point("api #12");
+    await click("Review  ");
+  };
+  const asked = async () => (await frame()).replace(/\s+/g, " "); // as one line: the question wraps
+  const QUESTION = "Found acme/api in ~/work/acme. Add ~/work/acme to your clone folders";
+  const NOT_FOUND = `No clone of acme/api with its origin on ${HOST}`;
+
+  beforeEach(() => {
+    write(settingsPath(), JSON.stringify({ host: HOST }));
+    clone("work/acme/api", `git@${HOST}:acme/api.git`);
+  });
+
+  it.each([
+    ["key", () => press("y")],
+    ["click", () => click("Add y")],
+  ])("offers to add the folder that holds it, then starts Claude there: %s", async (_how, add) => {
+    await review();
+    expect(await asked()).toContain(QUESTION);
+    await add();
+    await frame();
+    const call = rexCall("new")?.slice(3, 6);
+    expect(call).toEqual(["Review acme/api#12", "--cwd", inHome("work/acme/api")]);
+    expect(settings()).toEqual({ host: HOST, checkouts: ["~/work/acme"] });
+    expect(await asked()).not.toContain(QUESTION);
+  });
+
+  it("adds the folder to the ones you have when the clone isn't in them", async () => {
+    write(settingsPath(), JSON.stringify({ host: HOST, checkouts: ["/src"] }));
+    origins["/src/api"] = null;
+    await review();
+    await press("y");
+    await frame();
+    expect(rexCall("new")?.slice(5, 6)).toEqual([inHome("work/acme/api")]);
+    expect(settings()).toEqual({ host: HOST, checkouts: ["/src", "~/work/acme"] });
+  });
+
+  it("starts nothing and changes nothing when you choose Not now, and asks again next time", async () => {
+    await review();
+    await click("Not now");
+    expect(await asked()).not.toContain(QUESTION);
+    expect(rexCall("new")).toBeUndefined();
+    expect(settings()).toEqual({ host: HOST });
+    await review();
+    expect(await asked()).toContain(QUESTION);
+  });
+
+  it("says where it looked when the only folder of that name has its origin on another host", async () => {
+    origins[inHome("work/acme/api")] = "git@github.com:acme/api.git";
+    await review();
+    expect(await asked()).toContain(`${NOT_FOUND} in your home folder up to 5 levels down.`);
+    expect(await asked()).not.toContain("Found acme/api");
+  });
+
+  it("names your folders too when the clone is in none of them", async () => {
+    rmSync(inHome("work"), { recursive: true });
+    write(settingsPath(), JSON.stringify({ host: HOST, checkouts: ["/src"] }));
+    origins["/src/api"] = null;
+    await review();
+    expect(await asked()).toContain(`${NOT_FOUND} in`);
+    expect(await asked()).toContain("src, or in your home folder"); // the line can break after the /
+  });
+
+  it("doesn't look in Documents, which macOS asks your leave to read", async () => {
+    rmSync(inHome("work"), { recursive: true });
+    clone("Documents/api", `git@${HOST}:acme/api.git`);
+    await review();
+    expect(await asked()).toContain(NOT_FOUND);
+    expect(calls.some((argv) => argv.includes(inHome("Documents/api")))).toBe(false);
+  });
+
+  it("looks through a home folder that is itself a clone, as when it holds dotfiles", async () => {
+    mkdirSync(inHome(".git"));
+    await review();
+    expect(await asked()).toContain(QUESTION);
+  });
+
+  it("hides the offer to add the list to Rex until you answer", async () => {
+    await reopen({ addable: true });
+    expect(await frame()).toContain("Add this list to Rex");
+    await review();
+    expect(await frame()).not.toContain("Add this list to Rex");
+    await press("n");
+    expect(await frame()).toContain("Add this list to Rex");
+    expect(settings()).toEqual({ host: HOST });
+  });
+});
+
 describe("another agent", () => {
   const choose = (agent: unknown) =>
     write(inHome(".config/rex-prs/settings.json"), JSON.stringify({ checkouts: ["/src"], agent }));
@@ -1197,10 +1304,10 @@ describe("GitHub", () => {
     await click("Refresh");
     await point("api #12");
     await click("Review  ");
-    expect(await frame()).toContain(`Claude needs "checkouts"`);
+    expect(await frame()).toContain("No clone of acme/api");
     github.held.resolve();
     expect(await frame()).toContain("Sign in l");
-    expect(await frame()).toContain(`Claude needs "checkouts"`);
+    expect(await frame()).toContain("No clone of acme/api");
   });
 
   it("says why the tab for signing in didn't open, while your PRs are on screen", async () => {
@@ -1387,7 +1494,7 @@ describe("the first run", () => {
     await reopen();
     await point("api #12");
     await click("Review  ");
-    expect(await frame()).toContain(`Claude needs "checkouts"`);
+    expect(await frame()).toContain("No clone of acme/api");
     write(inHome(".config/rex-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
     await click("Review  ");
     await frame();

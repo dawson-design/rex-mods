@@ -30,13 +30,9 @@ You need macOS with [Homebrew](https://brew.sh), and Rex Server 0.1.0-preview.26
 
 3. When the list asks to be added to Rex, press `y` or click **Add**. It then appears in the command palette as **GitHub PRs**, and comes back after Rex restarts.
 
-4. Tell rex-prs where your clones are, so an agent can work on a PR. Create `~/.config/rex-prs/settings.json`:
+4. Highlight a PR under **To review** and press `c`. On your own PRs, `c` works only on one with feedback, marked **Revise**.
 
-   ```json
-   { "checkouts": ["~/src"] }
-   ```
-
-5. Highlight a PR under **To review** and press `c`. On your own PRs, `c` works only on one with feedback, marked **Revise**.
+5. The first time, rex-prs finds your clone of the PR's repo and asks whether to add the folder that holds it, such as *Found acme/api in ~/src. Add ~/src to your clone folders and start Claude?* Press `y` or click **Add**. See [Point rex-prs at your clones](#point-rex-prs-at-your-clones).
 
 A tab named `Review acme/api#12` opens, with Claude reviewing the PR in your clone at `~/src/api`.
 
@@ -133,7 +129,7 @@ While one PR is starting, `c` on another waits until the first has started. Once
 
 ### Point rex-prs at your clones
 
-The agent needs a clone of the PR's repo. List the folders that hold your clones in `~/.config/rex-prs/settings.json`:
+The agent needs a clone of the PR's repo. rex-prs keeps the folders that hold your clones as `checkouts` in `~/.config/rex-prs/settings.json`:
 
 ```json
 { "checkouts": ["~/src", "~/work"] }
@@ -141,7 +137,9 @@ The agent needs a clone of the PR's repo. List the folders that hold your clones
 
 For `acme/api`, rex-prs looks for `~/src/api`, then `~/work/api`. It uses the first one whose `origin` is `acme/api` on your GitHub host. Each folder must start with `/` or `~/`.
 
-rex-prs reads this file each time an agent starts, so edits apply without a restart.
+When none of them holds the clone, rex-prs searches your home folder, up to 5 folders down, for a folder named `api` with that `origin`. It skips hidden folders, `node_modules`, the inside of other clones, and the folders macOS asks permission to read: `Applications`, `Desktop`, `Documents`, `Downloads`, `Library`, `Movies`, `Music`, `Pictures` and `Public`. When it finds the clone, it asks whether to add the folder that holds it. **Add** saves the folder to `checkouts` and starts the agent. **Not now** starts nothing and saves nothing.
+
+For a clone the search can't reach, add its folder to `checkouts` yourself. rex-prs reads this file each time an agent starts, so edits apply without a restart.
 
 ### Choose a different agent
 
@@ -200,7 +198,7 @@ The list works with the keys or the mouse. The foot of the list names the keys.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `host` | string | asked on first run | The GitHub host the list shows, such as `github.com` or `ghe.example.com`. |
-| `checkouts` | list of folders | `[]` | Folders that hold your clones. A repo's clone must be at `<folder>/<repo name>`. |
+| `checkouts` | list of folders | `[]` | Folders that hold your clones. A repo's clone must be at `<folder>/<repo name>`. rex-prs offers to add a folder when it finds a clone outside them. |
 | `agent` | name or command | `"claude"` | The agent that works on PRs. See [Agents](#agents). |
 
 A settings file that isn't valid stops the list from starting. It prints which key is wrong:
@@ -254,8 +252,7 @@ A marks file that can't be read is copied aside as `<host>.json.unreadable-<time
 
 | What you see | What to do |
 |---|---|
-| `Claude needs "checkouts" in ~/.config/rex-prs/settings.json` | Add the folders that hold your clones. See [Point rex-prs at your clones](#point-rex-prs-at-your-clones). |
-| `No clone of acme/api with its origin on github.com in …` | Clone the repo into one of your `checkouts` folders, under the repo's own name. Check `git remote get-url origin` names the right repo and host. |
+| `No clone of acme/api with its origin on github.com in …` | Clone the repo under its own name, into one of your `checkouts` folders or anywhere the search reaches. Check `git remote get-url origin` names the right repo and host. See [Point rex-prs at your clones](#point-rex-prs-at-your-clones). |
 | `claude is not on PATH.` | Install the agent, or set `agent` to one you have. |
 | `This PR has no feedback for Claude to work on yet.` | Revise needs a review that asks for changes, or a comment you haven't answered. |
 | `This needs a newer Rex than … Update Rex, and restart it if you already have.` | Update the Rex app, then restart Rex so its new server runs. Check with `rex server status`. |
