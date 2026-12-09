@@ -4,7 +4,7 @@
 import { For, Show } from "solid-js";
 import { Button } from "../../shared/screen/button.tsx";
 import { Across, BOTTOM_LINE, COLOR, Label, Link, useHover } from "../../shared/screen/parts.tsx";
-import { SignalIcon } from "../../shared/screen/signals/SignalIcon.tsx";
+import { ICON, SignalIcon } from "../../shared/screen/signals/SignalIcon.tsx";
 import { pickColor, SHADE, STRIPE } from "../../shared/screen/stripe.ts";
 import type { Theme } from "../../shared/screen/theme.ts";
 import { actionLabel, agentAction, agentBadge, findTab } from "../agent/tab.ts";
@@ -30,8 +30,10 @@ const SLOT_WIDTH = 20;
 // leaves the icons out; the stripe stays.
 export const ICONS_FROM_COLUMNS = 90;
 
-// A row's icon fits its two lines, so it doesn't make the row taller.
-const ICON_SIZE = { columns: 5, rows: 2 };
+// As tall as a bot's row in rex-bots: a line of padding, then room for an icon, the same size as
+// a bot's, beside the two lines. Rows are this tall at every width, so they don't jump when the
+// icons appear.
+const ROW_HEIGHT = 1 + ICON.rows;
 
 // icons: whether the list is wide enough for icons, worked out once by the list, since a width
 // listener for each row trips Node's warning about too many.
@@ -60,7 +62,8 @@ export function Row(props: RowProps) {
     >
       <box
         flexDirection="row"
-        gap={1}
+        gap={2}
+        height={ROW_HEIGHT}
         paddingLeft={1}
         paddingRight={2}
         paddingTop={1}
@@ -72,7 +75,6 @@ export function Row(props: RowProps) {
           <SignalIcon
             look={lookOf(props.item, agent())}
             under={current() ? COLOR.row : undefined}
-            size={ICON_SIZE}
           />
         </Show>
         <box flexGrow={1} flexShrink={1}>
