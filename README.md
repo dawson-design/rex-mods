@@ -4,8 +4,8 @@ Small programs that run in [Rex](https://www.superlogical.com/rex) tabs and can 
 
 | Mod | What it does |
 |---|---|
-| [`rex-prs`](rex-prs) | Lists your GitHub PRs and the ones waiting for your review. Claude can review other people's PRs and work on the feedback on yours. |
-| [`rex-bots`](rex-bots) | Starts Claude on a schedule while Rex is open, such as to check GitHub every morning. You make and change bots by talking to your agent. |
+| [`rex-prs`](docs/rex-prs.md) | Lists your GitHub PRs and the ones waiting for your review. Claude can review other people's PRs and work on the feedback on yours. |
+| [`rex-bots`](docs/rex-bots.md) | Starts Claude on a schedule while Rex is open, such as to check GitHub every morning. You make and change bots by talking to your agent. |
 
 ## Install
 
@@ -26,10 +26,10 @@ Then run a mod by its name, such as `rex-prs`, in a Rex terminal. The first time
 
 To reopen a mod after closing it, choose it in the command palette or run it again.
 
-Each mod's README says what else it needs and what it writes on your computer:
+Each mod's docs page says what else it needs, how to use it and what it writes on your computer:
 
-- [`rex-prs`](rex-prs/README.md) needs to know where your clones are before Claude can work on a PR.
-- [`rex-bots`](rex-bots/README.md) gives your agents a skill, so they know how to make and run bots.
+- [rex-prs docs](docs/rex-prs.md). It needs to know where your clones are before Claude can work on a PR.
+- [rex-bots docs](docs/rex-bots.md). It gives your agents a skill, so they know how to make and run bots.
 
 ## Contributing
 
