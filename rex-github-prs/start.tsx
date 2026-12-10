@@ -38,7 +38,7 @@ function servicesFor(host: string, options: Options): Services {
     watchTabs: (changed) => watchTabs(follow, changed),
     openUrl: (url) => openUrl(run, url),
     openClaude: (item) => openClaude({ run, host, checkouts: settings.checkouts, claude }, item),
-    marks: marksFile(`${home}/.local/state/github-prs/${host}.json`),
+    marks: marksFile(`${home}/.local/state/rex-github-prs/${host}.json`),
     report: options.report,
     addon: options.addable ? createAddon(run) : null,
   };

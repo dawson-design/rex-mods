@@ -136,11 +136,11 @@ const write = (path: string, text: string) => {
   writeFileSync(path, text);
 };
 const inHome = (path: string) => join(folder, path);
-const marksPath = (host: string) => inHome(`.local/state/github-prs/${host}.json`);
+const marksPath = (host: string) => inHome(`.local/state/rex-github-prs/${host}.json`);
 
 async function open({ addable = false } = {}) {
   screen = await createTestRenderer({ width: 124, height: 30 });
-  const file = settingsFile(inHome(".config/github-prs/settings.json"), folder);
+  const file = settingsFile(inHome(".config/rex-github-prs/settings.json"), folder);
   const loaded = file.load();
   if (!loaded.ok) throw new Error(loaded.error);
   const report: Report = (status) => {
@@ -182,10 +182,10 @@ beforeEach(async () => {
     ],
   };
   [tabs, calls, statuses] = [[], [], []];
-  folder = mkdtempSync(join(tmpdir(), "github-prs-"));
+  folder = mkdtempSync(join(tmpdir(), "rex-github-prs-"));
   rex = { init: inHome("rex/init.lua") };
   write(
-    inHome(".config/github-prs/settings.json"),
+    inHome(".config/rex-github-prs/settings.json"),
     JSON.stringify({ host: HOST, checkouts: ["/src"] }),
   );
   write(marksPath(HOST), "{}");
@@ -624,8 +624,8 @@ describe("adding the list to Rex", () => {
     expect(await frame()).toContain(QUESTION);
     await add();
     expect(await frame()).toContain("Added.");
-    expect(initLua()).toBe(`require("github-prs")\nrex.bind("cmd+d", "pane.split")\n`);
-    expect(readFileSync(inHome("rex/github-prs.lua"), "utf8")).toContain("rex.action");
+    expect(initLua()).toBe(`require("rex-github-prs")\nrex.bind("cmd+d", "pane.split")\n`);
+    expect(readFileSync(inHome("rex/rex-github-prs.lua"), "utf8")).toContain("rex.action");
     expect(calls).toContainEqual(["rex", "config", "reload"]);
     await reopen({ addable: true });
     expect(await frame()).not.toContain(QUESTION);

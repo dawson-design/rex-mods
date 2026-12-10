@@ -41,7 +41,7 @@ export async function openClaude(launcher: Launcher, item: Pull) {
 async function findCheckout({ run, host, checkouts }: Launcher, repo: string) {
   if (checkouts.length === 0) {
     throw new Failure(
-      `Claude needs "checkouts" in ~/.config/github-prs/settings.json: the folders that hold your clones, such as ["~/src"].`,
+      `Claude needs "checkouts" in ~/.config/rex-github-prs/settings.json: the folders that hold your clones, such as ["~/src"].`,
     );
   }
   for (const folder of checkouts) {

@@ -1,4 +1,4 @@
-// The list's settings, from ~/.config/github-prs/settings.json:
+// The list's settings, from ~/.config/rex-github-prs/settings.json:
 //   { "host": "ghe.example.com", "checkouts": ["~/src"] }
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

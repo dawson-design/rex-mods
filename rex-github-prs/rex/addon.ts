@@ -5,11 +5,11 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { errorCode, Failure, type Run, readJson } from "../program.ts";
 import { rexWith } from "./command.ts";
-import ADDON from "./github-prs.lua" with { type: "text" };
+import ADDON from "./rex-github-prs.lua" with { type: "text" };
 
 export type Addon = Readonly<{ isAdded: () => Promise<boolean>; add: () => Promise<void> }>;
 
-const LOAD_ADDON = `require("github-prs")`;
+const LOAD_ADDON = `require("rex-github-prs")`;
 const Config = z.object({ path: z.string() });
 
 // Rex prints this even when the config has mistakes. null when there's no answer.
@@ -41,7 +41,7 @@ export const createAddon = (run: Run): Addon => ({
     const init = await configPath(run);
     if (init === null) throw new Failure("Rex didn't say where its config is.");
     const rex = rexWith(run);
-    const addon = join(dirname(init), "github-prs.lua");
+    const addon = join(dirname(init), "rex-github-prs.lua");
     save(addon, ADDON);
     await rex("config", "check", addon);
     await loadFrom(run, init);

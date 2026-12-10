@@ -1,10 +1,10 @@
--- Written by github-prs when you clicked "Add". To undo it, delete this file and the
--- require("github-prs") line in init.lua, then run: rex config reload
+-- Written by rex-github-prs when you clicked "Add". To undo it, delete this file and the
+-- require("rex-github-prs") line in init.lua, then run: rex config reload
 
 local LABEL = "GitHub PRs"
 
 -- Brings the list back after the Rex server restarts.
-rex.set("resume.trust.github-prs", { command = { "github-prs" }, detect = true })
+rex.set("resume.trust.rex-github-prs", { command = { "rex-github-prs" }, detect = true })
 
 rex.action{
   name = "github_prs",
@@ -24,7 +24,7 @@ rex.action{
       window_label = LABEL,
       layout = rex.layout.block{
         flavor = "com.superlogical.terminal.shell",
-        options = { command = { "github-prs" }, interactive = true },
+        options = { command = { "rex-github-prs" }, interactive = true },
       },
     }
     if failed ~= nil then error(failed, 0) end

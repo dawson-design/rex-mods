@@ -6,7 +6,7 @@ import { start } from "./start.tsx";
 
 const home = homedir();
 const inRex = Boolean(process.env.REX_BLOCK);
-const path = `${home}/.config/github-prs/settings.json`;
+const path = `${home}/.config/rex-github-prs/settings.json`;
 const file = settingsFile(path, home);
 const loaded = file.load();
 if (!loaded.ok) {
@@ -21,7 +21,7 @@ await start({
   saveHost: file.saveHost,
   home,
   claude: Bun.which("claude"),
-  addable: inRex && basename(process.execPath) === "github-prs", // not when run as `bun main.tsx`
+  addable: inRex && basename(process.execPath) === "rex-github-prs", // not when run as `bun main.tsx`
   report: (status) => renderer.setProgramStatus(status),
 });
 

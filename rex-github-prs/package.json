@@ -1,5 +1,5 @@
 {
-  "name": "github-prs",
+  "name": "rex-github-prs",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.5",
