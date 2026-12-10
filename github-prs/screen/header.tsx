@@ -24,6 +24,7 @@ export function Header(props: HeaderProps) {
         text={props.list.state.refreshing ? "Refreshing" : "Refresh"}
         press={props.list.refresh}
       />
+      <Button text="Settings" press={props.list.openSettings} />
     </Across>
   );
 }

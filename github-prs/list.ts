@@ -2,7 +2,8 @@
 
 import { createMemo, onCleanup } from "solid-js";
 import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
-import { canStart, findTab, type Tab, tabName } from "./claude/tab.ts";
+import type { Agent, Agents } from "./agent/agents.ts";
+import { canStart, findTab, type Tab, tabName } from "./agent/tab.ts";
 import { explain } from "./program.ts";
 import { type Loaded, REFRESH_MS } from "./pulls/feed.ts";
 import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.ts";
@@ -18,7 +19,8 @@ export type Services = Readonly<{
   readTabs: () => Promise<readonly Tab[]>;
   watchTabs: (changed: () => void) => () => void;
   openUrl: (url: string) => Promise<unknown>;
-  openClaude: (item: Pull) => Promise<unknown>;
+  openAgent: (item: Pull, agent?: Agent) => Promise<unknown>;
+  agents: Agents;
   marks: MarksFile;
   report: Report;
   addon: Addon | null; // null when the list can't be added to Rex
@@ -51,6 +53,7 @@ export function createList(services: Services) {
     current: null,
     preparing: null,
     message: null,
+    panel: null,
     offer: "later",
   });
   const context: Context = {
@@ -73,6 +76,7 @@ export function createList(services: Services) {
     ...marking(context),
     ...choosing(context),
     ...opening(context),
+    ...handingOff(context),
     ...offering(context),
   };
 }
@@ -177,7 +181,7 @@ function choosing({ state, set, visible }: Context) {
   };
 }
 
-function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) {
+function opening({ say, openUrl }: Context) {
   return {
     async open(item: Pull) {
       try {
@@ -186,20 +190,42 @@ function opening({ state, set, say, updateTabs, openUrl, openClaude }: Context) 
         say(explain(e), true);
       }
     },
+  };
+}
 
-    // Only one PR is set up at a time, but an open tab can always be returned to.
-    async claude(item: Pull) {
-      const starts = !findTab(state.tabs, item);
-      if (!canStart(item) || (starts && state.preparing)) return;
-      if (starts) set({ preparing: item.id, message: null });
-      try {
-        await openClaude(item);
-      } catch (e) {
-        say(`Could not start "${tabName(item)}": ${explain(e)}`, true);
+function handingOff({ state, set, say, updateTabs, openAgent, agents }: Context) {
+  // Only one PR is set up at a time, but an open tab can always be returned to.
+  async function handOff(item: Pull, chosen?: Agent) {
+    const starts = !findTab(state.tabs, item);
+    if (!canStart(item) || (starts && state.preparing)) return;
+    const choices = chosen ? [chosen] : agents.selected();
+    if (starts && choices.length > 1) {
+      return set({ panel: { kind: "handOff", item, agents: choices } });
+    }
+    if (starts) set({ preparing: item.id, message: null });
+    try {
+      await openAgent(item, choices[0]);
+    } catch (e) {
+      say(`Could not start "${tabName(item)}": ${explain(e)}`, true);
+    }
+    if (starts) set({ preparing: null });
+    await updateTabs();
+  }
+
+  const openSettings = () => set({ panel: { kind: "settings", agents: agents.all() } });
+  return {
+    handOff: (item: Pull) => handOff(item),
+    openSettings,
+    async pickAgent(agent: Agent) {
+      const { panel } = state;
+      if (panel?.kind === "settings") {
+        agents.toggle(agent);
+        return openSettings();
       }
-      if (starts) set({ preparing: null });
-      await updateTabs();
+      set({ panel: null });
+      if (panel) await handOff(panel.item, agent);
     },
+    closePanel: () => set({ panel: null }),
   };
 }
 

@@ -4,7 +4,7 @@ Small programs that run in [Rex](https://www.superlogical.com/rex) tabs and can 
 
 | Mod | What it does |
 |---|---|
-| [`github-prs`](github-prs) | Lists your GitHub PRs and the ones waiting for your review. Claude can review other people's PRs and work on the feedback on yours. |
+| [`github-prs`](github-prs) | Lists your GitHub PRs and the ones waiting for your review. Your coding agent can review other people's PRs and work on the feedback on yours. |
 
 ## Install
 
@@ -15,6 +15,8 @@ brew install dawson-design/tap/github-prs
 ```
 
 Then run `github-prs` in a Rex terminal. The first time, it helps you sign in to GitHub and offers to add itself to Rex's command palette.
+
+To reopen it after closing it, choose **GitHub PRs** in the command palette or run `github-prs` again.
 
 ## Contributing
 

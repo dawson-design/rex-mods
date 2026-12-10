@@ -1,9 +1,10 @@
-// Starts Claude on a PR in a Rex tab, or returns to its tab.
+// Starts a coding agent on a PR in a Rex tab, or returns to its tab.
 
 import { Failure, firstLine, type Run } from "../program.ts";
 import { ghOn } from "../pulls/github.ts";
 import { type Pull, shortRepo } from "../pulls/pull.ts";
 import { rexWith } from "../rex/command.ts";
+import type { Agent, Which } from "./agents.ts";
 import {
   fetchArgs,
   NO_HOOKS,
@@ -20,28 +21,33 @@ export type Launcher = Readonly<{
   run: Run;
   host: string;
   checkouts: readonly string[]; // the folders that hold the person's clones
-  claude: string | null; // where the claude program is
+  which: Which;
 }>;
+
+export const NO_AGENT = `No coding agent was found. Install one, or add yours to ~/.config/github-prs/settings.json, such as "agents": [{ "command": ["my-agent"] }].`;
 
 // The prompt quotes the PR's title, which someone else wrote, so --shell=none keeps every
 // shell away from it.
-export async function openClaude(launcher: Launcher, item: Pull) {
+export async function openAgent(launcher: Launcher, item: Pull, agent?: Agent) {
   const rex = rexWith(launcher.run);
   const open = findTab(await readTabs(launcher.run), item);
   if (open) return rex("window", "focus", open.id);
-  if (!launcher.claude) throw new Failure("claude is not on PATH.");
+  if (!agent) throw new Failure(NO_AGENT);
+  const [name, ...args] = agent.command;
+  const program = launcher.which(name);
+  if (!program) throw new Failure(`${name} is not on PATH.`);
   const checkout = await findCheckout(launcher, item.repo);
   const prepare = item.reason === "opened" ? prepareRevision : prepareReview;
   const prompt = await prepare(launcher, item, checkout);
   const tab = [tabName(item), "--cwd", checkout, "--shell=none", "--env", "PATH"];
-  return rex("window", "new", ...tab, "--", launcher.claude, prompt);
+  return rex("window", "new", ...tab, "--", program, ...args, prompt);
 }
 
 // Each repo's clone is at <folder>/<repo name>, with its origin on the host.
 async function findCheckout({ run, host, checkouts }: Launcher, repo: string) {
   if (checkouts.length === 0) {
     throw new Failure(
-      `Claude needs "checkouts" in ~/.config/github-prs/settings.json: the folders that hold your clones, such as ["~/src"].`,
+      `Your agent needs "checkouts" in ~/.config/github-prs/settings.json: the folders that hold your clones, such as ["~/src"].`,
     );
   }
   for (const folder of checkouts) {
@@ -69,6 +75,6 @@ async function prepareReview(launcher: Launcher, item: Pull, checkout: string) {
 
 async function prepareRevision(launcher: Launcher, item: Pull, checkout: string) {
   const { head } = await findBranches(launcher, item);
-  if (!head) throw new Failure("The PR's branch has a name the list will not pass to Claude.");
+  if (!head) throw new Failure("The PR's branch has a name the list will not pass to an agent.");
   return revisePrompt({ ...item, head, checkout });
 }

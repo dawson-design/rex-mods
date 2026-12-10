@@ -1,5 +1,6 @@
 // The list's settings, from ~/.config/github-prs/settings.json:
-//   { "host": "ghe.example.com", "checkouts": ["~/src"] }
+//   { "host": "ghe.example.com", "checkouts": ["~/src"],
+//     "agents": [{ "command": ["codex"], "selected": true }] }
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -8,10 +9,21 @@ import { z } from "zod";
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const HOST_NAME = new RegExp(`^${LABEL}(?:\\.${LABEL})+$`);
 const HOST_ERROR = `"host" must be a host name, such as github.com or ghe.example.com.`;
+const AGENTS_ERROR = `"agents" must be a list such as [{ "command": ["codex"], "selected": true }].`;
 const CHECKOUTS_ERROR = `"checkouts" must be a list of folders that start with / or ~/.`;
 
-// host: the GitHub host to list, null when it hasn't been chosen. checkouts: the folders that
-// hold each repo's clone, at <folder>/<repo name>.
+const Command = z
+  .tuple([z.string(AGENTS_ERROR).min(1, AGENTS_ERROR)], z.string(AGENTS_ERROR), AGENTS_ERROR)
+  .readonly();
+
+const Choice = z.object(
+  { command: Command, selected: z.boolean(AGENTS_ERROR).default(true) },
+  AGENTS_ERROR,
+);
+
+// host: the GitHub host to list, null when it hasn't been chosen. agents: the coding agents to
+// choose from, empty until the person has. checkouts: the folders that hold each repo's clone, at
+// <folder>/<repo name>.
 const Settings = z.object(
   {
     host: z
@@ -21,6 +33,7 @@ const Settings = z.object(
       .regex(HOST_NAME, HOST_ERROR)
       .nullable()
       .default(null),
+    agents: z.array(Choice, AGENTS_ERROR).default([]),
     checkouts: z
       .array(z.string(CHECKOUTS_ERROR).regex(/^~?\//, CHECKOUTS_ERROR), CHECKOUTS_ERROR)
       .default([]),
@@ -49,8 +62,8 @@ export function settingsFile(path: string, home: string) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) };
       }
     },
-    saveHost(host: string) {
-      const settings = { ...z.record(z.string(), z.unknown()).parse(read()), host };
+    save(changes: Partial<Settings>) {
+      const settings = { ...z.record(z.string(), z.unknown()).parse(read()), ...changes };
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
     },
