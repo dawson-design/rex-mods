@@ -91,6 +91,7 @@ let github: {
 let rex: {
   init: string;
   refuses?: boolean;
+  noApp?: boolean; // no Rex.app is viewing the list's session, only rex commands
   error?: string; // the lines of Rex's report on a config it can't reload
   reloadsAnswered?: number; // how many more reloads Rex answers before it stops answering in time
   checkError?: string; // what Rex says about a file it can't load, after "error " in its report
@@ -179,6 +180,10 @@ const run: Run = async (argv) => {
     return { code: 2, stdout: "", stderr: "Error: unknown flag: --env\n\nUsage:\n" };
   if (rex.old && command.startsWith("rex open"))
     return { code: 2, stdout: "", stderr: `Error: unknown command "open" for "rex"\n\nUsage:\n` };
+  if (command === "rex session inspect --json")
+    return ok(JSON.stringify(rex.noApp ? { ...VIEW, clients: VIEW.clients.slice(1) } : VIEW));
+  if (command.startsWith("rex -C client:app do session.select") && rex.refuses)
+    return { code: 1, stdout: "", stderr: `Error: ${REFUSES}\n` };
   if (rex.noOpen && argv[0] === "open")
     return { code: 127, stdout: "", stderr: "open is not on PATH." };
   if (rex.unknownFlag && command.startsWith("rex window new"))
@@ -226,6 +231,23 @@ function originOf(path: string) {
   if (!origin) return { code: 128, stdout: "", stderr: `fatal: not a git repository: ${path}\n` };
   return { code: 0, stdout: `${origin}\n`, stderr: "" };
 }
+
+// This terminal's session as Rex reports it, with Rex.app and a rex command viewing it.
+const VIEW = {
+  session_id: "session:1",
+  clients: [
+    { client_id: "client:app", info: { kind: "app" } },
+    { client_id: "client:cli", info: { kind: "cli" } },
+  ],
+};
+const REFUSES =
+  "Rex.app is not accepting actions. Turn on Remote Control in its Settings under General.";
+const SELECT = "rex -C client:app do session.select session_id=session:1";
+// What the list asked Rex to show, in order.
+const focusing = () =>
+  calls
+    .map((argv) => argv.join(" "))
+    .filter((line) => line.includes("session.select") || /^rex (window )?focus\b/.test(line));
 
 const follow: Follow = (onLine) => {
   emit = (event) => onLine(JSON.stringify({ type: "session_event", payload: { event } }));
@@ -739,24 +761,64 @@ describe("Claude", () => {
     expect(await frame()).not.toContain("newer Rex");
   });
 
-  it("is returned to when its tab is already open", async () => {
+  it("is gone to when its tab is already open: Rex.app shows the tab", async () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Claude's tab");
     await point("api #12");
-    await click("Resume");
+    await click("Go to");
     await frame();
-    expect(rexCall("focus")).toEqual(["rex", "window", "focus", "window:7"]);
+    expect(focusing()).toEqual([`${SELECT} window_id=window:7`, "rex focus window:7"]);
     expect(rexCall("new")).toBeUndefined();
+  });
+
+  it("goes to the pane its agent is in", async () => {
+    tabs = [reviewTab];
+    rex.claude = "done";
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    await click("Go to");
+    await frame();
+    expect(focusing()).toEqual([`${SELECT} window_id=window:7`, "rex focus block:7"]);
+  });
+
+  it("says to turn on Remote Control when Rex.app won't switch tabs", async () => {
+    tabs = [reviewTab];
+    rex.refuses = true; // Remote Control is off
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    await click("Go to");
+    const shown = (await frame()).replace(/\s+/g, " "); // as one line: the message wraps
+    expect(shown).toContain(`Could not go back to "Review acme/api#12": ${REFUSES}`);
+    expect(focusing()).toEqual([`${SELECT} window_id=window:7`]);
+  });
+
+  it("is focused through the Rex server when no Rex.app is viewing the list", async () => {
+    tabs = [reviewTab];
+    rex.noApp = true;
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    await click("Go to");
+    await frame();
+    expect(focusing()).toEqual(["rex window focus window:7"]);
+  });
+
+  it("is gone to when you click what its agent is doing", async () => {
+    tabs = [reviewTab];
+    rex.claude = "done";
+    emit({ type: "session_view_changed", payload: {} });
+    await click("Claude's done");
+    await frame();
+    expect(focusing()).toEqual([`${SELECT} window_id=window:7`, "rex focus block:7"]);
   });
 
   it("keeps its tab when Rex fails to list the tabs for a moment", async () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Claude's tab");
     rex.cantListTabs = true;
     emit({ type: "session_view_changed", payload: {} });
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Claude's tab");
   });
 
   it("is returned to when its tab is open, even with a mistake in the settings", async () => {
@@ -764,9 +826,9 @@ describe("Claude", () => {
     emit({ type: "session_view_changed", payload: {} });
     write(inHome(".config/rex-prs/settings.json"), `{ "checkouts": ["/src"], }`);
     await point("api #12");
-    await click("Resume");
+    await click("Go to");
     expect((await frame()).replace(/\s+/g, " ")).not.toContain("not valid"); // wherever it wraps
-    expect(rexCall("focus")).toEqual(["rex", "window", "focus", "window:7"]);
+    expect(focusing()).toContain(`${SELECT} window_id=window:7`);
   });
 
   describe("in its tab", () => {
@@ -820,14 +882,14 @@ describe("Claude", () => {
     await click("My PRs");
     await point("docs #30");
     await press("c");
-    await click("Resume");
+    await click("Go to");
     await frame();
-    const focused = calls.filter((argv) => argv.join(" ") === "rex window focus window:8");
-    expect(focused).toHaveLength(2);
+    const shown = focusing().filter((line) => line === `${SELECT} window_id=window:8`);
+    expect(shown).toHaveLength(2);
     expect(await frame()).not.toContain("no feedback");
     tabs = [];
     emit({ type: "session_view_changed", payload: {} });
-    expect(await frame()).not.toContain("Resume");
+    expect(await frame()).not.toContain("Claude's tab");
     await press("c");
     expect(await frame()).toContain("This PR has no feedback for Claude to work on yet.");
   });
@@ -837,7 +899,7 @@ describe("Claude", () => {
     emit({ type: "session_view_changed", payload: {} });
     await click("My PRs");
     await point("docs #30");
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Go to");
     tabs = []; // and Rex hasn't said so yet
     await press("c");
     await frame();
@@ -851,9 +913,9 @@ describe("Claude", () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
     await point("api #12");
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Go to");
     tabs = []; // and Rex hasn't said so yet
-    await click("Resume");
+    await click("Go to");
     await frame();
     expect(rexCall("new")?.[3]).toBe("Review acme/api#12");
     expect(await frame()).not.toContain("Its tab has closed.");
@@ -863,12 +925,12 @@ describe("Claude", () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
     await point("api #12");
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Go to");
     tabs = [];
     rex.tabsHeld = Promise.withResolvers<void>(); // Rex is slow to say which tabs are left
     const looking = rex.tabsHeld;
     emit({ type: "session_view_changed", payload: {} });
-    await click("Resume");
+    await click("Go to");
     await frame();
     looking.resolve();
     await frame();
@@ -1086,7 +1148,7 @@ describe("another agent", () => {
     emit({ type: "session_view_changed", payload: {} });
     const screen = await step("working");
     expect(screen).not.toContain("working");
-    expect(screen).toContain("Resume");
+    expect(screen).toContain("Claude's tab");
   });
 
   it("says why when the settings name no agent it knows", async () => {
