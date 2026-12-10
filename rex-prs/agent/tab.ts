@@ -54,7 +54,7 @@ export function whyNot(action: AgentAction | null, name: string): string | null 
 export function actionLabel(item: Pull, action: AgentAction): string {
   switch (action) {
     case "resume":
-      return "Resume";
+      return "Go to";
     case "starting":
       return "Starting";
     case "start":
@@ -83,20 +83,25 @@ function doing(state: AgentState | null, app: string | null): Badge | null {
   }
 }
 
-// What the agent says it's doing. Otherwise Revise, and anything under way, so they can be found
-// without pointing at the row, which shows the button.
+// A PR with a tab says what its agent is doing there, or that the tab is there when the agent is
+// idle or says nothing, whether or not the row is pointed at: the row makes it a link to the tab.
+// Otherwise Revise, and a start under way, so they can be found without pointing at the row,
+// which shows the button. name: the agent the settings choose, for a tab whose agent doesn't say
+// who it is.
 export function agentBadge(
   item: Pull,
   tabs: readonly Tab[],
   action: AgentAction | null,
   pointedAt: boolean,
+  name: string,
 ): Badge | null {
   const tab = findTab(tabs, item);
-  const said = tab ? doing(tab.agent, tab.app) : null;
-  if (said) return said;
+  if (tab) {
+    const said = doing(tab.agent, tab.app);
+    return said ?? { text: `${agentReporting(tab.app) ?? name}'s tab`, tone: "agent" };
+  }
   if (!action || pointedAt) return null;
-  const underWay = action === "resume" || action === "starting";
-  return item.reason === "opened" || underWay
+  return item.reason === "opened" || action === "starting"
     ? { text: actionLabel(item, action), tone: "agent" }
     : null;
 }

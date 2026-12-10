@@ -9,6 +9,7 @@ import { type Pull, shortRepo } from "../pulls/pull.ts";
 import { type Clone, isClone, SEARCH_DEPTH, searchHome } from "./clones.ts";
 import { fetchArgs, parseBranches, reviewPrompt, reviewRefs } from "./review.ts";
 import { revisePrompt } from "./revise.ts";
+import { showTab } from "./show.ts";
 import { findTab, isAgentTab, tabName } from "./tab.ts";
 
 // What came of asking for the agent on a PR. shown: its tab is on screen, new or not. closed: the
@@ -44,7 +45,7 @@ export async function openAgent(launcher: Launcher, item: Pull, starts: boolean)
   const rex = rexWith(launcher.run);
   const open = findTab(await readTabs(launcher.run, ({ label }) => isAgentTab(label)), item);
   if (open) {
-    await rex("window", "focus", open.id);
+    await showTab(launcher.run, open);
     return { kind: "shown" };
   }
   if (!starts) return { kind: "closed" };

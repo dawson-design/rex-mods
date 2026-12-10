@@ -92,10 +92,13 @@ const ink = (props: RowProps) => (fresh(props) ? COLOR.text : COLOR.seen);
 const action = ({ item, list }: RowProps) =>
   agentAction(item, list.state.tabs, list.state.preparing);
 
+// The agent's badge is a link to its tab when the PR has one. The other badges are plain text.
 function NameLine(props: LineProps) {
   const name = () => `${shortRepo(props.item.repo)} #${props.item.number}`;
-  const agent = () => agentBadge(props.item, props.list.state.tabs, action(props), props.current);
-  const shown = () => [...badges(props.item), ...[agent() ?? []].flat()];
+  const { state } = props.list;
+  const agent = () => agentBadge(props.item, state.tabs, action(props), props.current, state.agent);
+  const linked = () => (findTab(state.tabs, props.item) ? agent() : null);
+  const plain = () => [...badges(props.item), ...(linked() ? [] : [agent() ?? []].flat())];
   return (
     <Across justifyContent="space-between" gap={2} height={1}>
       <Across flexShrink={1} flexGrow={1}>
@@ -104,13 +107,20 @@ function NameLine(props: LineProps) {
         <Author item={props.item} />
       </Across>
       <Across gap={2}>
-        <Label flexShrink={0}>
-          <For each={shown()}>
-            {({ text, tone }, at) => (
-              <span style={{ fg: COLOR[TONE[tone]] }}>{at() > 0 ? `  ${text}` : text}</span>
-            )}
-          </For>
-        </Label>
+        <Show when={plain().length > 0}>
+          <Label flexShrink={0}>
+            <For each={plain()}>
+              {({ text, tone }, at) => (
+                <span style={{ fg: COLOR[TONE[tone]] }}>{at() > 0 ? `  ${text}` : text}</span>
+              )}
+            </For>
+          </Label>
+        </Show>
+        <Show when={linked()} keyed>
+          {({ text, tone }: Badge) => (
+            <Link text={text} color={COLOR[TONE[tone]]} open={() => props.list.agent(props.item)} />
+          )}
+        </Show>
         <box width={SLOT_WIDTH} flexShrink={0} alignItems="flex-end">
           <Label content={ago(props.item.updatedAt, props.now)} visible={!props.current} />
         </box>
