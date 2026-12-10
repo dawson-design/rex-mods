@@ -567,6 +567,30 @@ describe("a PR's row", () => {
       timers.mockRestore();
     }
   });
+
+  it("goes still once its agent is done, whichever frame it had reached", async () => {
+    const errors = spyOn(console, "error");
+    try {
+      tabs = [reviewTab];
+      rex.claude = "working";
+      await reopen();
+      await Bun.sleep(FRAMES.working.ms * 2); // past the gear's first frame
+      rex.claude = "done";
+      emit({
+        type: "block_event",
+        payload: {
+          block_id: "block:7",
+          name: "program_status_changed",
+          payload: { id: "", record: { state: "done" } },
+        },
+      });
+      expect(await frame()).toContain("Claude's done");
+      const said = errors.mock.calls.map((args) => args.map(String).join(" "));
+      expect(said.filter((text) => text.includes("No icon frame"))).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
 });
 
 describe("pointing at a PR", () => {
