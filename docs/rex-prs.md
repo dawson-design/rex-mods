@@ -30,15 +30,13 @@ You need macOS with [Homebrew](https://brew.sh), and Rex Server 0.1.0-preview.26
 
 3. When the list asks to be added to Rex, press `y` or click **Add**. It then appears in the command palette as **GitHub PRs**, and comes back after Rex restarts.
 
-4. Tell rex-prs where your clones are, so an agent can work on a PR. Create `~/.config/rex-prs/settings.json`:
+4. Highlight a PR under **To review** and press `c`. On your own PRs, `c` works only on one with feedback, marked **Revise**.
 
-   ```json
-   { "checkouts": ["~/src"] }
-   ```
-
-5. Highlight a PR under **To review** and press `c`. On your own PRs, `c` works only on one with feedback, marked **Revise**.
+5. The first time, rex-prs finds your clone of the PR's repo and asks whether to add the folder that holds it, such as *Found acme/api in ~/src. Add ~/src to your clone folders and start Claude?* Press `y` or click **Add**. See [Point rex-prs at your clones](#point-rex-prs-at-your-clones).
 
 A tab named `Review acme/api#12` opens, with Claude reviewing the PR in your clone at `~/src/api`.
+
+To switch back to that tab from the list later, turn on **Remote Control** in Rex.app's Settings under General. See [Start an agent on a PR](#start-an-agent-on-a-pr).
 
 ## How it works
 
@@ -84,7 +82,8 @@ Badges appear only when a PR differs from the usual case of passing checks and w
 | **Approved** | Someone approved your PR. |
 | **3 failing**, **2 pending**, **1 neutral** | The PR's checks, by count. |
 | **Revise** | Your PR has feedback an agent can work on. |
-| **Claude's working**, **Claude needs you**, **Claude's done**, **Claude failed** | What the agent in the PR's tab is doing. |
+| **Claude's working**, **Claude needs you**, **Claude's done**, **Claude failed** | What the agent in the PR's tab is doing. Click it to switch to the tab. |
+| **Claude's tab** | The PR has an agent tab, and the agent is idle or says nothing. Click it to switch to the tab. |
 
 ### New, seen and acked
 
@@ -129,11 +128,13 @@ A checkout would put files the PR's author wrote, such as `.claude/settings.json
 2. The row shows **Starting** while rex-prs fetches the PR and finds your clone.
 3. A tab named `Review owner/repo#12` or `Revise owner/repo#12` opens with the agent at work.
 
-While one PR is starting, `c` on another waits until the first has started. Once a PR has a tab, its button says **Resume**, and `c` goes back to the tab.
+While one PR is starting, `c` on another waits until the first has started. Once a PR has a tab, its row says what the agent is doing there, such as **Claude's done**, or **Claude's tab** when the agent is idle. Its button says **Go to**. The button, `c`, or a click on what the agent is doing switches to the tab, at the agent's pane.
+
+Switching tabs needs **Remote Control** on, in Rex.app's Settings under General. With it off, Rex.app doesn't switch tabs for rex-prs, and the list says so: `Rex.app is not accepting actions. Turn on Remote Control in its Settings under General.`
 
 ### Point rex-prs at your clones
 
-The agent needs a clone of the PR's repo. List the folders that hold your clones in `~/.config/rex-prs/settings.json`:
+The agent needs a clone of the PR's repo. rex-prs keeps the folders that hold your clones as `checkouts` in `~/.config/rex-prs/settings.json`:
 
 ```json
 { "checkouts": ["~/src", "~/work"] }
@@ -141,7 +142,9 @@ The agent needs a clone of the PR's repo. List the folders that hold your clones
 
 For `acme/api`, rex-prs looks for `~/src/api`, then `~/work/api`. It uses the first one whose `origin` is `acme/api` on your GitHub host. Each folder must start with `/` or `~/`.
 
-rex-prs reads this file each time an agent starts, so edits apply without a restart.
+When none of them holds the clone, rex-prs searches your home folder, up to 5 folders down, for a folder named `api` with that `origin`. It skips hidden folders, `node_modules`, the inside of other clones, and the folders macOS asks permission to read: `Applications`, `Desktop`, `Documents`, `Downloads`, `Library`, `Movies`, `Music`, `Pictures` and `Public`. When it finds the clone, it asks whether to add the folder that holds it. **Add** saves the folder to `checkouts` and starts the agent. **Not now** starts nothing and saves nothing.
+
+For a clone the search can't reach, add its folder to `checkouts` yourself. rex-prs reads this file each time an agent starts, so edits apply without a restart.
 
 ### Choose a different agent
 
@@ -185,12 +188,12 @@ The list works with the keys or the mouse. The foot of the list names the keys.
 | `enter` | Open the PR on GitHub. |
 | `space` | Mark the PR seen. |
 | `a` | Ack the PR: hide it until it has new activity. |
-| `c` | Start the agent on the PR, or go back to its tab. The label names the agent. |
+| `c` | Start the agent on the PR, or switch to its tab, the same as **Go to**. The label names the agent. Switching needs Remote Control on. |
 | `/` | Search. While you type, `esc` clears the search and `enter` keeps it. |
 | `r` | Refresh now. |
 | `s` | Switch GitHub account. Shown only with more than one account. |
 | `l` | Sign in to GitHub, when the list offers to above your PRs. With no PRs to show, `enter` accepts instead. |
-| `y` / `n` | Add the list to Rex, or not now, while the list asks. If you choose not now, it asks again the next time it starts. |
+| `y` / `n` | Answer the question above your PRs: **Add** or **Not now**. The list asks whether to add the folder that holds a PR's clone, and whether to add the list to Rex. If you choose not now for Rex, it asks again the next time it starts. |
 | `Ctrl-C` | Close the list. |
 
 ### Settings
@@ -200,7 +203,7 @@ The list works with the keys or the mouse. The foot of the list names the keys.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `host` | string | asked on first run | The GitHub host the list shows, such as `github.com` or `ghe.example.com`. |
-| `checkouts` | list of folders | `[]` | Folders that hold your clones. A repo's clone must be at `<folder>/<repo name>`. |
+| `checkouts` | list of folders | `[]` | Folders that hold your clones. A repo's clone must be at `<folder>/<repo name>`. rex-prs offers to add a folder when it finds a clone outside them. |
 | `agent` | name or command | `"claude"` | The agent that works on PRs. See [Agents](#agents). |
 
 A settings file that isn't valid stops the list from starting. It prints which key is wrong:
@@ -254,8 +257,8 @@ A marks file that can't be read is copied aside as `<host>.json.unreadable-<time
 
 | What you see | What to do |
 |---|---|
-| `Claude needs "checkouts" in ~/.config/rex-prs/settings.json` | Add the folders that hold your clones. See [Point rex-prs at your clones](#point-rex-prs-at-your-clones). |
-| `No clone of acme/api with its origin on github.com in …` | Clone the repo into one of your `checkouts` folders, under the repo's own name. Check `git remote get-url origin` names the right repo and host. |
+| `No clone of acme/api with its origin on github.com in …` | Clone the repo under its own name, into one of your `checkouts` folders or anywhere the search reaches. Check `git remote get-url origin` names the right repo and host. See [Point rex-prs at your clones](#point-rex-prs-at-your-clones). |
+| `Could not go back to "Review acme/api#12": Rex.app is not accepting actions. Turn on Remote Control in its Settings under General.` | Turn on **Remote Control** in Rex.app's Settings under General, then click **Go to** again. |
 | `claude is not on PATH.` | Install the agent, or set `agent` to one you have. |
 | `This PR has no feedback for Claude to work on yet.` | Revise needs a review that asks for changes, or a comment you haven't answered. |
 | `This needs a newer Rex than … Update Rex, and restart it if you already have.` | Update the Rex app, then restart Rex so its new server runs. Check with `rex server status`. |

@@ -28,7 +28,7 @@ To reopen a mod after closing it, choose it in the command palette or run it aga
 
 Each mod's docs page says what else it needs, how to use it and what it writes on your computer:
 
-- [rex-prs docs](docs/rex-prs.md). It needs to know where your clones are before Claude can work on a PR.
+- [rex-prs docs](docs/rex-prs.md). It finds your clones itself, and needs Remote Control on in Rex.app to switch to an agent's tab.
 - [rex-bots docs](docs/rex-bots.md). It gives your agents a skill, so they know how to make and run bots.
 
 ## Contributing

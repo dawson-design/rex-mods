@@ -36,6 +36,7 @@ await start({
   host: loaded.settings.host,
   saveHost: file.saveHost,
   checkouts: file.checkouts,
+  addCheckout: file.addCheckout,
   home,
   agent: file.agent,
   which: Bun.which,

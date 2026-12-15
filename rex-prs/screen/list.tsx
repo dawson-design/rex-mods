@@ -8,6 +8,7 @@ import { Across, BOTTOM_LINE, COLOR, Label } from "../../shared/screen/parts.tsx
 import { createList, inPlaceOfList, type List, offersSignIn, type Services } from "../list.ts";
 import { LIMIT } from "../pulls/feed.ts";
 import { VIEWS } from "../pulls/list.ts";
+import { withTilde } from "../settings.ts";
 import type { ListState } from "../state.ts";
 import { Footer } from "./footer.tsx";
 import { Header } from "./header.tsx";
@@ -31,7 +32,10 @@ export function ListPage(props: ListPageProps) {
             search = input;
           }}
         />
-        <Show when={list.state.offer === "asking"}>
+        <Show when={list.state.found}>
+          <FolderOffer list={list} home={props.services.home} />
+        </Show>
+        <Show when={list.state.offer === "asking" && !list.state.found}>
           <Offer list={list} />
         </Show>
         <Show when={list.state.signedOut !== null && !inPlaceOfList(list.state)}>
@@ -66,7 +70,12 @@ function useListKeys(list: List, { search, reveal, switchAccount }: Keys) {
     list.move(delta);
     reveal();
   };
-  const asking = (act: () => void) => (list.state.offer === "asking" ? act : null);
+  // The question about a clone's folder hides the one about adding the list to Rex, and takes
+  // its keys, until it's answered.
+  const asking = (folder: () => void, rex: () => void) => {
+    if (list.state.found) return folder;
+    return list.state.offer === "asking" ? rex : null;
+  };
   const actions = (): Readonly<Record<string, (() => void) | null>> => ({
     up: () => move(-1),
     down: () => move(1),
@@ -81,8 +90,8 @@ function useListKeys(list: List, { search, reveal, switchAccount }: Keys) {
     r: list.refresh,
     "/": () => search()?.focus(),
     s: switchAccount,
-    y: asking(list.addToRex),
-    n: asking(list.notNow),
+    y: asking(list.addFolder, list.addToRex),
+    n: asking(list.skipFolder, list.notNow),
   });
   useKeyboard((event) => {
     const input = search();
@@ -112,6 +121,22 @@ function Offer(props: { list: List }) {
       <Label content={text} fg={COLOR.text} wrapMode="word" flexShrink={1} flexGrow={1} />
       <Button text="Add" extra="y" look="strong" press={props.list.addToRex} />
       <Button text="Not now" extra="n" press={props.list.notNow} />
+    </Across>
+  );
+}
+
+function FolderOffer(props: { list: List; home: string }) {
+  const text = () => {
+    const { found, agent } = props.list.state;
+    if (!found) return "";
+    const folder = withTilde(found.folder, props.home);
+    return `Found ${found.item.repo} in ${folder}. Add ${folder} to your clone folders and start ${agent}?`;
+  };
+  return (
+    <Across alignItems="center" gap={1} paddingX={1}>
+      <Label content={text()} fg={COLOR.text} wrapMode="word" flexShrink={1} flexGrow={1} />
+      <Button text="Add" extra="y" look="strong" press={props.list.addFolder} />
+      <Button text="Not now" extra="n" press={props.list.skipFolder} />
     </Across>
   );
 }

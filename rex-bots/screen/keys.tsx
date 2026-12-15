@@ -13,8 +13,9 @@ export const EXAMPLE = "example";
 /**
  * The row the keys act on.
  * @param rows the IDs of the rows, in order: the bots' file names, or EXAMPLE.
- * @returns the current row's ID, or null before any key moves to one, or once its row has gone;
- * and move, which moves it by delta rows, from the first or last when there's none.
+ * @returns the current row's ID, or null before a key or the mouse moves to one, or once its row
+ * has gone; move, which moves it by delta rows, from the first or last when there's none; and
+ * point, which makes the row with this ID current, as the mouse moving over it does.
  */
 export function createCurrent(rows: Accessor<readonly string[]>) {
   const [picked, setPicked] = createSignal<string | null>(null);
@@ -29,7 +30,7 @@ export function createCurrent(rows: Accessor<readonly string[]>) {
     const next = at === -1 ? (delta > 0 ? 0 : all.length - 1) : at + delta;
     setPicked(all[Math.min(Math.max(next, 0), all.length - 1)] ?? null);
   };
-  return { current, move };
+  return { current, move, point: (id: string) => setPicked(id) };
 }
 
 type Key = readonly [key: string, does: string];

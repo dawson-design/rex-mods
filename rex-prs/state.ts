@@ -2,7 +2,7 @@
 // the part that changed.
 
 import type { Tab } from "../shared/agents/tabs.ts";
-import type { Feed, Marks, PullId } from "./pulls/pull.ts";
+import type { Feed, Marks, Pull, PullId } from "./pulls/pull.ts";
 
 // Either a question, such as which GitHub account to show, or that account's list.
 export type Page =
@@ -39,5 +39,8 @@ export type ListState = Readonly<{
   // shows again once the newer one goes.
   messages: readonly Message[];
   offer: "later" | "asking" | "answered"; // whether to ask about adding the list to Rex
+  // A clone of item's repo found outside the settings' folders, while the list asks whether to
+  // add folder, the one that holds it, and start the agent. null when it isn't asking.
+  found: Readonly<{ item: Pull; folder: string }> | null;
   agent: string; // the name of the agent the settings choose, as of the last refresh
 }>;

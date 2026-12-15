@@ -72,5 +72,20 @@ export function settingsFile(path: string, home: string) {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
     },
+    // Adds a folder to checkouts, as ~/… when it's in the home folder, unless it's there already.
+    addCheckout(folder: string) {
+      const loaded = load();
+      if (!loaded.ok) throw new Failure(`${path} is not valid: ${loaded.error}`);
+      if (loaded.settings.checkouts.includes(folder)) return;
+      const raw = z.record(z.string(), z.unknown()).parse(read());
+      const listed = z.array(z.string()).parse(raw.checkouts ?? []);
+      const settings = { ...raw, checkouts: [...listed, withTilde(folder, home)] };
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
+    },
   };
 }
+
+// A folder as ~/… when it's in the home folder, as the settings write it.
+export const withTilde = (folder: string, home: string) =>
+  folder.startsWith(`${home}/`) ? `~${folder.slice(home.length)}` : folder;

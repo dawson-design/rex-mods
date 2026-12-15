@@ -116,10 +116,13 @@ export function SignalIcon(props: { look: Look; under?: string | undefined; size
     const timer = setInterval(() => setIndex((i) => (i + 1) % frames), ms);
     onCleanup(() => clearInterval(timer));
   });
+  // The image redraws for a new look before the effect above sets the index back to 0, so the
+  // index is kept within the new look's frames.
+  const frame = () => index() % FRAMES[props.look].frames;
   return (
     <box width={size().columns} height={size().rows} flexShrink={0}>
       <image
-        source={frameImage(theme(), props.look, index(), props.under)}
+        source={frameImage(theme(), props.look, frame(), props.under)}
         fit="fit"
         protocol="auto"
         width={size().columns}

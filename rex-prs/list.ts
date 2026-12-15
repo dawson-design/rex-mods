@@ -5,6 +5,7 @@ import { createStore, reconcile, type SetStoreFunction } from "solid-js/store";
 import type { Tab } from "../shared/agents/tabs.ts";
 import { explain } from "../shared/program.ts";
 import type { Addon } from "../shared/rex/addon.ts";
+import type { Launch } from "./agent/launch.ts";
 import { agentAction, tabName, whyNot } from "./agent/tab.ts";
 import { type Loaded, REFRESH_MS } from "./pulls/feed.ts";
 import { SignedOut } from "./pulls/github.ts";
@@ -12,6 +13,7 @@ import { listed, moveSelection, selectionAfter, VIEW_ORDER } from "./pulls/list.
 import { forgetStale, isNew, type MarksFile, markItems, status } from "./pulls/marks.ts";
 import type { Feed, Mark, Pull, PullId } from "./pulls/pull.ts";
 import { createNews, type Report } from "./rex/news.ts";
+import { withTilde } from "./settings.ts";
 import type { Lifetime, ListState, View } from "./state.ts";
 
 // Everything outside the list.
@@ -21,8 +23,11 @@ export type Services = Readonly<{
   watchTabs: (changed: () => void) => () => void;
   openUrl: (url: string) => Promise<unknown>;
   // Returns to the agent's tab for the PR, or with starts, opens one when there's none. Resolves
-  // with whether it did either: without starts, a tab that has closed opens nothing.
-  openAgent: (item: Pull, starts: boolean) => Promise<boolean>;
+  // with what came of it: without starts, a tab that has closed opens nothing.
+  openAgent: (item: Pull, starts: boolean) => Promise<Launch>;
+  // Adds a folder that holds clones to the settings. Throws when they can't be written.
+  addCheckout: (folder: string) => void;
+  home: string; // the person's home folder, which a folder in it is shown under as ~
   agentName: () => string; // the name of the agent the settings choose now
   openSignIn: () => Promise<unknown>; // ends when the tab for signing in to the list's host closes
   marks: MarksFile;
@@ -70,6 +75,7 @@ export function createList(services: Services) {
     signingIn: false,
     messages: [],
     offer: "later",
+    found: null,
     agent: services.agentName(),
   });
   const say: Context["say"] = (text, bad, lasts) =>
@@ -99,6 +105,7 @@ export function createList(services: Services) {
     on([() => state.current, () => state.preparing], () => clear("pick"), { defer: true }),
   );
   const { highlight, ...chosen } = choosing(context);
+  const opened = opening(context);
   return {
     state,
     visible: context.visible,
@@ -107,8 +114,9 @@ export function createList(services: Services) {
       refresh,
       ...marking(context),
       ...chosen,
-      ...opening(context),
+      ...opened,
       ...offering(context),
+      ...answering(context, opened.agent),
       ...signing(context, refresh),
     }),
   };
@@ -333,16 +341,17 @@ function opening({ state, set, say, updateTabs, openUrl, openAgent }: Context) {
     if (refused) return say(refused, false, "pick");
     const starts = action === "start";
     if (starts) set({ preparing: item.id });
-    let closed = false;
+    let launch: Launch | null = null;
     try {
-      closed = !(await openAgent(item, starts));
+      launch = await openAgent(item, starts);
     } catch (e) {
       const could = starts ? "Could not start" : "Could not go back to";
       say(`${could} "${tabName(item)}": ${explain(e)}`, true, "seen");
     }
     if (starts) set({ preparing: null });
+    if (launch?.kind === "found") set({ found: { item, folder: launch.clone.folder } });
     await updateTabs();
-    if (!closed) return;
+    if (launch?.kind !== "closed") return;
     if (agentAction(item, state.tabs, state.preparing) === "start") return agent(item);
     say(`Could not go back to "${tabName(item)}": Its tab has closed.`, true, "seen");
   }
@@ -372,6 +381,32 @@ function offering({ set, say, addon }: Context) {
         say(`This list wasn't added. ${explain(e)}`, true, "seen");
       }
     },
+  };
+}
+
+// Whether to add the folder that holds a clone found outside the settings' folders. Adding it
+// starts the agent, which then finds the clone there. Not now starts nothing.
+function answering(
+  { state, set, say, addCheckout, home }: Context,
+  agent: (item: Pull) => Promise<void>,
+) {
+  return {
+    async addFolder() {
+      const { found } = state;
+      if (!found) return;
+      set({ found: null });
+      try {
+        addCheckout(found.folder);
+      } catch (e) {
+        return say(
+          `${withTilde(found.folder, home)} wasn't added to your clone folders. ${explain(e)}`,
+          true,
+          "seen",
+        );
+      }
+      await agent(found.item);
+    },
+    skipFolder: () => set({ found: null }),
   };
 }
 

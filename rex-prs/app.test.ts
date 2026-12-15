@@ -91,6 +91,7 @@ let github: {
 let rex: {
   init: string;
   refuses?: boolean;
+  noApp?: boolean; // no Rex.app is viewing the list's session, only rex commands
   error?: string; // the lines of Rex's report on a config it can't reload
   reloadsAnswered?: number; // how many more reloads Rex answers before it stops answering in time
   checkError?: string; // what Rex says about a file it can't load, after "error " in its report
@@ -111,6 +112,8 @@ let rex: {
   cantListTabs?: boolean; // Rex fails to list the tabs
 };
 let tabs: TabFixture[];
+// What git says a folder's origin is, by path, or null for a folder that isn't a clone.
+let origins: Record<string, string | null>;
 let calls: (readonly string[])[];
 let statuses: ProgramStatus[];
 let folder: string;
@@ -136,8 +139,7 @@ const run: Run = async (argv) => {
     await github.branches?.promise;
     return ok(JSON.stringify({ baseRefName: "main", headRefName: "retries" }));
   }
-  if (command.includes("remote get-url origin"))
-    return ok(`git@${HOST}:acme/${argv[2]?.split("/").pop()}.git\n`);
+  if (command.includes("remote get-url origin")) return originOf(argv[2] ?? "");
   if (command.startsWith("gh auth status") && github.authError)
     return { code: 1, stdout: "", stderr: github.authError };
   if (command.startsWith("gh auth status")) return ok(JSON.stringify({ hosts: github.accounts }));
@@ -178,6 +180,10 @@ const run: Run = async (argv) => {
     return { code: 2, stdout: "", stderr: "Error: unknown flag: --env\n\nUsage:\n" };
   if (rex.old && command.startsWith("rex open"))
     return { code: 2, stdout: "", stderr: `Error: unknown command "open" for "rex"\n\nUsage:\n` };
+  if (command === "rex session inspect --json")
+    return ok(JSON.stringify(rex.noApp ? { ...VIEW, clients: VIEW.clients.slice(1) } : VIEW));
+  if (command.startsWith("rex -C client:app do session.select") && rex.refuses)
+    return { code: 1, stdout: "", stderr: `Error: ${REFUSES}\n` };
   if (rex.noOpen && argv[0] === "open")
     return { code: 127, stdout: "", stderr: "open is not on PATH." };
   if (rex.unknownFlag && command.startsWith("rex window new"))
@@ -216,6 +222,32 @@ const run: Run = async (argv) => {
   }
   return ok("");
 };
+
+// A folder under /src is a clone of the acme repo of its name on HOST, unless origins says
+// otherwise. Anywhere else, only a folder origins names is a clone.
+function originOf(path: string) {
+  const inSrc = path.startsWith("/src/") ? `git@${HOST}:acme/${path.split("/").pop()}.git` : null;
+  const origin = path in origins ? origins[path] : inSrc;
+  if (!origin) return { code: 128, stdout: "", stderr: `fatal: not a git repository: ${path}\n` };
+  return { code: 0, stdout: `${origin}\n`, stderr: "" };
+}
+
+// This terminal's session as Rex reports it, with Rex.app and a rex command viewing it.
+const VIEW = {
+  session_id: "session:1",
+  clients: [
+    { client_id: "client:app", info: { kind: "app" } },
+    { client_id: "client:cli", info: { kind: "cli" } },
+  ],
+};
+const REFUSES =
+  "Rex.app is not accepting actions. Turn on Remote Control in its Settings under General.";
+const SELECT = "rex -C client:app do session.select session_id=session:1";
+// What the list asked Rex to show, in order.
+const focusing = () =>
+  calls
+    .map((argv) => argv.join(" "))
+    .filter((line) => line.includes("session.select") || /^rex (window )?focus\b/.test(line));
 
 const follow: Follow = (onLine) => {
   emit = (event) => onLine(JSON.stringify({ type: "session_event", payload: { event } }));
@@ -261,6 +293,7 @@ async function open({
     host: loaded.settings.host,
     saveHost: file.saveHost,
     checkouts: file.checkouts,
+    addCheckout: file.addCheckout,
     home: folder,
     agent: file.agent,
     which,
@@ -294,6 +327,7 @@ beforeEach(async () => {
     ],
   };
   [tabs, calls, statuses] = [[], [], []];
+  origins = {};
   folder = mkdtempSync(join(tmpdir(), "rex-prs-"));
   rex = { init: inHome("rex/init.lua") };
   write(
@@ -567,6 +601,30 @@ describe("a PR's row", () => {
       timers.mockRestore();
     }
   });
+
+  it("goes still once its agent is done, whichever frame it had reached", async () => {
+    const errors = spyOn(console, "error");
+    try {
+      tabs = [reviewTab];
+      rex.claude = "working";
+      await reopen();
+      await Bun.sleep(FRAMES.working.ms * 2); // past the gear's first frame
+      rex.claude = "done";
+      emit({
+        type: "block_event",
+        payload: {
+          block_id: "block:7",
+          name: "program_status_changed",
+          payload: { id: "", record: { state: "done" } },
+        },
+      });
+      expect(await frame()).toContain("Claude's done");
+      const said = errors.mock.calls.map((args) => args.map(String).join(" "));
+      expect(said.filter((text) => text.includes("No icon frame"))).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
 });
 
 describe("pointing at a PR", () => {
@@ -716,24 +774,64 @@ describe("Claude", () => {
     expect(await frame()).not.toContain("newer Rex");
   });
 
-  it("is returned to when its tab is already open", async () => {
+  it("is gone to when its tab is already open: Rex.app shows the tab", async () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Claude's tab");
     await point("api #12");
-    await click("Resume");
+    await click("Go to");
     await frame();
-    expect(rexCall("focus")).toEqual(["rex", "window", "focus", "window:7"]);
+    expect(focusing()).toEqual([`${SELECT} window_id=window:7`, "rex focus window:7"]);
     expect(rexCall("new")).toBeUndefined();
+  });
+
+  it("goes to the pane its agent is in", async () => {
+    tabs = [reviewTab];
+    rex.claude = "done";
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    await click("Go to");
+    await frame();
+    expect(focusing()).toEqual([`${SELECT} window_id=window:7`, "rex focus block:7"]);
+  });
+
+  it("says to turn on Remote Control when Rex.app won't switch tabs", async () => {
+    tabs = [reviewTab];
+    rex.refuses = true; // Remote Control is off
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    await click("Go to");
+    const shown = (await frame()).replace(/\s+/g, " "); // as one line: the message wraps
+    expect(shown).toContain(`Could not go back to "Review acme/api#12": ${REFUSES}`);
+    expect(focusing()).toEqual([`${SELECT} window_id=window:7`]);
+  });
+
+  it("is focused through the Rex server when no Rex.app is viewing the list", async () => {
+    tabs = [reviewTab];
+    rex.noApp = true;
+    emit({ type: "session_view_changed", payload: {} });
+    await point("api #12");
+    await click("Go to");
+    await frame();
+    expect(focusing()).toEqual(["rex window focus window:7"]);
+  });
+
+  it("is gone to when you click what its agent is doing", async () => {
+    tabs = [reviewTab];
+    rex.claude = "done";
+    emit({ type: "session_view_changed", payload: {} });
+    await click("Claude's done");
+    await frame();
+    expect(focusing()).toEqual([`${SELECT} window_id=window:7`, "rex focus block:7"]);
   });
 
   it("keeps its tab when Rex fails to list the tabs for a moment", async () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Claude's tab");
     rex.cantListTabs = true;
     emit({ type: "session_view_changed", payload: {} });
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Claude's tab");
   });
 
   it("is returned to when its tab is open, even with a mistake in the settings", async () => {
@@ -741,9 +839,9 @@ describe("Claude", () => {
     emit({ type: "session_view_changed", payload: {} });
     write(inHome(".config/rex-prs/settings.json"), `{ "checkouts": ["/src"], }`);
     await point("api #12");
-    await click("Resume");
+    await click("Go to");
     expect((await frame()).replace(/\s+/g, " ")).not.toContain("not valid"); // wherever it wraps
-    expect(rexCall("focus")).toEqual(["rex", "window", "focus", "window:7"]);
+    expect(focusing()).toContain(`${SELECT} window_id=window:7`);
   });
 
   describe("in its tab", () => {
@@ -797,14 +895,14 @@ describe("Claude", () => {
     await click("My PRs");
     await point("docs #30");
     await press("c");
-    await click("Resume");
+    await click("Go to");
     await frame();
-    const focused = calls.filter((argv) => argv.join(" ") === "rex window focus window:8");
-    expect(focused).toHaveLength(2);
+    const shown = focusing().filter((line) => line === `${SELECT} window_id=window:8`);
+    expect(shown).toHaveLength(2);
     expect(await frame()).not.toContain("no feedback");
     tabs = [];
     emit({ type: "session_view_changed", payload: {} });
-    expect(await frame()).not.toContain("Resume");
+    expect(await frame()).not.toContain("Claude's tab");
     await press("c");
     expect(await frame()).toContain("This PR has no feedback for Claude to work on yet.");
   });
@@ -814,7 +912,7 @@ describe("Claude", () => {
     emit({ type: "session_view_changed", payload: {} });
     await click("My PRs");
     await point("docs #30");
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Go to");
     tabs = []; // and Rex hasn't said so yet
     await press("c");
     await frame();
@@ -828,9 +926,9 @@ describe("Claude", () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
     await point("api #12");
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Go to");
     tabs = []; // and Rex hasn't said so yet
-    await click("Resume");
+    await click("Go to");
     await frame();
     expect(rexCall("new")?.[3]).toBe("Review acme/api#12");
     expect(await frame()).not.toContain("Its tab has closed.");
@@ -840,12 +938,12 @@ describe("Claude", () => {
     tabs = [reviewTab];
     emit({ type: "session_view_changed", payload: {} });
     await point("api #12");
-    expect(await frame()).toContain("Resume");
+    expect(await frame()).toContain("Go to");
     tabs = [];
     rex.tabsHeld = Promise.withResolvers<void>(); // Rex is slow to say which tabs are left
     const looking = rex.tabsHeld;
     emit({ type: "session_view_changed", payload: {} });
-    await click("Resume");
+    await click("Go to");
     await frame();
     looking.resolve();
     await frame();
@@ -901,6 +999,101 @@ describe("Claude", () => {
     await press("c");
     expect(await frame()).toContain("Claude is already starting on this PR.");
     github.branches.resolve();
+  });
+});
+
+describe("finding your clone", () => {
+  const settingsPath = () => inHome(".config/rex-prs/settings.json");
+  const settings = () => JSON.parse(readFileSync(settingsPath(), "utf8"));
+  const clone = (path: string, origin: string) => {
+    mkdirSync(inHome(`${path}/.git`), { recursive: true });
+    origins[inHome(path)] = origin;
+  };
+  const review = async () => {
+    await point("api #12");
+    await click("Review  ");
+  };
+  const asked = async () => (await frame()).replace(/\s+/g, " "); // as one line: the question wraps
+  const QUESTION = "Found acme/api in ~/work/acme. Add ~/work/acme to your clone folders";
+  const NOT_FOUND = `No clone of acme/api with its origin on ${HOST}`;
+
+  beforeEach(() => {
+    write(settingsPath(), JSON.stringify({ host: HOST }));
+    clone("work/acme/api", `git@${HOST}:acme/api.git`);
+  });
+
+  it.each([
+    ["key", () => press("y")],
+    ["click", () => click("Add y")],
+  ])("offers to add the folder that holds it, then starts Claude there: %s", async (_how, add) => {
+    await review();
+    expect(await asked()).toContain(QUESTION);
+    await add();
+    await frame();
+    const call = rexCall("new")?.slice(3, 6);
+    expect(call).toEqual(["Review acme/api#12", "--cwd", inHome("work/acme/api")]);
+    expect(settings()).toEqual({ host: HOST, checkouts: ["~/work/acme"] });
+    expect(await asked()).not.toContain(QUESTION);
+  });
+
+  it("adds the folder to the ones you have when the clone isn't in them", async () => {
+    write(settingsPath(), JSON.stringify({ host: HOST, checkouts: ["/src"] }));
+    origins["/src/api"] = null;
+    await review();
+    await press("y");
+    await frame();
+    expect(rexCall("new")?.slice(5, 6)).toEqual([inHome("work/acme/api")]);
+    expect(settings()).toEqual({ host: HOST, checkouts: ["/src", "~/work/acme"] });
+  });
+
+  it("starts nothing and changes nothing when you choose Not now, and asks again next time", async () => {
+    await review();
+    await click("Not now");
+    expect(await asked()).not.toContain(QUESTION);
+    expect(rexCall("new")).toBeUndefined();
+    expect(settings()).toEqual({ host: HOST });
+    await review();
+    expect(await asked()).toContain(QUESTION);
+  });
+
+  it("says where it looked when the only folder of that name has its origin on another host", async () => {
+    origins[inHome("work/acme/api")] = "git@github.com:acme/api.git";
+    await review();
+    expect(await asked()).toContain(`${NOT_FOUND} in your home folder up to 5 levels down.`);
+    expect(await asked()).not.toContain("Found acme/api");
+  });
+
+  it("names your folders too when the clone is in none of them", async () => {
+    rmSync(inHome("work"), { recursive: true });
+    write(settingsPath(), JSON.stringify({ host: HOST, checkouts: ["/src"] }));
+    origins["/src/api"] = null;
+    await review();
+    expect(await asked()).toContain(`${NOT_FOUND} in`);
+    expect(await asked()).toContain("src, or in your home folder"); // the line can break after the /
+  });
+
+  it("doesn't look in Documents, which macOS asks your leave to read", async () => {
+    rmSync(inHome("work"), { recursive: true });
+    clone("Documents/api", `git@${HOST}:acme/api.git`);
+    await review();
+    expect(await asked()).toContain(NOT_FOUND);
+    expect(calls.some((argv) => argv.includes(inHome("Documents/api")))).toBe(false);
+  });
+
+  it("looks through a home folder that is itself a clone, as when it holds dotfiles", async () => {
+    mkdirSync(inHome(".git"));
+    await review();
+    expect(await asked()).toContain(QUESTION);
+  });
+
+  it("hides the offer to add the list to Rex until you answer", async () => {
+    await reopen({ addable: true });
+    expect(await frame()).toContain("Add this list to Rex");
+    await review();
+    expect(await frame()).not.toContain("Add this list to Rex");
+    await press("n");
+    expect(await frame()).toContain("Add this list to Rex");
+    expect(settings()).toEqual({ host: HOST });
   });
 });
 
@@ -968,7 +1161,7 @@ describe("another agent", () => {
     emit({ type: "session_view_changed", payload: {} });
     const screen = await step("working");
     expect(screen).not.toContain("working");
-    expect(screen).toContain("Resume");
+    expect(screen).toContain("Claude's tab");
   });
 
   it("says why when the settings name no agent it knows", async () => {
@@ -1210,10 +1403,10 @@ describe("GitHub", () => {
     await click("Refresh");
     await point("api #12");
     await click("Review  ");
-    expect(await frame()).toContain(`Claude needs "checkouts"`);
+    expect(await frame()).toContain("No clone of acme/api");
     github.held.resolve();
     expect(await frame()).toContain("Sign in l");
-    expect(await frame()).toContain(`Claude needs "checkouts"`);
+    expect(await frame()).toContain("No clone of acme/api");
   });
 
   it("says why the tab for signing in didn't open, while your PRs are on screen", async () => {
@@ -1400,7 +1593,7 @@ describe("the first run", () => {
     await reopen();
     await point("api #12");
     await click("Review  ");
-    expect(await frame()).toContain(`Claude needs "checkouts"`);
+    expect(await frame()).toContain("No clone of acme/api");
     write(inHome(".config/rex-prs/settings.json"), JSON.stringify({ checkouts: ["/src"] }));
     await click("Review  ");
     await frame();

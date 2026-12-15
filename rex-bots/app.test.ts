@@ -809,6 +809,19 @@ describe("keys", () => {
     expect((await filled()).join("\n")).toContain("Check GitHub");
   });
 
+  it("fill the bot the mouse is over, as the PR list does, and move on from it", async () => {
+    const lines = (await frame()).split("\n");
+    const y = lines.findIndex((line) => line.includes("Inbox"));
+    await screen.mockMouse.moveTo(lines[y]?.indexOf("Inbox") ?? -1, y);
+    await settle();
+    expect((await filled()).join("\n")).toContain("Inbox");
+    expect((await filled()).join("\n")).not.toContain("Check GitHub");
+    await press("ARROW_UP");
+    expect((await filled()).join("\n")).toContain("Check GitHub");
+    await press("RETURN");
+    expect(started()).toEqual(["Check GitHub"]);
+  });
+
   it("start from the last bot going up", async () => {
     await press("ARROW_UP");
     expect((await filled()).join("\n")).toContain("Inbox");
