@@ -457,7 +457,7 @@ describe("the lists", () => {
     github.review = Array.from({ length: 20 }, (_, i) => pr("api", i + 1, `Change ${i + 1}.`));
     await click("Refresh");
     expect(await frame()).not.toContain("Change 12.");
-    for (let i = 0; i < 25; i++) await screen.mockMouse.scroll(20, 12, "down");
+    for (let i = 0; i < 45; i++) await screen.mockMouse.scroll(20, 12, "down");
     expect(await frame()).toContain("Change 12.");
   });
 });
@@ -513,7 +513,7 @@ describe("colors", () => {
 
 describe("a PR's row", () => {
   // How many cells after its stripe the row's title starts: 4 with no icon, past the stripe, a cell
-  // of padding and the new mark's 2 cells; 10 with one, past the icon's 5 cells and a cell's gap.
+  // of padding and the new mark's 2 cells; 13 with one, past the icon's 7 cells and a gap of 2.
   const titleAfterStripe = (shown: string, title: string) => {
     const line = shown.split("\n").find((each) => each.includes(title)) ?? "";
     return line.indexOf(title) - line.indexOf("▎");
@@ -536,7 +536,7 @@ describe("a PR's row", () => {
   it("has room for its icon from 90 columns, with its time in full", async () => {
     await reopen({ width: 90 });
     const shown = await frame();
-    expect(titleAfterStripe(shown, "Retry webhooks")).toBe(4 + 5 + 1);
+    expect(titleAfterStripe(shown, "Retry webhooks")).toBe(4 + 7 + 2);
     expect(shown).toContain("59 minutes ago");
   });
 
@@ -547,6 +547,18 @@ describe("a PR's row", () => {
     await click("My PRs");
     expect(await marks("api #20", "▎")).toEqual([shadeOf("acme/api")]);
     expect(await marks("docs #30", "▎")).toEqual([shadeOf("acme/docs")]);
+  });
+
+  it("is as tall as a bot's row, with or without its icon", async () => {
+    // A bot's row in rex-bots: a divider, a line of padding, then 3 lines for its icon and buttons.
+    const rowLines = async () => {
+      const lines = (await frame()).split("\n");
+      const dividers = lines.flatMap((line, at) => (line.includes("▁▁▁") ? [at] : []));
+      return dividers.slice(1, 4).map((at, i) => at - (dividers[i] ?? 0));
+    };
+    expect(await rowLines()).toEqual([5, 5, 5]);
+    await reopen({ width: 80 });
+    expect(await rowLines()).toEqual([5, 5, 5]);
   });
 
   it("marks a new PR in Rex's pink", async () => {
@@ -630,11 +642,12 @@ describe("pointing at a PR", () => {
     const dividers = async () =>
       (await frame()).split("\n").flatMap((line, at) => (line.includes("▁▁▁") ? [at] : []));
     const before = await dividers();
-    expect(before).toEqual(expect.arrayContaining([y - 2, y + 2]));
+    expect(before).toEqual(expect.arrayContaining([y - 2, y + 3]));
     await point("web #59");
     expect(await dividers()).toEqual(before);
-    expect([y - 2, y - 1, y, y + 1, y + 2, y + 3].map(highlighted)).toEqual([
+    expect([y - 2, y - 1, y, y + 1, y + 2, y + 3, y + 4].map(highlighted)).toEqual([
       false,
+      true,
       true,
       true,
       true,
